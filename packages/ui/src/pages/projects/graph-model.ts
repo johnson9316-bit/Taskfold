@@ -162,9 +162,8 @@ export function resolveGraphDrop(
   let action: GraphDropAction | null = null;
   if (target) {
     if (!isRequirement(target)) return null;
-    if (groupBy === "requirement") action = { kind: "requirement", requirementId: target.id };
-    else if (groupBy === "milestone") action = { kind: "milestone", milestoneId: target.milestoneId };
-    else action = { kind: "status", status: target.status };
+    // 图上画的是归属边：拖到需求节点 = 挂到这个需求下，与当前按什么分组无关（里程碑、状态保持不动）。
+    action = { kind: "requirement", requirementId: target.id };
   } else if (targetId.startsWith("milestone:")) {
     action = {
       kind: "milestone",

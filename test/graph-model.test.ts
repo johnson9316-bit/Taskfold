@@ -55,10 +55,12 @@ describe("graph drop", () => {
   const req = card("req", { kind: "requirement", milestoneId: "m1", status: "review" });
   const task = card("task", { milestoneId: "m2", status: "todo" });
 
-  it("only changes the field of the active grouping when dropped on a requirement", () => {
-    expect(resolveGraphDrop(withView("milestone", [req, task]), "task", "req")).toEqual({ kind: "milestone", milestoneId: "m1" });
-    expect(resolveGraphDrop(withView("status", [req, task]), "task", "req")).toEqual({ kind: "status", status: "review" });
-    expect(resolveGraphDrop(withView("requirement", [req, task]), "task", "req")).toEqual({ kind: "requirement", requirementId: "req" });
+  it("makes the card a child of the requirement it is dropped on, whatever the grouping", () => {
+    for (const groupBy of ["milestone", "status", "requirement"] as const) {
+      expect(resolveGraphDrop(withView(groupBy, [req, task]), "task", "req")).toEqual({ kind: "requirement", requirementId: "req" });
+    }
+    const child = card("child", { metadata: { links: [{ type: "contained_by", targetCardId: "req" }] } as TaskfoldCard["metadata"] });
+    expect(resolveGraphDrop(withView("milestone", [req, child]), "child", "req")).toBeNull();
   });
 
   it("clears the requirement from the root only when grouped by requirement", () => {
