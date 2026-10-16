@@ -31,7 +31,9 @@ import "../../components/modal-dialog.ts";
 import "../../components/markdown-editor.ts";
 import { isTaskfoldDocumentImageRef } from "@taskfold/core/card-image-ref.js";
 import "./graph-canvas.ts";
+import "./graph-mind-canvas.ts";
 import { buildGraphModel, resolveGraphDrop, type GraphFilter, type GraphRelation } from "./graph-model.ts";
+import { resolveMindCreate } from "./graph-mind-tree.ts";
 import { t, type TaskfoldLocale } from "../../i18n/index.ts";
 import {
   hydrateMarkdownImages,
@@ -1727,7 +1729,7 @@ function renderGraph(controller: TaskfoldProjectViewController) {
   const currentEdges = model.edges.filter((edge) => edge.relation !== "contains");
   const canvas = (event: Event) =>
     (event.currentTarget as HTMLElement).closest(".taskfold-project__graph")
-      ?.querySelector<import("./graph-canvas.ts").TaskfoldGraphCanvas>("taskfold-graph-canvas");
+      ?.querySelector<import("./graph-canvas.ts").TaskfoldGraphCanvas>("taskfold-graph-mind-canvas, taskfold-graph-canvas");
   const createAtSelection = () => {
     if (selected?.kind === "requirement") {
       controller.openModal({ kind: "card", requirementId: selected.id, milestoneId: selectedCard?.milestoneId });
@@ -1745,6 +1747,19 @@ function renderGraph(controller: TaskfoldProjectViewController) {
     } else {
       controller.openModal({ kind: "card" });
     }
+  };
+  const editable = state.graphMode === "mindmap" && !project.board.archivedAt && controller.connected;
+  const onSelect = (event: CustomEvent<{ id: string }>) => { state.graphSelectedId = event.detail.id; controller.requestUpdate(); };
+  const onError = (event: CustomEvent<{ error: unknown }>) => { state.error = String(event.detail.error); controller.requestUpdate(); };
+  const onOpen = (event: CustomEvent<{ id: string }>) => {
+    if (project.cards.some((card) => card.id === event.detail.id)) controller.openModal({ kind: "card-detail", cardId: event.detail.id });
+  };
+  const onDrop = (event: CustomEvent<{ source: string; target: string }>) => {
+    const action = resolveGraphDrop(project, event.detail.source, event.detail.target);
+    if (!action) return;
+    if (action.kind === "requirement") controller.moveCardRequirement(event.detail.source, action.requirementId);
+    else if (action.kind === "milestone") controller.moveCardMilestone(event.detail.source, action.milestoneId);
+    else controller.updateCardStatus(event.detail.source, action.status);
   };
   return html`
     <section class="taskfold-project__graph">
@@ -1805,21 +1820,22 @@ function renderGraph(controller: TaskfoldProjectViewController) {
         ? html`<div class="tf-callout">${t("taskfoldProject.graphNoRelations")}</div>` : nothing}
       <div class="taskfold-project__graph-workspace">
         <div class="taskfold-project__graph-viewport">
-          <taskfold-graph-canvas
-            .model=${model} .mode=${state.graphMode} .editable=${state.graphMode === "mindmap" && !project.board.archivedAt && controller.connected}
-            @graph-select=${(event: CustomEvent<{ id: string }>) => { state.graphSelectedId = event.detail.id; controller.requestUpdate(); }}
-            @graph-error=${(event: CustomEvent<{ error: unknown }>) => { state.error = String(event.detail.error); controller.requestUpdate(); }}
-            @graph-open=${(event: CustomEvent<{ id: string }>) => {
-              if (project.cards.some((card) => card.id === event.detail.id)) controller.openModal({ kind: "card-detail", cardId: event.detail.id });
-            }}
-            @graph-drop=${(event: CustomEvent<{ source: string; target: string }>) => {
-              const action = resolveGraphDrop(project, event.detail.source, event.detail.target);
-              if (!action) return;
-              if (action.kind === "requirement") controller.moveCardRequirement(event.detail.source, action.requirementId);
-              else if (action.kind === "milestone") controller.moveCardMilestone(event.detail.source, action.milestoneId);
-              else controller.updateCardStatus(event.detail.source, action.status);
-            }}
-          ></taskfold-graph-canvas>
+          ${state.graphMode === "mindmap" ? html`
+            <taskfold-graph-mind-canvas
+              .model=${model} .editable=${editable} .categoryOf=${(status: string) => statusRegistryOf(project).category(status) ?? ""}
+              @graph-select=${onSelect} @graph-error=${onError} @graph-open=${onOpen} @graph-drop=${onDrop}
+              @graph-create=${(event: CustomEvent<{ parentId: string; title: string }>) => {
+                const owner = resolveMindCreate(project, event.detail.parentId);
+                if (owner) controller.createCard({ title: event.detail.title, priority: "normal", ...owner });
+              }}
+              @graph-delete=${(event: CustomEvent<{ ids: string[] }>) => {
+                for (const id of event.detail.ids) controller.archiveCard(id, true);
+              }}
+            ></taskfold-graph-mind-canvas>` : html`
+            <taskfold-graph-canvas
+              .model=${model} .mode=${state.graphMode} .editable=${false}
+              @graph-select=${onSelect} @graph-error=${onError} @graph-open=${onOpen} @graph-drop=${onDrop}
+            ></taskfold-graph-canvas>`}
         </div>
         <aside class="taskfold-project__graph-inspector">
           <strong>${selected?.title ?? t("taskfoldProject.graphSelectNode")}</strong>

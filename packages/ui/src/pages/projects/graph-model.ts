@@ -12,6 +12,8 @@ export type GraphNode = {
   title: string;
   kind: "project" | "group" | "requirement" | "card";
   cardId?: string;
+  /** 展示编号（card-42），只读派生字段，导图节点上显示。 */
+  displayId?: string;
   status?: TaskfoldStatus;
   statusLabel?: string;
   priority?: string;
@@ -107,6 +109,7 @@ export function buildGraphModel(
     nodes.push({
       id: card.id,
       cardId: card.id,
+      displayId: card.displayId,
       title: card.title,
       kind: card.kind === "requirement" ? "requirement" : "card",
       status: card.status,

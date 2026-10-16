@@ -944,6 +944,7 @@
 }
 
 taskfold-graph-canvas,
+taskfold-graph-mind-canvas,
 .taskfold-project__graph-canvas {
   display: block;
   height: 580px;
@@ -990,10 +991,51 @@ taskfold-graph-canvas,
 .taskfold-project__trash-actions { display: flex; gap: 6px; justify-content: flex-end; white-space: nowrap; }
 
 
+/* 导图画布（G6 html 节点）：节点就是卡片，远处缩成单行文字。颜色都走主题令牌，不写死 hex。 */
+.taskfold-project__mind { height: 100%; outline: 0; width: 100%; }
+.taskfold-project__mind-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-sizing: border-box;
+  color: var(--text);
+  font-size: 12px;
+  height: 100%;
+  line-height: 1.3;
+  overflow: hidden;
+  padding: 6px 10px;
+  position: relative;
+  width: 100%;
+}
+.taskfold-project__mind-card--project { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.taskfold-project__mind-card--group { background: var(--panel-strong); font-weight: 600; }
+.taskfold-project__mind-card--requirement { border-left: 3px solid var(--accent); }
+.taskfold-project__mind-card--more { background: transparent; border-style: dashed; color: var(--muted); cursor: pointer; }
+.taskfold-project__mind-card--new { background: var(--bg-elevated); border-color: var(--accent); padding: 4px 6px; }
+.taskfold-project__mind-card.tf-is-selected { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent); }
+.taskfold-project__mind-card__head, .taskfold-project__mind-card__foot { align-items: center; color: var(--muted); display: flex; font-size: 11px; gap: 6px; }
+.taskfold-project__mind-card--project .taskfold-project__mind-card__head, .taskfold-project__mind-card--project .taskfold-project__mind-card__foot { color: inherit; }
+.taskfold-project__mind-card__title { -webkit-box-orient: vertical; -webkit-line-clamp: 2; display: -webkit-box; margin: 2px 0; overflow: hidden; overflow-wrap: anywhere; }
+.taskfold-project__mind-card__dot { background: var(--muted); border-radius: 50%; flex: none; height: 8px; width: 8px; }
+.taskfold-project__mind-card__dot.tf-cat-started { background: var(--accent); }
+.taskfold-project__mind-card__dot.tf-cat-completed { background: var(--success); }
+.taskfold-project__mind-card__dot.tf-cat-cancelled { opacity: 0.4; }
+.taskfold-project__mind-card__priority { margin-left: auto; }
+.taskfold-project__mind-card__chip { background: color-mix(in srgb, var(--border) 60%, transparent); border-radius: 8px; padding: 0 6px; }
+.taskfold-project__mind-card__bar { background: var(--border); border-radius: 3px; flex: 1; height: 5px; overflow: hidden; }
+.taskfold-project__mind-card__bar::after { background: var(--accent); content: ""; display: block; height: 100%; width: var(--tf-progress, 0%); }
+.taskfold-project__mind-card__fold { background: var(--panel); border: 1px solid var(--border); border-radius: 4px; color: var(--text); cursor: pointer; font-size: 11px; line-height: 1; padding: 2px 5px; position: absolute; right: 4px; top: 4px; }
+.taskfold-project__mind-card__input { background: transparent; border: 0; color: var(--text); font: inherit; outline: 0; width: 100%; }
+.tf-lod-far .taskfold-project__mind-card { background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0 4px; }
+.tf-lod-far .taskfold-project__mind-card.tf-is-selected { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.tf-lod-far .taskfold-project__mind-card--project, .tf-lod-far .taskfold-project__mind-card--group, .tf-lod-far .taskfold-project__mind-card--requirement { color: var(--text); font-weight: 600; }
+.tf-lod-far .taskfold-project__mind-card__head, .tf-lod-far .taskfold-project__mind-card__foot, .tf-lod-far .taskfold-project__mind-card__fold { display: none; }
+.tf-lod-far .taskfold-project__mind-card__title { -webkit-line-clamp: 1; margin: 0; white-space: nowrap; }
+
 @media (max-width: 760px) {
   .taskfold-project__graph-workspace { grid-template-columns: minmax(0, 1fr); }
   .taskfold-project__graph-viewport { min-height: 420px; }
-  taskfold-graph-canvas, .taskfold-project__graph-canvas { height: 420px; }
+  taskfold-graph-canvas, taskfold-graph-mind-canvas, .taskfold-project__graph-canvas { height: 420px; }
 }
 
 .taskfold-project__card-main {
