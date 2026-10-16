@@ -1,0 +1,14 @@
+{
+  "id": "b71a39bf-1fde-49cb-b337-1c24ae34d7dd",
+  "boardId": "flowboard",
+  "key": "spec.graph-redesign",
+  "section": "project",
+  "source": "project",
+  "type": "path",
+  "title": "图谱重设计调研",
+  "position": 14000,
+  "createdAt": 1792131372819,
+  "updatedAt": 1792131372821,
+  "summary": "调研完成待评审（2026-10-16）：导图 / 流程图痛点、竞品对照、Q1~Q5 待定分叉点。",
+  "target": "./.taskfold/documents/需求/25-图谱重设计调研.md"
+}
