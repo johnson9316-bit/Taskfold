@@ -985,6 +985,11 @@ taskfold-graph-canvas,
 .taskfold-project__graph-relation-list span { font-size: 11px; }
 .taskfold-project__graph-legend { color: var(--muted); font-size: 11px; margin: 10px 0 0; }
 
+/* 回收站：复用列表视图的表格样式。 */
+.taskfold-project__trash { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; }
+.taskfold-project__trash-actions { display: flex; gap: 6px; justify-content: flex-end; white-space: nowrap; }
+
+
 @media (max-width: 760px) {
   .taskfold-project__graph-workspace { grid-template-columns: minmax(0, 1fr); }
   .taskfold-project__graph-viewport { min-height: 420px; }

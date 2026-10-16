@@ -50,6 +50,10 @@ Renaming the title does not rename the file. A card file has three parts:
    delivery records, execution data, `metadata` (blocked / dispatch markers,
    board placement) and the event history.
 
+   A card in the **trash** is a card whose `metadata.archivedAt` is set: the file stays
+   in `cards/`, and the board, list and graph hide it. The panel's Trash tab lists these
+   cards; *Restore* clears the marker and *Delete permanently* removes the file.
+
 `status` values are project-defined; the engine reasons about the four fixed
 categories and about card markers, never about status names — see
 [config.yml](#configyml).

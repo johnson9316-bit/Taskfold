@@ -182,7 +182,7 @@ export type TaskfoldProjectUiState = {
   executionInspectionLoading: boolean;
   executionInspectionError: string | null;
   selectedProjectId: string | null;
-  screen: "overview" | "board" | "graph" | "settings" | "statuses" | "documents";
+  screen: "overview" | "board" | "graph" | "settings" | "statuses" | "documents" | "trash";
   modal: TaskfoldProjectModal | null;
   draggedCardId: string | null;
   /** 拖拽经过、需要高亮的列。 */
@@ -2554,12 +2554,14 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
                       type="button"
                       role="menuitem"
                       class="is-danger"
-                      ?disabled=${locked}
+                      ?disabled=${isArchivedCard(card) ? state.busy || projectArchived : locked}
                       @click=${() => {
                         closeMenu();
-                        controller.deleteCard(card.id);
+                        // 日常删除 = 移入回收站（可恢复）；已在回收站里的卡，这一项才是彻底删除（带确认框）。
+                        if (isArchivedCard(card)) controller.deleteCard(card.id);
+                        else controller.archiveCard(card.id, true);
                       }}
-                    >${t("taskfoldProject.deleteCard")}</button>
+                    >${isArchivedCard(card) ? t("taskfoldProject.deleteForever") : t("taskfoldProject.archiveCard")}</button>
                   </div>
                 `
               : nothing}
@@ -3767,12 +3769,71 @@ function renderStatusDeleteModal(controller: TaskfoldProjectViewController, stat
   `;
 }
 
+/**
+ * 回收站：卡片的「归档」就是移入回收站（`metadata.archivedAt`），看板 / 列表 / 图谱都不显示它。
+ * 这里列出全部已移入的卡，可以恢复，或彻底删除（走既有的 `deleteCard`，带确认框）。
+ */
+function renderTrash(controller: TaskfoldProjectViewController) {
+  const project = controller.state.project;
+  if (!project) {
+    return nothing;
+  }
+  const registry = statusRegistryOf(project);
+  const trashed = project.cards
+    .filter(isArchivedCard)
+    .toSorted((left, right) => (right.metadata?.archivedAt ?? 0) - (left.metadata?.archivedAt ?? 0));
+  const disabled = Boolean(project.board.archivedAt) || !controller.connected || controller.state.busy;
+  return html`
+    <section class="taskfold-project__trash">
+      <div class="taskfold-project__section-heading">
+        <div>
+          <h1>${t("taskfoldProject.trash")}</h1>
+          <p>${t("taskfoldProject.trashHint")}</p>
+        </div>
+      </div>
+      <div class="taskfold-project__list" aria-label=${t("taskfoldProject.trash")}>
+        ${trashed.length === 0
+          ? html`<p class="taskfold-project__empty-column">${t("taskfoldProject.trashEmpty")}</p>`
+          : html`
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">${t("taskfoldProject.cardNumber")}</th>
+                    <th scope="col">${t("taskfoldProject.columnTitle")}</th>
+                    <th scope="col">${t("taskfoldProject.status")}</th>
+                    <th scope="col">${t("taskfoldProject.trashedAt")}</th>
+                    <th scope="col"><span class="taskfold-project__sr-only">${t("taskfoldProject.trashActions")}</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${trashed.map((card) => html`
+                    <tr class="taskfold-project__list-row">
+                      <td class="taskfold-project__list-number">${card.displayId ?? "—"}</td>
+                      <td class="taskfold-project__list-title">
+                        <button type="button" @click=${() => controller.openModal({ kind: "card-detail", cardId: card.id })}>${card.title}</button>
+                      </td>
+                      <td>${statusLabel(displayStatusId(card, registry), registry, t)}</td>
+                      <td>${card.metadata?.archivedAt ? new Date(card.metadata.archivedAt).toLocaleString(controller.locale) : "—"}</td>
+                      <td class="taskfold-project__trash-actions">
+                        <button class="tf-btn" type="button" ?disabled=${disabled} @click=${() => controller.archiveCard(card.id, false)}>${t("taskfoldProject.restoreCard")}</button>
+                        <button class="tf-btn tf-btn--danger" type="button" ?disabled=${disabled} @click=${() => controller.deleteCard(card.id)}>${t("taskfoldProject.deleteForever")}</button>
+                      </td>
+                    </tr>`)}
+                </tbody>
+              </table>
+            `}
+      </div>
+    </section>
+  `;
+}
+
 function renderProjectTabs(controller: TaskfoldProjectViewController): TemplateResult {
   const { state } = controller;
   const tabs: Array<[TaskfoldProjectUiState["screen"], string]> = [
     ["board", "taskfoldProject.board"],
     ["graph", "taskfoldProject.graph"],
     ["statuses", "taskfoldProject.statuses"],
+    ["trash", "taskfoldProject.trash"],
     ...(controller.projectManagementEnabled
       ? ([["settings", "taskfoldProject.settings"]] as Array<[TaskfoldProjectUiState["screen"], string]>)
       : []),
@@ -3811,7 +3872,9 @@ export function renderTaskfoldProjects(controller: TaskfoldProjectViewController
               ? renderSettings(controller)
               : state.screen === "statuses"
                 ? renderStatuses(controller)
-                : renderDocuments(controller);
+                : state.screen === "trash"
+                  ? renderTrash(controller)
+                  : renderDocuments(controller);
   return html`
     <section class="taskfold-project">
       <div class="taskfold-project__topbar">
