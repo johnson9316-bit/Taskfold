@@ -143,3 +143,19 @@ describe("plainTextFromMarkdown", () => {
     expect(plainTextFromMarkdown("普通 [链接](https://x.com) 不动")).toBe("普通 [链接](https://x.com) 不动");
   });
 });
+
+describe("renderTaskfoldMarkdown：旧数据里转义过的网址", () => {
+  it("https\\: 与网址里的 \\& 还原后渲染成链接", () => {
+    const container = mount("来源 https\\://a.com/x?t=1\\&v=2 结束");
+    const link = container.querySelector("a")!;
+    expect(link.getAttribute("href")).toBe("https://a.com/x?t=1&v=2");
+    expect(link.textContent).toBe("https://a.com/x?t=1&v=2");
+  });
+
+  it("行内代码与代码块里的原样保留", () => {
+    const container = mount("写 `https\\://a.com` 就行\n\n```\nhttps\\://b.com\n```");
+    expect(container.querySelector("a")).toBeNull();
+    expect(container.querySelector("p code")!.textContent).toBe("https\\://a.com");
+    expect(container.querySelector("pre code")!.textContent).toContain("https\\://b.com");
+  });
+});

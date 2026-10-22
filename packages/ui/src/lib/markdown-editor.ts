@@ -24,6 +24,7 @@ import {
   commonmark,
   imageSchema,
   insertImageCommand,
+  linkSchema,
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
   toggleStrongCommand,
@@ -33,6 +34,7 @@ import {
   wrapInOrderedListCommand,
 } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
+import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import { Plugin } from "@milkdown/kit/prose/state";
 import { Decoration } from "@milkdown/kit/prose/view";
 import { $prose, $view, callCommand, getMarkdown, replaceAll } from "@milkdown/kit/utils";
@@ -94,6 +96,112 @@ function altFromFile(file: File): string {
   const base = file.name.replace(/\.[^.]+$/, "").trim();
   // 截图粘贴进来通常叫 image.png，没有信息量。
   return base && base.toLowerCase() !== "image" ? base : "";
+}
+
+// 网址候选：遇到空白、尖括号、引号或中文标点就停（中文里网址后面常紧跟「，」「。」）。
+const URL_CANDIDATE = /https?:\/\/[^\s<>"'`　-〿＀-￯]+/g;
+const TRAILING_PUNCTUATION = /[.,;:!?'"*_~]+$/;
+
+/** 去掉网址末尾的句读，以及没有配对的右括号（`(见 https://a.com/x)`）。 */
+function trimUrl(candidate: string): string {
+  let url = candidate.replace(TRAILING_PUNCTUATION, "");
+  for (const [open, close] of [["(", ")"], ["[", "]"]] as const) {
+    while (url.endsWith(close) && url.split(close).length > url.split(open).length) {
+      url = url.slice(0, -1).replace(TRAILING_PUNCTUATION, "");
+    }
+  }
+  return url;
+}
+
+/**
+ * 一段纯文本里能自动成链接的网址及其位置。只认 http / https（链接 href 不经别的校验就进 DOM，
+ * 不能放过 `javascript:` 之类），主机名要像个域名或是 localhost。`to` 是去掉末尾句读后的终点，
+ * `end` 是原始候选串的终点（含被去掉的句读），用来判断光标是否还贴着这个网址。
+ */
+export function findAutolinks(text: string): { from: number; to: number; end: number; href: string }[] {
+  const links: { from: number; to: number; end: number; href: string }[] = [];
+  for (const match of text.matchAll(URL_CANDIDATE)) {
+    const href = trimUrl(match[0]);
+    let host: string;
+    try {
+      host = new URL(href).hostname;
+    } catch {
+      continue;
+    }
+    if (host.includes(".") || host === "localhost") {
+      links.push({ from: match.index, to: match.index + href.length, end: match.index + match[0].length, href });
+    }
+  }
+  return links;
+}
+
+/**
+ * 输入 / 粘贴的网址自动加 link mark（需求：手打的网址原先存成普通文字，GFM 序列化会把冒号
+ * 转义成 `https\:`，只读渲染就不再认它是链接）。成了链接节点之后序列化为 `<https://…>`，
+ * 编辑器与 marked 都认。
+ *
+ * - 粘贴：本次改动范围里的网址全部成链接。
+ * - 输入：光标离开网址才成链接（后面敲了空格、中文标点，或回车另起一段）。光标还贴着网址
+ *   末尾时不动，免得敲到一半就被截断成链接。
+ * - 行内代码、代码块与已有链接里的文字不碰；程序化的 `setMarkdown` 不触发（`isSilent`）。
+ */
+function autolink(isSilent: () => boolean) {
+  return $prose(
+    (ctx) =>
+      new Plugin({
+        appendTransaction: (transactions, previous, state) => {
+          if (isSilent() || !transactions.some((tr) => tr.docChanged)) {
+            return null;
+          }
+          // 本次改动在新文档里的范围：新旧文档第一处与最后一处不同。
+          const start = previous.doc.content.findDiffStart(state.doc.content);
+          if (start === null) {
+            return null;
+          }
+          const diffEnd = previous.doc.content.findDiffEnd(state.doc.content);
+          const end = Math.max(start, diffEnd?.b ?? state.doc.content.size);
+          const pasted = transactions.some((tr) => tr.getMeta("paste"));
+          const linkType = linkSchema.type(ctx);
+          const blocks = new Map<number, ProseNode>();
+          state.doc.nodesBetween(start, end, (node, pos) => {
+            if (node.isTextblock) {
+              blocks.set(pos, node);
+              return false;
+            }
+            return true;
+          });
+          // 回车拆段：网址留在上一段末尾，改动范围只落在段与段之间。
+          const before = state.doc.resolve(start).nodeBefore;
+          if (before?.isTextblock) {
+            blocks.set(start - before.nodeSize, before);
+          }
+          const { head } = state.selection;
+          let tr = state.tr;
+          for (const [blockPos, block] of blocks) {
+            if (block.type.spec.code) {
+              continue;
+            }
+            const blockStart = blockPos + 1;
+            block.forEach((child, offset) => {
+              if (!child.isText || child.marks.some((mark) => mark.type === linkType || mark.type.spec.code)) {
+                return;
+              }
+              const childStart = blockStart + offset;
+              for (const link of findAutolinks(child.text ?? "")) {
+                const from = childStart + link.from;
+                const to = childStart + link.to;
+                // 光标还在网址里或紧贴其末尾，就当用户还没敲完（`https://a.com.` 后面可能还有 `cn`）。
+                const typing = head >= from && head <= childStart + link.end;
+                if (pasted || !typing) {
+                  tr = tr.addMark(from, to, linkType.create({ href: link.href }));
+                }
+              }
+            });
+          }
+          return tr.docChanged ? tr : null;
+        },
+      }),
+  );
 }
 
 /** 图片节点视图：`src` 属性保存引用，显示用的 data URL 只放在 DOM 上，不进文档。 */
@@ -245,6 +353,7 @@ export async function createMarkdownEditor(options: MarkdownEditorOptions): Prom
     .use(gfm)
     .use(history)
     .use(changeNotifier)
+    .use(autolink(() => silent))
     .use(imageView(resolveImage, options.acceptRef ?? ((ref) => parseTaskfoldCardImageRef(ref) !== undefined)))
     .use(submitKey);
   if (uploadImage) {

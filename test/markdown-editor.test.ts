@@ -172,6 +172,116 @@ describe("图片", () => {
   });
 });
 
+describe("自动链接", () => {
+  function pasteText(element: HTMLElement, text: string) {
+    const target = element.querySelector<HTMLElement>(".ProseMirror")!;
+    const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: { files: [], getData: (type: string) => (type === "text/plain" ? text : ""), types: ["text/plain"] },
+    });
+    target.dispatchEvent(event);
+  }
+
+  /** 把光标放到编辑区末尾：ProseMirror 在 selectionchange 时读 DOM 选区。 */
+  async function caretToEnd(element: HTMLElement) {
+    const content = element.querySelector<HTMLElement>(".ProseMirror")!;
+    content.focus();
+    const range = document.createRange();
+    range.selectNodeContents(content.lastElementChild!);
+    range.collapse(false);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    return content;
+  }
+
+  it.each([
+    ["中文句号与逗号不进链接", "见 https://a.com/x?a=1&b=2，然后", "见 <https://a.com/x?a=1&b=2>，然后"],
+    ["末尾英文句点不进链接", "see https://a.com/x.", "see <https://a.com/x>."],
+    ["没配对的右括号不进链接", "(见 https://a.com/x)", "(见 <https://a.com/x>)"],
+    ["多个网址", "https://a.com 和 http://localhost:3000/p", "<https://a.com> 和 <http://localhost:3000/p>"],
+  ])("粘贴：%s", async (_name, pasted, expected) => {
+    const { element, handle, onChange } = await open("");
+    pasteText(element, pasted);
+    await vi.waitFor(() => expect(handle.getMarkdown().trim()).toBe(expected));
+    expect(onChange).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["javascript: 之类的协议", "javascript://a.com/x"],
+    ["不像域名的主机", "https://foo"],
+  ])("粘贴：%s 不成链接", async (_name, pasted) => {
+    const { element, handle, onChange } = await open("");
+    pasteText(element, pasted);
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(element.querySelector(".ProseMirror a")).toBeNull();
+    expect(handle.getMarkdown()).not.toContain("<");
+  });
+
+  it("行内代码里的网址不动", async () => {
+    const { handle } = await open("写 `https://a.com/x` 就行");
+    expect(handle.getMarkdown().trim()).toBe("写 `https://a.com/x` 就行");
+  });
+
+  /** 像浏览器原生输入一样直接改 DOM 文本，ProseMirror 经 MutationObserver 读成一次输入事务。 */
+  async function typeText(element: HTMLElement, text: string) {
+    const content = element.querySelector<HTMLElement>(".ProseMirror")!;
+    const paragraph = content.lastElementChild!;
+    const node = paragraph.lastChild as Text;
+    node.data += text;
+    const range = document.createRange();
+    range.setStart(node, node.data.length);
+    range.collapse(true);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+
+  it("输入：网址后敲空格才成链接", async () => {
+    const { element, handle } = await open("见");
+    await caretToEnd(element);
+    await typeText(element, " https://a.com/x");
+    expect(handle.getMarkdown().trim()).toBe("见 https\\://a.com/x");
+    expect(element.querySelector(".ProseMirror a")).toBeNull();
+    await typeText(element, " ");
+    await vi.waitFor(() => expect(element.querySelector(".ProseMirror a")?.getAttribute("href")).toBe("https://a.com/x"));
+    expect(handle.getMarkdown().trim()).toBe("见 <https://a.com/x>");
+  });
+
+  it("输入：网址后紧跟中文标点也成链接；敲到半截的 a.com. 不提前成链接", async () => {
+    const { element, handle } = await open("见");
+    await caretToEnd(element);
+    await typeText(element, " https://a.com/x?p=1&q=2");
+    await typeText(element, "，");
+    await vi.waitFor(() => expect(element.querySelector(".ProseMirror a")?.getAttribute("href")).toBe("https://a.com/x?p=1&q=2"));
+    await typeText(element, "再看 https://b.com.");
+    expect(element.querySelectorAll(".ProseMirror a")).toHaveLength(1);
+    await typeText(element, "cn ");
+    await vi.waitFor(() => expect(element.querySelectorAll(".ProseMirror a")).toHaveLength(2));
+    expect(handle.getMarkdown().trim()).toBe("见 <https://a.com/x?p=1&q=2>，再看 <https://b.com.cn>");
+  });
+
+  it("输入：回车把网址留在上一段末尾时成链接", async () => {
+    const { element, handle } = await open("见");
+    await caretToEnd(element);
+    await typeText(element, " https://a.com/x");
+    element
+      .querySelector<HTMLElement>(".ProseMirror")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(element.querySelector(".ProseMirror a")?.getAttribute("href")).toBe("https://a.com/x"));
+    expect(handle.getMarkdown().trim()).toBe("见 <https://a.com/x>");
+  });
+
+  it("旧数据里转义过的网址（https\\:）打开即是链接，保存成 <…>", async () => {
+    const { handle } = await open("来源 https\\://a.com/x?t=1\\&v=2 结束");
+    expect(handle.getMarkdown().trim()).toBe("来源 <https://a.com/x?t=1&v=2> 结束");
+  });
+});
+
 describe("setMarkdown", () => {
   it("内容相同不动文档，不同则整体替换且不触发 onChange", async () => {
     const { handle, onChange } = await open("第一版");

@@ -53,8 +53,28 @@ function renderingPurify() {
   return renderPurify;
 }
 
+/**
+ * 旧版编辑器把手打的网址存成普通文字，GFM 序列化转义成 `https\://a.com/x?a=1\&b=2`，marked 就不认它是
+ * 链接了（编辑器那边的 micromark 照样认，两边显示不一致）。渲染前把网址里的反斜杠转义去掉；磁盘上的
+ * 数据不动，在编辑器里改一次就会存成 `<https://…>`。
+ */
+const ESCAPED_URL = /\b(https?)\\:(\/\/[^\s<>]*)/g;
+/** 围栏代码块与行内代码原样保留（奇数下标是代码片段）。 */
+const CODE_SEGMENT = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/;
+
+function unescapeLegacyUrls(content: string): string {
+  return content
+    .split(CODE_SEGMENT)
+    .map((segment, index) =>
+      index % 2 === 1
+        ? segment
+        : segment.replace(ESCAPED_URL, (_match, scheme: string, rest: string) => `${scheme}:${rest.replace(/\\([!-/:-@[-`{-~])/g, "$1")}`),
+    )
+    .join("");
+}
+
 function renderedMarkdownHtml(content: string, documentImages: boolean): string {
-  const rendered = marked.parse(content, { async: false, breaks: false, gfm: true }) as string;
+  const rendered = marked.parse(unescapeLegacyUrls(content), { async: false, breaks: false, gfm: true }) as string;
   acceptDocumentImages = documentImages;
   try {
     return renderingPurify().sanitize(rendered, {
