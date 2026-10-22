@@ -163,6 +163,7 @@ user and do not rename existing items unless asked.
 | \`taskfold init\` | creates \`.taskfold/\` (once per repository) |
 | \`taskfold list [--status s1,s2] [--label l] [--board id] [--include-archived]\` | reads cards |
 | \`taskfold show <id>\` | reads one card, including its notes |
+| \`taskfold brief [--agent id] [--board id]\` | reads cards: a 25-line summary (waiting for answers, in progress, blocked, yours, next up). Run it first in a session |
 | \`taskfold create <title...> [--notes t \\| --notes-file f] [--status s] [--priority p] [--labels a,b] [--agent id] [--board id] [--kind requirement] [--requirement <id>] [--milestone <id>]\` | creates a card |
 | \`taskfold update <id> [--title t] [--status s] [--priority p] [--add-label l] [--remove-label l] [--agent id] [--requirement <id>] [--milestone <id>] [--append-notes t \\| --append-notes-file f]\` | changes only the fields you pass |
 | \`taskfold update <id> --notes t --expect-revision N\` (or \`--notes-file f\`) | replaces the whole notes body |
@@ -237,6 +238,7 @@ Run \`taskfold <command> --help\` for every flag and more examples.
 | \`card-list\` | list | \`boardId\` (null = all boards), \`cards\`: the same fields as \`card\` without notes |
 | \`card-deleted\` | delete | \`id\` |
 | \`card-images\` | attach | \`cardId\`, \`images\`: file, name, ref, markdown, mimeType, byteSize; \`card\` (the updated card with \`--append-notes\`, otherwise null) |
+| \`brief\` | brief | \`agentId\`, \`total\`, \`sections\`: waiting, inProgress, blocked, mine, next -- each \`total\` and \`cards\` (the \`card-list\` fields plus \`detail\`) |
 | \`board-list\` | boards | \`defaultBoardId\` (null if ambiguous), \`boards\`: id, total, active, archived, byStatus |
 | \`milestone-list\` | milestone list | \`boardId\`, \`milestones\`: id, shortId, boardId, title, description, color, position, state (active / completed / archived), createdAt, updatedAt, completedAt, archivedAt |
 | \`milestone\` | milestone create, complete, archive, restore | \`milestone\`: the same fields |

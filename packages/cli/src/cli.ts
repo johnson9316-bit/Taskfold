@@ -26,6 +26,7 @@ import {
 } from "@taskfold/core/status-registry.js";
 import { cardPhase } from "@taskfold/core/card-phase.js";
 import { cardQuestions } from "@taskfold/core/card-questions.js";
+import { buildTaskfoldBrief } from "@taskfold/core/board-brief.js";
 import { cardBoardId } from "@taskfold/core/store-card-helpers.js";
 import type { TaskfoldProjectStore } from "@taskfold/core/store-projects.js";
 import {
@@ -44,6 +45,7 @@ import {
   type CardDisplayIds,
   type TaskfoldCliSourceReference,
 } from "./cards.js";
+import { renderBriefLines, toBriefView } from "./brief.js";
 import { TASKFOLD_CLI_EXIT_CODES, TaskfoldCliError, toCliError } from "./errors.js";
 import {
   DEFAULT_GUIDELINE_FILES,
@@ -901,6 +903,35 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
           }
         }
       );
+    });
+
+  program
+    .command("brief")
+    .description(
+      "summarize the board in at most 25 lines: waiting for answers, in progress, blocked, assigned to you, next up",
+    )
+    .option("--agent <id>", "your agent id: adds 'Assigned to you' and leaves out cards assigned to someone else")
+    .option("--board <id>", "only cards on this board (default: all boards)", parseBoardId)
+    .option("--json", "print one JSON object (kind: brief)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "all cards under .taskfold/cards/",
+        examples: ["taskfold brief", "taskfold brief --agent claude --json"],
+      }),
+    )
+    .action(async (options: JsonFlag & { agent?: string; board?: string }) => {
+      await withProject(run, async (store, displayIds, _dataDir, registry) => {
+        // 依赖要按全部卡判断（父卡可以在别的看板上、可以已归档），看板只限定摘要哪些卡。
+        const brief = buildTaskfoldBrief(await store.list(), registry, { agentId: options.agent, boardId: options.board });
+        if (options.json) {
+          out.json("brief", toBriefView(brief, displayIds, registry));
+          return;
+        }
+        for (const line of renderBriefLines(brief, displayIds)) {
+          out.line(line);
+        }
+      });
     });
 
   program

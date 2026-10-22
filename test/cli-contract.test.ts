@@ -74,7 +74,7 @@ const DOCUMENT_KEYS = [
   "updatedAt",
 ].toSorted();
 
-const COMMANDS = ["init", "list", "show", "create", "update", "delete", "attach", "boards", "ask", "answer", "wait", "migrate", "instructions", "guidelines"];
+const COMMANDS = ["init", "list", "show", "brief", "create", "update", "delete", "attach", "boards", "ask", "answer", "wait", "migrate", "instructions", "guidelines"];
 const COMMAND_GROUPS = ["milestone", "source", "docs", "questions"];
 /** 命令组里的叶子命令：各自的 --help 也要带读写对象与示例。 */
 const SUBCOMMANDS = [

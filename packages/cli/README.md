@@ -49,6 +49,7 @@ and `.gitignore`; the rest is created on demand.
 | `taskfold init` | writes `.taskfold/` (safe to rerun) |
 | `taskfold list [--status s1,s2] [--label l] [--board id] [--include-archived]` | reads cards |
 | `taskfold show <id>` | reads one card, including its notes |
+| `taskfold brief [--agent id] [--board id]` | reads cards: a 25-line summary (waiting for answers, in progress, blocked, assigned to you, next up) |
 | `taskfold create <title...> [--notes t \| --notes-file f] [--status s] [--priority p] [--labels a,b] [--agent id] [--board id] [--milestone id]` | writes a new card |
 | `taskfold update <id> [--title t] [--status s] [--priority p] [--add-label l] [--remove-label l] [--agent id] [--milestone id] [--append-notes t \| --append-notes-file f]` | writes the fields you pass |
 | `taskfold update <id> --notes t --expect-revision N` (or `--notes-file f`) | replaces the whole body |
@@ -177,6 +178,7 @@ These keep the split between agents (who use this CLI) and humans (who use the b
 | `init` | init | `dataDir`, `created`, `formatVersion` |
 | `guidelines` | guidelines | `version`, `files`: path, action |
 | `instructions` | instructions | `version`, `text` |
+| `brief` | brief | `agentId`, `total`, `sections`: waiting, inProgress, blocked, mine, next (each `total`, `cards`: card-list fields plus `detail`) |
 | `question` | ask, answer, questions withdraw | `question`: id, shortId, cardId, displayId, text, status, askedAt, askedBy, answer, answeredAt, answeredBy, withdrawnAt |
 | `question-list` | questions list | `questions`: the same fields |
 | `question-wait` | wait, ask --wait | `card` (card-list fields), `questions`, `waitedMs` |
