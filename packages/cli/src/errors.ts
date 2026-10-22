@@ -16,9 +16,9 @@ export const TASKFOLD_CLI_EXIT_CODES = {
   REVISION_REQUIRED: 2,
   /** 从当前目录往上找不到 `.taskfold/`（先跑 `taskfold init`）。 */
   NOT_INITIALIZED: 3,
-  /** 卡片 id（或前缀）不存在。 */
+  /** 卡片（以及里程碑、来源资料、资料库文档）的 id 或前缀不存在。 */
   NOT_FOUND: 4,
-  /** id 前缀命中多张卡，或仓库里有多个 board 而没给 `--board`。 */
+  /** id 前缀命中多条记录，或仓库里有多个 board 而没给 `--board`。 */
   AMBIGUOUS: 4,
   /** revision 冲突：卡片在你读到的 revision 之后被改过。 */
   CONFLICT: 5,

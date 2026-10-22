@@ -2192,7 +2192,7 @@ function renderGraph(controller: TaskfoldProjectViewController) {
               }}
             ></taskfold-graph-mind-canvas>` : html`
             <taskfold-graph-canvas
-              .model=${model} .mode=${state.graphMode} .editable=${false}
+              .model=${model} .editable=${false}
               @graph-select=${onSelect} @graph-error=${onError} @graph-open=${onOpen} @graph-drop=${onDrop}
             ></taskfold-graph-canvas>`}
         </div>

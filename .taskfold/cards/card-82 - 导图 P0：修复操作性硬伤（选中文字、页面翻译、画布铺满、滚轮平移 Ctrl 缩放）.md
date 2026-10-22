@@ -4,7 +4,7 @@ title: 导图 P0：修复操作性硬伤（选中文字、页面翻译、画布�
 status: review
 assignee: []
 created_date: '2026-10-16 11:22'
-updated_date: '2026-10-16 11:38'
+updated_date: '2026-10-22 03:14'
 labels:
   - 图谱
   - 导图
@@ -25,7 +25,7 @@ ordinal: 12000
   "uuid": "4c1090d9-96ce-4b35-8744-7b43e9f9f769",
   "position": 12000,
   "createdAt": 1792149768941,
-  "notes": "对应 25 号文档 13.1 / 13.3。user-select 与 translate=no；导图模式去掉右侧信息栏、画布铺满；滚轮平移、Ctrl/⌘+滚轮与捏合缩放、Ctrl+0 复位。\n\n已实现并在真实 Chrome 验证（见 25 号文档第十四节）：user-select 禁用、translate=no、画布铺满去掉右侧信息栏、滚轮平移 / Ctrl·⌘ 缩放。真实滚轮事件工具未能触发，仅用合成事件验证。未提交。",
+  "notes": "对应 25 号文档 13.1 / 13.3。user-select 与 translate=no；导图模式去掉右侧信息栏、画布铺满；滚轮平移、Ctrl/⌘+滚轮与捏合缩放、Ctrl+0 复位。\n\n已实现并在真实 Chrome 验证（见 25 号文档第十四节）：user-select 禁用、translate=no、画布铺满去掉右侧信息栏、滚轮平移 / Ctrl·⌘ 缩放。真实滚轮事件工具未能触发，仅用合成事件验证。未提交。\n\n更正（2026-10-22）：本卡已提交（b6f0cc0），上面备注里的「未提交」已过期。",
   "startedAt": 1792150702681,
   "metadata": {
     "links": [

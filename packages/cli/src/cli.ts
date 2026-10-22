@@ -8,9 +8,12 @@ import {
   isValidTaskfoldBoardId,
   TASKFOLD_CARD_KINDS,
   TASKFOLD_PRIORITIES,
+  TASKFOLD_PROJECT_DOCUMENT_SECTIONS,
+  TASKFOLD_PROJECT_DOCUMENT_TYPES,
   TASKFOLD_STATUS_CATEGORIES,
   TASKFOLD_STATUS_ROLES,
   type TaskfoldCard,
+  type TaskfoldMilestone,
   type TaskfoldStatusCategory,
   type TaskfoldStatusDefinition,
   type TaskfoldStatusRole,
@@ -27,13 +30,18 @@ import type { TaskfoldProjectStore } from "@taskfold/core/store-projects.js";
 import {
   boardsInUse,
   defaultBoardFor,
+  pickById,
   readCardDisplayIds,
   resolveCard,
   resolveCreateBoard,
+  SHORT_ID_LENGTH,
   toCardDetail,
   toCardSummary,
+  toSourceReferenceView,
+  toSourceReferenceViews,
   updateCardWithRetry,
   type CardDisplayIds,
+  type TaskfoldCliSourceReference,
 } from "./cards.js";
 import { TASKFOLD_CLI_EXIT_CODES, TaskfoldCliError, toCliError } from "./errors.js";
 import {
@@ -43,6 +51,14 @@ import {
 } from "./guidelines.js";
 import { CliOutput, type CliWritable } from "./output.js";
 import { gitTopLevel, initTaskfoldProject, openTaskfoldProject } from "./project.js";
+import {
+  resolveDocument,
+  resolveMilestone,
+  resolveMilestoneOption,
+  toDocumentView,
+  toMilestoneView,
+  type TaskfoldCliDocument,
+} from "./records.js";
 import { TASKFOLD_CLI_VERSION } from "./version.js";
 
 export type RunCliOptions = {
@@ -109,6 +125,20 @@ function parseKind(value: string): string {
   return value;
 }
 
+function parseDocumentSection(value: string): string {
+  if (!(TASKFOLD_PROJECT_DOCUMENT_SECTIONS as readonly string[]).includes(value)) {
+    throw new InvalidArgumentError(`section must be one of: ${TASKFOLD_PROJECT_DOCUMENT_SECTIONS.join(", ")}.`);
+  }
+  return value;
+}
+
+function parseDocumentType(value: string): string {
+  if (!(TASKFOLD_PROJECT_DOCUMENT_TYPES as readonly string[]).includes(value)) {
+    throw new InvalidArgumentError(`type must be one of: ${TASKFOLD_PROJECT_DOCUMENT_TYPES.join(", ")}.`);
+  }
+  return value;
+}
+
 function collect(value: string, previous: string[] | undefined): string[] {
   return [...(previous ?? []), value];
 }
@@ -164,13 +194,27 @@ function cardLine(out: CliOutput, card: TaskfoldCard, displayIds: CardDisplayIds
   return `${out.dim(view.displayId ?? view.shortId)}  ${out.status(view.status, 9)} ${view.priority.padEnd(6)}  ${view.boardId}  ${view.title}${labels}${phaseNote(view.phase)}${archived}`;
 }
 
+function milestoneLine(out: CliOutput, milestone: TaskfoldMilestone): string {
+  const view = toMilestoneView(milestone);
+  return `${out.dim(view.shortId)}  ${view.state.padEnd(9)}  ${view.title}`;
+}
+
+function sourceLine(out: CliOutput, source: TaskfoldCliSourceReference): string {
+  const line = `${out.dim(source.shortId)}  ${source.label}  ${source.target}`;
+  return source.note ? `${line}\n${out.dim("          note:")} ${source.note}` : line;
+}
+
+function documentLine(out: CliOutput, view: TaskfoldCliDocument): string {
+  return `${out.dim(view.shortId)}  ${view.section.padEnd(11)} ${view.key.padEnd(22)} ${view.title}${view.hidden ? "  (hidden)" : ""}`;
+}
+
 function printCardDetail(
   out: CliOutput,
   card: TaskfoldCard,
   displayIds: CardDisplayIds,
   registry: TaskfoldStatusRegistry,
 ): void {
-  const view = toCardDetail(card, displayIds, registry);
+  const view = { ...toCardSummary(card, displayIds, registry), notes: card.notes ?? "" };
   out.line(out.bold(view.title));
   const rows: Array<[string, string]> = [
     ["id", view.id],
@@ -236,6 +280,41 @@ function assertKnownStatuses(registry: TaskfoldStatusRegistry, statuses: readonl
         statuses: [...registry.ids],
       });
     }
+  }
+}
+
+/** 把卡片挂到 `milestone` 下（`undefined` = 移出所有里程碑）。已经在那里就不动，免得白白把卡挤到列尾。 */
+async function moveCardToMilestone(
+  store: TaskfoldProjectStore,
+  card: TaskfoldCard,
+  milestone: TaskfoldMilestone | undefined,
+): Promise<TaskfoldCard> {
+  if (card.milestoneId === milestone?.id) {
+    return card;
+  }
+  await store.moveMilestone(card.id, { milestoneId: milestone?.id });
+  // 按落盘后的样子输出（与 create 同理）。
+  return (await store.get(card.id)) ?? card;
+}
+
+/**
+ * 资料库文档的目标与内容二选一：markdown / json 存内联内容，path / link / secret_ref 存目标。
+ * store 会把不属于这个类型的那一项直接丢掉（`--type markdown --target ./a.md` 登记出来是一条空文档），
+ * 所以在这里先拦下。
+ */
+function assertDocumentBodyFlags(type: string, flags: { target?: string; content?: string }): void {
+  const inline = type === "markdown" || type === "json";
+  if (inline && flags.target !== undefined) {
+    throw new TaskfoldCliError(
+      "INVALID_ARGUMENT",
+      `${type} documents hold inline content (--content / --content-file), not a target; to point at a file in the repository use --type path.`,
+    );
+  }
+  if (!inline && flags.content !== undefined) {
+    throw new TaskfoldCliError(
+      "INVALID_ARGUMENT",
+      `--content / --content-file only apply to markdown and json documents; ${type} documents take --target.`,
+    );
   }
 }
 
@@ -365,10 +444,10 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
     .action(async (id: string, options: JsonFlag) => {
       await withProject(
         run,
-        async (store, displayIds, _dataDir, registry) => {
+        async (store, displayIds, dataDir, registry) => {
           const card = await resolveCard(store, id, displayIds);
           if (options.json) {
-            out.json("card", { card: toCardDetail(card, displayIds, registry) });
+            out.json("card", { card: toCardDetail(card, displayIds, registry, dataDir) });
             return;
           }
           printCardDetail(out, card, displayIds, registry);
@@ -396,6 +475,10 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
       "put the card under this requirement card (uuid, unique prefix, or card-N); implies its board",
     )
     .option(
+      "--milestone <id>",
+      "put the card in this active milestone (id or unique prefix; see `taskfold milestone list`)",
+    )
+    .option(
       "--board <id>",
       "board to put the card on (default: the only board already in use, or 'default' in an empty repository)",
       parseBoardId,
@@ -404,7 +487,7 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
     .addHelpText(
       "after",
       helpText({
-        reads: "existing cards (to pick the default board)",
+        reads: "existing cards (to pick the default board) and the board's milestones",
         writes: "a new card file under .taskfold/cards/ and its state under .taskfold/.runtime/",
         examples: [
           'taskfold create "Fix the login redirect"',
@@ -412,6 +495,7 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
           'taskfold create "Investigate flaky test" --notes-file notes.md --status backlog',
           'taskfold create "Billing" --kind requirement',
           'taskfold create "Invoices" --kind requirement --requirement card-12',
+          'taskfold create "Ship the beta build" --milestone 7f3a9c21',
         ],
       }),
     )
@@ -427,6 +511,7 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
           agent?: string;
           kind?: string;
           requirement?: string;
+          milestone?: string;
           board?: string;
         },
       ) => {
@@ -448,6 +533,18 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
               store,
               options.board ?? (requirement ? cardBoardId(requirement) : undefined),
             );
+            // store.create 不校验里程碑：在这里确认它存在、在这个 board 上、还是 active（与 moveMilestone 同一条规则）。
+            const milestone =
+              options.milestone === undefined
+                ? undefined
+                : await resolveMilestoneOption(store, boardId, options.milestone);
+            if (milestone && milestone.state !== "active") {
+              throw new TaskfoldCliError(
+                "REJECTED",
+                "target milestone must be an active milestone in the current project.",
+                { milestoneId: milestone.id, state: milestone.state },
+              );
+            }
             const created = await store.create({
               title: titleWords.join(" "),
               notes,
@@ -458,13 +555,14 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
               boardId,
               ...(parsedKind ? { kind: parsedKind } : {}),
               ...(requirement ? { requirementId: requirement.id } : {}),
+              ...(milestone ? { milestoneId: milestone.id } : {}),
             });
             // 按落盘后的样子输出：md 里 created_date 只到分钟，不重读的话这里的 createdAt 与之后
             // `show` 看到的不一致。
             const card = (await store.get(created.id)) ?? created;
             displayIds = readCardDisplayIds(dataDir);
             if (options.json) {
-              out.json("card", { card: toCardDetail(card, displayIds, registry) });
+              out.json("card", { card: toCardDetail(card, displayIds, registry, dataDir) });
               return;
             }
             printCardDetail(out, card, displayIds, registry);
@@ -489,6 +587,10 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
     .option(
       "--requirement <id>",
       'move the card under this requirement card (uuid, unique prefix, or card-N; "" detaches it)',
+    )
+    .option(
+      "--milestone <id>",
+      "move the card into this active milestone (id or unique prefix; see `taskfold milestone list`), or 'unassigned' to take it out of every milestone",
     )
     .option("--append-notes <text>", "append a paragraph to the card body")
     .option("--append-notes-file <path>", "append a paragraph read from a file (- for stdin)")
@@ -515,6 +617,8 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
           "taskfold update 1a2b3c4d --notes-file body.md --expect-revision 7 --json",
           "taskfold update 1a2b3c4d --requirement card-12",
           'taskfold update 1a2b3c4d --requirement ""',
+          "taskfold update 1a2b3c4d --milestone 7f3a9c21",
+          "taskfold update 1a2b3c4d --milestone unassigned",
         ],
       }),
     )
@@ -529,6 +633,7 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
           removeLabel?: string[];
           agent?: string;
           requirement?: string;
+          milestone?: string;
           appendNotes?: string;
           appendNotesFile?: string;
           notes?: string;
@@ -568,16 +673,17 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
           appendNotes !== undefined;
         // `--requirement ""` 是"移回未归属"，所以按“给没给这个 flag”判定，不是按值。
         const hasRequirementChange = options.requirement !== undefined;
-        if (!hasFieldChange && !hasRequirementChange) {
+        const hasMilestoneChange = options.milestone !== undefined;
+        if (!hasFieldChange && !hasRequirementChange && !hasMilestoneChange) {
           throw new TaskfoldCliError(
             "INVALID_ARGUMENT",
             "nothing to update; pass at least one of --title, --status, --priority, --add-label, " +
-              "--remove-label, --agent, --requirement, --append-notes, --notes.",
+              "--remove-label, --agent, --requirement, --milestone, --append-notes, --notes.",
           );
         }
         await withProject(
           run,
-          async (store, displayIds, _dataDir, registry) => {
+          async (store, displayIds, dataDir, registry) => {
             if (options.status !== undefined) {
               assertKnownStatuses(registry, [options.status]);
             }
@@ -585,8 +691,13 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
             const requirement = hasRequirementChange && options.requirement
               ? await resolveCard(store, options.requirement, displayIds)
               : undefined;
+            // 里程碑同样先解析：id 找不到时在写任何字段之前就报错。`undefined` = 给了 `unassigned`。
+            const milestone =
+              options.milestone === undefined
+                ? undefined
+                : await resolveMilestoneOption(store, cardBoardId(target), options.milestone);
             // 字段先写：`--expect-revision` 的校验在 updateCardWithRetry 里，不匹配时一个字都不写，
-            // 挂在后面的需求移动不会发生。
+            // 挂在后面的需求 / 里程碑移动不会发生。
             let card = hasFieldChange
               ? await updateCardWithRetry(
                   store,
@@ -612,7 +723,7 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
                   options.expectRevision,
                 )
               : target;
-            if (hasRequirementChange) {
+            if (hasRequirementChange || hasMilestoneChange) {
               if (!hasFieldChange && options.expectRevision !== undefined && target.revision !== options.expectRevision) {
                 throw new TaskfoldCliError(
                   "CONFLICT",
@@ -620,10 +731,15 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
                   { id: target.id, currentRevision: target.revision },
                 );
               }
-              card = await store.setCardRequirement(card.id, requirement?.id);
+              if (hasRequirementChange) {
+                card = await store.setCardRequirement(card.id, requirement?.id);
+              }
+              if (hasMilestoneChange) {
+                card = await moveCardToMilestone(store, card, milestone);
+              }
             }
             if (options.json) {
-              out.json("card", { card: toCardDetail(card, displayIds, registry) });
+              out.json("card", { card: toCardDetail(card, displayIds, registry, dataDir) });
               return;
             }
             printCardDetail(out, card, displayIds, registry);
@@ -691,7 +807,7 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
     .action(async (id: string, files: string[], options: JsonFlag & { appendNotes?: boolean }) => {
       await withProject(
         run,
-        async (store, displayIds, _dataDir, registry) => {
+        async (store, displayIds, dataDir, registry) => {
           const target = await resolveCard(store, id, displayIds);
           const images: Array<{
             file: string;
@@ -742,7 +858,7 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
             out.json("card-images", {
               cardId: target.id,
               images,
-              card: card ? toCardDetail(card, displayIds, registry) : null,
+              card: card ? toCardDetail(card, displayIds, registry, dataDir) : null,
             });
             return;
           }
@@ -793,6 +909,522 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
           }
         }
       );
+    });
+
+  // 里程碑 / 来源资料 / 资料库：宿主没有网关（如 VS Code）时，AI 也要能建里程碑、挂来源、登记文档。
+  // 都是 core 已有能力的薄封装，校验与错误语义全部沿用 store。
+
+  const milestoneCommand = program
+    .command("milestone")
+    .description("list, create, complete and archive a board's milestones, and move cards between them");
+
+  milestoneCommand
+    .command("list")
+    .description("list a board's milestones in board order")
+    .option(
+      "--board <id>",
+      "board to list (default: the only board already in use, or 'default' in an empty repository)",
+      parseBoardId,
+    )
+    .option("--json", "print one JSON object (kind: milestone-list)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "the milestone files under .taskfold/milestones/ and the cards (to pick the default board)",
+        examples: ["taskfold milestone list", "taskfold milestone list --board flowboard --json"],
+      }),
+    )
+    .action(async (options: JsonFlag & { board?: string }) => {
+      await withProject(run, async (store) => {
+        const boardId = await resolveCreateBoard(store, options.board);
+        const { milestones } = await store.listMilestones(boardId);
+        if (options.json) {
+          out.json("milestone-list", { boardId, milestones: milestones.map(toMilestoneView) });
+          return;
+        }
+        if (milestones.length === 0) {
+          out.line("No milestones.");
+        }
+        for (const milestone of milestones) {
+          out.line(milestoneLine(out, milestone));
+        }
+      });
+    });
+
+  milestoneCommand
+    .command("create")
+    .argument("<board>", "board id the milestone belongs to", parseBoardId)
+    .argument("<title...>", "milestone title (several words are joined with spaces)")
+    .description("create an active milestone after the board's last one")
+    .option("--json", "print one JSON object (kind: milestone)")
+    .addHelpText(
+      "after",
+      helpText({
+        writes: "a new milestone file under .taskfold/milestones/",
+        examples: [
+          'taskfold milestone create flowboard "File Storage Migration"',
+          'taskfold milestone create default "Beta release" --json',
+        ],
+      }),
+    )
+    .action(async (boardId: string, titleWords: string[], options: JsonFlag) => {
+      await withProject(run, async (store) => {
+        const milestone = await store.createMilestone({ boardId, title: titleWords.join(" ") });
+        if (options.json) {
+          out.json("milestone", { milestone: toMilestoneView(milestone) });
+          return;
+        }
+        out.line(`Created milestone ${milestoneLine(out, milestone)}`);
+      });
+    });
+
+  milestoneCommand
+    .command("move-card")
+    .argument("<card>", "card UUID, unique UUID prefix, or card-N display number")
+    .requiredOption(
+      "--milestone <id>",
+      "target milestone (id or unique prefix), or 'unassigned' to take the card out of every milestone",
+    )
+    .description("move a card into a milestone; it goes to the end of that milestone's cards")
+    .option("--json", "print one JSON object (kind: card)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "the card's file under .taskfold/cards/ and the board's milestones",
+        writes: "that card's file (milestone and position) and its state under .taskfold/.runtime/",
+        examples: [
+          "taskfold milestone move-card card-12 --milestone 7f3a9c21",
+          "taskfold milestone move-card card-12 --milestone unassigned --json",
+        ],
+      }),
+    )
+    .action(async (id: string, options: JsonFlag & { milestone: string }) => {
+      await withProject(run, async (store, displayIds, dataDir, registry) => {
+        const target = await resolveCard(store, id, displayIds);
+        const milestone = await resolveMilestoneOption(store, cardBoardId(target), options.milestone);
+        const card = await moveCardToMilestone(store, target, milestone);
+        if (options.json) {
+          out.json("card", { card: toCardDetail(card, displayIds, registry, dataDir) });
+          return;
+        }
+        printCardDetail(out, card, displayIds, registry);
+      });
+    });
+
+  const milestoneTransitions = [
+    {
+      name: "complete",
+      summary: "mark an active milestone completed (every card in it must be done or cancelled)",
+      done: "Completed",
+      run: (store: TaskfoldProjectStore, id: string) => store.completeMilestone(id),
+    },
+    {
+      name: "archive",
+      summary: "archive a milestone (restorable with `taskfold milestone restore`)",
+      done: "Archived",
+      run: (store: TaskfoldProjectStore, id: string) => store.archiveMilestone(id),
+    },
+    {
+      name: "restore",
+      summary: "make an archived or completed milestone active again",
+      done: "Restored",
+      run: (store: TaskfoldProjectStore, id: string) => store.restoreMilestone(id),
+    },
+  ] as const;
+  for (const transition of milestoneTransitions) {
+    milestoneCommand
+      .command(transition.name)
+      .argument("<id>", "milestone id or unique prefix (see `taskfold milestone list`)")
+      .description(transition.summary)
+      .option("--json", "print one JSON object (kind: milestone)")
+      .addHelpText(
+        "after",
+        helpText({
+          reads: "the board's milestones and (for complete) its cards",
+          writes: "the milestone's file under .taskfold/milestones/",
+          examples: [`taskfold milestone ${transition.name} 7f3a9c21`, `taskfold milestone ${transition.name} 7f3a9c21 --json`],
+        }),
+      )
+      .action(async (id: string, options: JsonFlag) => {
+        await withProject(run, async (store) => {
+          const target = await resolveMilestone(store, id);
+          const milestone = await transition.run(store, target.id);
+          if (options.json) {
+            out.json("milestone", { milestone: toMilestoneView(milestone) });
+            return;
+          }
+          out.line(`${transition.done} milestone ${milestoneLine(out, milestone)}`);
+        });
+      });
+  }
+
+  const sourceCommand = program
+    .command("source")
+    .description("list or change a card's source references: labelled pointers to the documents, files or URLs it came from");
+
+  const printSource = (cardId: string, source: TaskfoldCliSourceReference, verb: string, options: JsonFlag) => {
+    if (options.json) {
+      out.json("source", { cardId, source });
+      return;
+    }
+    out.line(`${verb} source ${sourceLine(out, source)}`);
+  };
+
+  sourceCommand
+    .command("list")
+    .argument("<card>", "card UUID, unique UUID prefix, or card-N display number")
+    .description("list a card's source references")
+    .option("--json", "print one JSON object (kind: source-list)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "the card's file under .taskfold/cards/",
+        examples: ["taskfold source list card-12", "taskfold source list card-12 --json"],
+      }),
+    )
+    .action(async (id: string, options: JsonFlag) => {
+      await withProject(run, async (store, displayIds, dataDir) => {
+        const card = await resolveCard(store, id, displayIds);
+        const sources = toSourceReferenceViews(card, dataDir);
+        if (options.json) {
+          out.json("source-list", { cardId: card.id, sources });
+          return;
+        }
+        if (sources.length === 0) {
+          out.line("No source references.");
+        }
+        for (const source of sources) {
+          out.line(sourceLine(out, source));
+        }
+      });
+    });
+
+  sourceCommand
+    .command("add")
+    .argument("<card>", "card UUID, unique UUID prefix, or card-N display number")
+    .requiredOption("--label <text>", "short label shown for the source")
+    .requiredOption(
+      "--target <path|url>",
+      "where the source is: a project-relative path starting with ./, or a URL (one line, up to 2000 characters)",
+    )
+    .option("--note <text>", "optional note about the source")
+    .description("attach a source reference to a card")
+    .option("--json", "print one JSON object (kind: source)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "the card's file under .taskfold/cards/",
+        writes: "the card's file (its list of source references) and its state under .taskfold/.runtime/",
+        examples: [
+          'taskfold source add card-12 --label "Design doc" --target ./.taskfold/documents/需求/24-子需求与子看板.md',
+          'taskfold source add card-12 --label "Upstream issue" --target https://example.com/issues/7 --note "context" --json',
+        ],
+      }),
+    )
+    .action(async (id: string, options: JsonFlag & { label: string; target: string; note?: string }) => {
+      await withProject(run, async (store, displayIds, dataDir) => {
+        const card = await resolveCard(store, id, displayIds);
+        const known = new Set((card.sourceReferences ?? []).map((reference) => reference.id));
+        const updated = await store.addSourceReference(card.id, {
+          label: options.label,
+          target: options.target,
+          note: options.note,
+        });
+        const added = (updated.sourceReferences ?? []).find((reference) => !known.has(reference.id))!;
+        printSource(card.id, toSourceReferenceView(added, dataDir), "Added", options);
+      });
+    });
+
+  sourceCommand
+    .command("update")
+    .argument("<card>", "card UUID, unique UUID prefix, or card-N display number")
+    .requiredOption("--source <id>", "source reference id or unique prefix (see `taskfold source list`)")
+    .option("--label <text>", "new label")
+    .option("--target <path|url>", "new target (one line, up to 2000 characters)")
+    .option("--note <text>", 'new note ("" clears it)')
+    .description("change a source reference; only the fields you pass change")
+    .option("--json", "print one JSON object (kind: source)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "the card's file under .taskfold/cards/",
+        writes: "the card's file (its list of source references) and its state under .taskfold/.runtime/",
+        examples: [
+          'taskfold source update card-12 --source 66e094d1 --label "Design doc (final)"',
+          'taskfold source update card-12 --source 66e094d1 --note "" --json',
+        ],
+      }),
+    )
+    .action(async (id: string, options: JsonFlag & { source: string; label?: string; target?: string; note?: string }) => {
+      if (options.label === undefined && options.target === undefined && options.note === undefined) {
+        throw new TaskfoldCliError("INVALID_ARGUMENT", "nothing to update; pass at least one of --label, --target, --note.");
+      }
+      await withProject(run, async (store, displayIds, dataDir) => {
+        const card = await resolveCard(store, id, displayIds);
+        const reference = pickById(card.sourceReferences ?? [], options.source, "source reference");
+        const updated = await store.updateSourceReference(card.id, {
+          sourceReferenceId: reference.id,
+          label: options.label,
+          target: options.target,
+          note: options.note,
+        });
+        const changed = (updated.sourceReferences ?? []).find((entry) => entry.id === reference.id)!;
+        printSource(card.id, toSourceReferenceView(changed, dataDir), "Updated", options);
+      });
+    });
+
+  sourceCommand
+    .command("remove")
+    .argument("<card>", "card UUID, unique UUID prefix, or card-N display number")
+    .requiredOption("--source <id>", "source reference id or unique prefix (see `taskfold source list`)")
+    .description("remove a source reference from a card (the document or URL it points to is not touched)")
+    .option("--json", "print one JSON object (kind: source-deleted)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "the card's file under .taskfold/cards/",
+        writes: "the card's file (its list of source references) and its state under .taskfold/.runtime/",
+        examples: ["taskfold source remove card-12 --source 66e094d1", "taskfold source remove card-12 --source 66e094d1 --json"],
+      }),
+    )
+    .action(async (id: string, options: JsonFlag & { source: string }) => {
+      await withProject(run, async (store, displayIds) => {
+        const card = await resolveCard(store, id, displayIds);
+        const reference = pickById(card.sourceReferences ?? [], options.source, "source reference");
+        await store.deleteSourceReference(card.id, { sourceReferenceId: reference.id });
+        if (options.json) {
+          out.json("source-deleted", { cardId: card.id, id: reference.id });
+          return;
+        }
+        out.line(`Removed source ${reference.id.slice(0, SHORT_ID_LENGTH)}  ${reference.label}`);
+      });
+    });
+
+  const docsCommand = program
+    .command("docs")
+    .description(
+      "list or change the project's document library: a registry in .taskfold/documents/ that records where " +
+        "documents are. It never creates or edits the files or URLs the entries point to",
+    );
+
+  const printDocument = (document: TaskfoldCliDocument, verb: string, options: JsonFlag) => {
+    if (options.json) {
+      out.json("document", { document });
+      return;
+    }
+    out.line(`${verb} document ${documentLine(out, document)}`);
+  };
+
+  docsCommand
+    .command("list")
+    .argument("<board>", "board id", parseBoardId)
+    .description("list a board's registered documents by section")
+    .option("--hidden", "include hidden documents")
+    .option("--json", "print one JSON object (kind: document-list)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "the registry entries under .taskfold/documents/",
+        examples: ["taskfold docs list flowboard", "taskfold docs list flowboard --hidden --json"],
+      }),
+    )
+    .action(async (boardId: string, options: JsonFlag & { hidden?: boolean }) => {
+      await withProject(run, async (store, _displayIds, dataDir) => {
+        const { documents } = await store.listProjectDocuments(boardId, { includeHidden: options.hidden === true });
+        const views = documents.map((document) => toDocumentView(document, dataDir));
+        if (options.json) {
+          out.json("document-list", { boardId, documents: views });
+          return;
+        }
+        if (views.length === 0) {
+          out.line("No documents.");
+        }
+        for (const view of views) {
+          out.line(documentLine(out, view));
+        }
+      });
+    });
+
+  docsCommand
+    .command("register")
+    .argument("<board>", "board id the document belongs to", parseBoardId)
+    .requiredOption(
+      "--key <key>",
+      "key, unique in the board: lowercase letters, digits, '.', '_' or '-' (the file. and ai. prefixes are reserved)",
+    )
+    .requiredOption("--section <section>", `library section: ${TASKFOLD_PROJECT_DOCUMENT_SECTIONS.join(", ")}`, parseDocumentSection)
+    .requiredOption("--title <title>", "document title")
+    .requiredOption("--type <type>", `document type: ${TASKFOLD_PROJECT_DOCUMENT_TYPES.join(", ")}`, parseDocumentType)
+    .option(
+      "--target <path|url>",
+      "path / link / secret_ref documents: the file path (project-relative paths start with ./), the URL, or the reference name",
+    )
+    .option("--content <text>", "markdown / json documents: the inline content (json must be valid)")
+    .option("--content-file <path>", "markdown / json documents: read the inline content from a file (- for stdin)")
+    .option("--summary <text>", "one-line description")
+    .description("register a document; to point at a file in the repository use --type path --target ./<path>")
+    .option("--json", "print one JSON object (kind: document)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "the board's existing entries (key conflicts are refused)",
+        writes: ".taskfold/documents/<key>.json, the registry entry only",
+        examples: [
+          'taskfold docs register flowboard --key spec.billing --section knowledge --type path --title "Billing spec" --target ./.taskfold/documents/需求/30-billing.md',
+          'taskfold docs register flowboard --key kb.glossary --section knowledge --type markdown --title "Glossary" --content-file glossary.md --json',
+        ],
+      }),
+    )
+    .action(
+      async (
+        boardId: string,
+        options: JsonFlag & {
+          key: string;
+          section: string;
+          title: string;
+          type: string;
+          target?: string;
+          content?: string;
+          contentFile?: string;
+          summary?: string;
+        },
+      ) => {
+        exclusive(options, "content", "contentFile", "--content", "--content-file");
+        const content =
+          options.contentFile !== undefined ? await readTextSource(options.contentFile, run, "--content-file") : options.content;
+        assertDocumentBodyFlags(options.type, { target: options.target, content });
+        await withProject(run, async (store, _displayIds, dataDir) => {
+          const document = await store.createProjectDocument({
+            boardId,
+            key: options.key,
+            section: options.section,
+            type: options.type,
+            title: options.title,
+            summary: options.summary,
+            target: options.target,
+            content,
+          });
+          printDocument(toDocumentView(document, dataDir), "Registered", options);
+        });
+      },
+    );
+
+  docsCommand
+    .command("update")
+    .argument("<id>", "document id or unique prefix (see `taskfold docs list`)")
+    .option("--title <title>", "new title")
+    .option("--summary <text>", 'new summary ("" clears it)')
+    .option("--type <type>", `new document type: ${TASKFOLD_PROJECT_DOCUMENT_TYPES.join(", ")}`, parseDocumentType)
+    .option("--target <path|url>", "new target (path / link / secret_ref documents)")
+    .option("--content <text>", "new inline content (markdown / json documents)")
+    .option("--content-file <path>", "read the new inline content from a file (- for stdin)")
+    .description("change a registered document; only the fields you pass change (key and section are fixed)")
+    .option("--json", "print one JSON object (kind: document)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "the registry entry under .taskfold/documents/",
+        writes: ".taskfold/documents/<key>.json, the registry entry only",
+        examples: [
+          'taskfold docs update 4f2a91c0 --title "Billing spec (v2)"',
+          "taskfold docs update 4f2a91c0 --target ./.taskfold/documents/需求/30-billing-v2.md --json",
+        ],
+      }),
+    )
+    .action(
+      async (
+        id: string,
+        options: JsonFlag & {
+          title?: string;
+          summary?: string;
+          type?: string;
+          target?: string;
+          content?: string;
+          contentFile?: string;
+        },
+      ) => {
+        exclusive(options, "content", "contentFile", "--content", "--content-file");
+        const content =
+          options.contentFile !== undefined ? await readTextSource(options.contentFile, run, "--content-file") : options.content;
+        if (
+          options.title === undefined &&
+          options.summary === undefined &&
+          options.type === undefined &&
+          options.target === undefined &&
+          content === undefined
+        ) {
+          throw new TaskfoldCliError(
+            "INVALID_ARGUMENT",
+            "nothing to update; pass at least one of --title, --summary, --type, --target, --content.",
+          );
+        }
+        await withProject(run, async (store, _displayIds, dataDir) => {
+          const existing = await resolveDocument(store, id);
+          assertDocumentBodyFlags(options.type ?? existing.type, { target: options.target, content });
+          const document = await store.updateProjectDocument(existing.id, {
+            title: options.title,
+            summary: options.summary,
+            type: options.type,
+            target: options.target,
+            content,
+          });
+          printDocument(toDocumentView(document, dataDir), "Updated", options);
+        });
+      },
+    );
+
+  for (const visibility of [
+    { name: "hide", hidden: true, summary: "hide a document from the library (restorable with `taskfold docs restore`)", done: "Hid" },
+    { name: "restore", hidden: false, summary: "show a hidden document in the library again", done: "Restored" },
+  ] as const) {
+    docsCommand
+      .command(visibility.name)
+      .argument("<id>", "document id or unique prefix (see `taskfold docs list --hidden`)")
+      .description(visibility.summary)
+      .option("--json", "print one JSON object (kind: document)")
+      .addHelpText(
+        "after",
+        helpText({
+          reads: "the registry entry under .taskfold/documents/",
+          writes: ".taskfold/documents/<key>.json, the registry entry only",
+          examples: [`taskfold docs ${visibility.name} 4f2a91c0`, `taskfold docs ${visibility.name} 4f2a91c0 --json`],
+        }),
+      )
+      .action(async (id: string, options: JsonFlag) => {
+        await withProject(run, async (store, _displayIds, dataDir) => {
+          const existing = await resolveDocument(store, id);
+          const document = await store.hideProjectDocument(existing.id, visibility.hidden);
+          printDocument(toDocumentView(document, dataDir), visibility.done, options);
+        });
+      });
+  }
+
+  docsCommand
+    .command("delete")
+    .argument("<id>", "document id or unique prefix (see `taskfold docs list --hidden`)")
+    .description("delete a registry entry (the file or URL it points to is not touched)")
+    .option("--json", "print one JSON object (kind: document-deleted)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "the registry entry under .taskfold/documents/",
+        writes: "removes .taskfold/documents/<key>.json",
+        examples: ["taskfold docs delete 4f2a91c0", "taskfold docs delete 4f2a91c0 --json"],
+      }),
+    )
+    .action(async (id: string, options: JsonFlag) => {
+      await withProject(run, async (store) => {
+        const existing = await resolveDocument(store, id);
+        const { deleted } = await store.deleteProjectDocument(existing.id);
+        if (!deleted) {
+          throw new TaskfoldCliError("NOT_FOUND", `document not found: ${existing.id}`, { id: existing.id });
+        }
+        if (options.json) {
+          out.json("document-deleted", { id: existing.id });
+          return;
+        }
+        out.line(`Deleted document ${existing.key} (${existing.title})`);
+      });
     });
 
   const statusesCommand = program

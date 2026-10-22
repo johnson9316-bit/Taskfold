@@ -3,9 +3,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveTaskfoldCardByIdOrPrefix } from "@taskfold/core/card-lookup.js";
+import { projectPath } from "@taskfold/core/file-store-project-paths.js";
 import { extractTaskfoldSectionUuid } from "@taskfold/core/markdown-card-format.js";
 import { cardPhase } from "@taskfold/core/card-phase.js";
-import type { TaskfoldCard } from "@taskfold/core/contract/index.js";
+import type { TaskfoldCard, TaskfoldSourceReference } from "@taskfold/core/contract/index.js";
 import { UNCONFIGURED_STATUS_REGISTRY, type TaskfoldStatusRegistry } from "@taskfold/core/status-registry.js";
 import { cardBoardId } from "@taskfold/core/store-card-helpers.js";
 import { TaskfoldRevisionConflictError } from "@taskfold/core/store-core.js";
@@ -35,12 +36,28 @@ export type TaskfoldCliCardSummary = {
   updatedAt: string;
 };
 
-/** `card` 输出（show / create / update）：summary 再加正文。 */
-export type TaskfoldCliCardDetail = TaskfoldCliCardSummary & { notes: string };
+/** 来源资料在 `--json` 里的形状：`card` 的 `sourceReferences` 每一项，也是 `source` 命令的输出。 */
+export type TaskfoldCliSourceReference = {
+  id: string;
+  shortId: string;
+  label: string;
+  /** 单行的项目相对路径（`./` 开头）或 URL。 */
+  target: string;
+  note: string | null;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** `card` 输出（show / create / update）：summary 再加正文与来源资料。 */
+export type TaskfoldCliCardDetail = TaskfoldCliCardSummary & {
+  notes: string;
+  sourceReferences: TaskfoldCliSourceReference[];
+};
 
 export const SHORT_ID_LENGTH = 8;
 
-function isoTime(epochMs: number): string {
+export function isoTime(epochMs: number): string {
   return Number.isFinite(epochMs) ? new Date(epochMs).toISOString() : new Date(0).toISOString();
 }
 
@@ -85,12 +102,72 @@ export function toCardSummary(
   };
 }
 
+/** 项目主 checkout 的根：`.taskfold/` 的上一级（与 core 的文件 store 算法一致）。 */
+export function projectRootOf(dataDir: string): string {
+  return path.dirname(dataDir);
+}
+
+/**
+ * 磁盘上项目内的路径写作 `./x`，store 读出来时解析成了绝对路径。输出时还原成 `./x`：读到的就是写进去的，
+ * 也不会把本机路径带进卡片和文档。URL 与项目外的路径原样输出。
+ */
+export function toSourceReferenceView(
+  reference: TaskfoldSourceReference,
+  dataDir: string,
+): TaskfoldCliSourceReference {
+  return {
+    id: reference.id,
+    shortId: reference.id.slice(0, SHORT_ID_LENGTH),
+    label: reference.label,
+    target: projectPath(projectRootOf(dataDir), reference.target, "write"),
+    note: reference.note ?? null,
+    position: reference.position,
+    createdAt: isoTime(reference.createdAt),
+    updatedAt: isoTime(reference.updatedAt),
+  };
+}
+
+/** 卡片的来源资料，按 position 排好。 */
+export function toSourceReferenceViews(card: TaskfoldCard, dataDir: string): TaskfoldCliSourceReference[] {
+  return [...(card.sourceReferences ?? [])]
+    .toSorted((left, right) => left.position - right.position)
+    .map((reference) => toSourceReferenceView(reference, dataDir));
+}
+
 export function toCardDetail(
   card: TaskfoldCard,
-  displayIds: CardDisplayIds = new Map(),
-  registry: TaskfoldStatusRegistry = UNCONFIGURED_STATUS_REGISTRY,
+  displayIds: CardDisplayIds,
+  registry: TaskfoldStatusRegistry,
+  dataDir: string,
 ): TaskfoldCliCardDetail {
-  return { ...toCardSummary(card, displayIds, registry), notes: card.notes ?? "" };
+  return {
+    ...toCardSummary(card, displayIds, registry),
+    notes: card.notes ?? "",
+    sourceReferences: toSourceReferenceViews(card, dataDir),
+  };
+}
+
+/** 在一组带 `id` 的记录里按完整 id 或唯一前缀找一条：没有 NOT_FOUND，前缀命中多条 AMBIGUOUS。`noun` 只用于报错。 */
+export function pickById<T extends { id: string }>(items: readonly T[], idOrPrefix: string, noun: string): T {
+  const query = idOrPrefix.trim();
+  if (!query) {
+    throw new TaskfoldCliError("INVALID_ARGUMENT", `${noun} id must not be empty.`);
+  }
+  const exact = items.find((item) => item.id === query);
+  if (exact) {
+    return exact;
+  }
+  const matches = items.filter((item) => item.id.startsWith(query));
+  if (matches.length === 1) {
+    return matches[0]!;
+  }
+  if (matches.length > 1) {
+    throw new TaskfoldCliError("AMBIGUOUS", `${noun} id is ambiguous: ${query}`, {
+      id: query,
+      matches: matches.map((item) => item.id),
+    });
+  }
+  throw new TaskfoldCliError("NOT_FOUND", `${noun} not found: ${query}`, { id: query });
 }
 
 /** 完整 id 或唯一前缀 → 卡片；不存在 NOT_FOUND，前缀命中多张 AMBIGUOUS。 */

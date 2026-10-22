@@ -9,10 +9,12 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { TASKFOLD_CLI_EXIT_CODES, type TaskfoldCliErrorCode } from "@taskfold/cli/errors.js";
+import { pickById } from "@taskfold/cli/cards.js";
+import { TASKFOLD_CLI_EXIT_CODES, TaskfoldCliError, type TaskfoldCliErrorCode } from "@taskfold/cli/errors.js";
 import { TASKFOLD_CLI_SCHEMA_VERSION } from "@taskfold/cli/version.js";
 import {
   buildCliBundle,
+  cardFilePath,
   cleanupTempDirs,
   makeTempDir,
   makeTempGitRepo,
@@ -37,9 +39,62 @@ const CARD_SUMMARY_KEYS = [
   "title",
   "updatedAt",
 ];
-const CARD_DETAIL_KEYS = [...CARD_SUMMARY_KEYS, "notes"].toSorted();
+const CARD_DETAIL_KEYS = [...CARD_SUMMARY_KEYS, "notes", "sourceReferences"].toSorted();
+const SOURCE_KEYS = ["createdAt", "id", "label", "note", "position", "shortId", "target", "updatedAt"].toSorted();
+const MILESTONE_KEYS = [
+  "archivedAt",
+  "boardId",
+  "color",
+  "completedAt",
+  "createdAt",
+  "description",
+  "id",
+  "position",
+  "shortId",
+  "state",
+  "title",
+  "updatedAt",
+].toSorted();
+const DOCUMENT_KEYS = [
+  "boardId",
+  "content",
+  "createdAt",
+  "hidden",
+  "id",
+  "key",
+  "position",
+  "section",
+  "shortId",
+  "source",
+  "summary",
+  "system",
+  "target",
+  "title",
+  "type",
+  "updatedAt",
+].toSorted();
 
 const COMMANDS = ["init", "list", "show", "create", "update", "delete", "attach", "boards", "migrate", "instructions", "guidelines"];
+const COMMAND_GROUPS = ["milestone", "source", "docs"];
+/** 命令组里的叶子命令：各自的 --help 也要带读写对象与示例。 */
+const SUBCOMMANDS = [
+  ["milestone", "list"],
+  ["milestone", "create"],
+  ["milestone", "move-card"],
+  ["milestone", "complete"],
+  ["milestone", "archive"],
+  ["milestone", "restore"],
+  ["source", "list"],
+  ["source", "add"],
+  ["source", "update"],
+  ["source", "remove"],
+  ["docs", "list"],
+  ["docs", "register"],
+  ["docs", "update"],
+  ["docs", "hide"],
+  ["docs", "restore"],
+  ["docs", "delete"],
+];
 
 let bundle: string;
 
@@ -63,6 +118,14 @@ function expectCardDetail(card: Record<string, unknown>): void {
   expect(typeof card.revision).toBe("number");
   expect(Number.isNaN(Date.parse(card.createdAt as string))).toBe(false);
   expect(typeof card.notes).toBe("string");
+  expect(Array.isArray(card.sourceReferences)).toBe(true);
+}
+
+function expectMilestone(milestone: Record<string, unknown>): void {
+  expect(keys(milestone)).toEqual(MILESTONE_KEYS);
+  expect(milestone.id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(milestone.shortId).toBe((milestone.id as string).slice(0, 8));
+  expect(Number.isNaN(Date.parse(milestone.createdAt as string))).toBe(false);
 }
 
 async function initializedRepo(): Promise<string> {
@@ -290,6 +353,9 @@ describe("taskfold --json：每个 kind 的形状", () => {
     expect(keys(instructions)).toEqual(["kind", "schemaVersion", "text", "version"]);
     expect(instructions.kind).toBe("instructions");
     expect(instructions.text).toContain(`v${instructions.version}`);
+    for (const group of COMMAND_GROUPS) {
+      expect(instructions.text).toContain(`taskfold ${group}`);
+    }
 
     const guidelines = await runJson(bundle, ["guidelines"], { cwd: repo });
     expect(keys(guidelines)).toEqual(["files", "kind", "schemaVersion", "version"]);
@@ -299,6 +365,309 @@ describe("taskfold --json：每个 kind 的形状", () => {
       { path: path.join(repo, "AGENTS.md"), action: "created" },
       { path: path.join(repo, "CLAUDE.md"), action: "created" },
     ]);
+  });
+});
+
+describe("taskfold milestone / source / docs：里程碑、来源资料、资料库（卡 67–69）", () => {
+  it("milestone：create / list / move-card / complete / archive / restore，以及 create / update 的 --milestone", async () => {
+    const repo = await initializedRepo();
+    const first = await runJson(bundle, ["create", "First card"], { cwd: repo });
+
+    const created = await runJson(bundle, ["milestone", "create", "default", "Beta", "release"], { cwd: repo });
+    expect(keys(created)).toEqual(["kind", "milestone", "schemaVersion"]);
+    expect(created.kind).toBe("milestone");
+    expectMilestone(created.milestone);
+    expect(created.milestone).toMatchObject({
+      boardId: "default",
+      title: "Beta release",
+      state: "active",
+      description: null,
+      color: null,
+      completedAt: null,
+      archivedAt: null,
+    });
+    const beta = created.milestone;
+    const ga = (await runJson(bundle, ["milestone", "create", "default", "GA"], { cwd: repo })).milestone;
+
+    const listed = await runJson(bundle, ["milestone", "list"], { cwd: repo });
+    expect(keys(listed)).toEqual(["boardId", "kind", "milestones", "schemaVersion"]);
+    expect(listed).toMatchObject({ kind: "milestone-list", boardId: "default" });
+    expect(listed.milestones.map((milestone: any) => milestone.title)).toEqual(["Beta release", "GA"]);
+    listed.milestones.forEach(expectMilestone);
+    const text = await runCliProcess(bundle, ["milestone", "list"], { cwd: repo });
+    expect(text.stdout).toMatch(new RegExp(`^${beta.shortId} {2}active {5}Beta release$`, "m"));
+
+    // move-card：唯一前缀、已经在里面时不动、unassigned 移出。
+    const moved = await runJson(bundle, ["milestone", "move-card", first.card.displayId, "--milestone", beta.shortId], {
+      cwd: repo,
+    });
+    expect(moved.kind).toBe("card");
+    expectCardDetail(moved.card);
+    expect(moved.card.milestoneId).toBe(beta.id);
+    const again = await runJson(bundle, ["update", first.card.displayId, "--milestone", beta.id], { cwd: repo });
+    expect(again.card.revision).toBe(moved.card.revision);
+    const cleared = await runJson(bundle, ["update", first.card.displayId, "--milestone", "unassigned"], { cwd: repo });
+    expect(cleared.card.milestoneId).toBeNull();
+
+    // create --milestone，以及字段与里程碑一起给 update。
+    const inGa = await runJson(bundle, ["create", "In GA", "--milestone", ga.shortId], { cwd: repo });
+    expect(inGa.card.milestoneId).toBe(ga.id);
+    const both = await runJson(
+      bundle,
+      ["update", inGa.card.displayId, "--status", "running", "--milestone", beta.id],
+      { cwd: repo },
+    );
+    expect(both.card).toMatchObject({ status: "running", milestoneId: beta.id });
+
+    // complete：里程碑里还有没办完的卡 → REJECTED；办完后成功；已完成的不再收卡。
+    await expectError(["milestone", "complete", beta.shortId], repo, "REJECTED");
+    await runJson(bundle, ["update", inGa.card.displayId, "--status", "done"], { cwd: repo });
+    const completed = await runJson(bundle, ["milestone", "complete", beta.id], { cwd: repo });
+    expect(completed.kind).toBe("milestone");
+    expect(completed.milestone).toMatchObject({ id: beta.id, state: "completed" });
+    expect(completed.milestone.completedAt).not.toBeNull();
+    await expectError(["milestone", "complete", beta.id], repo, "REJECTED");
+    await expectError(["create", "late", "--milestone", beta.id], repo, "REJECTED");
+    await expectError(["update", first.card.displayId, "--milestone", beta.id], repo, "REJECTED");
+
+    // archive / restore。
+    const archived = await runJson(bundle, ["milestone", "archive", ga.shortId], { cwd: repo });
+    expect(archived.milestone).toMatchObject({ id: ga.id, state: "archived" });
+    expect(archived.milestone.archivedAt).not.toBeNull();
+    const restored = await runJson(bundle, ["milestone", "restore", ga.shortId], { cwd: repo });
+    expect(restored.milestone).toMatchObject({ id: ga.id, state: "active", archivedAt: null });
+
+    // 错误面：找不到、非法 board id、卡不存在、变更为空。
+    await expectError(["milestone", "complete", "deadbeef"], repo, "NOT_FOUND");
+    await expectError(["create", "x", "--milestone", "deadbeef"], repo, "NOT_FOUND");
+    await expectError(["update", first.card.displayId, "--milestone", "deadbeef"], repo, "NOT_FOUND");
+    await expectError(["milestone", "create", "Bad Board", "x"], repo, "INVALID_ARGUMENT");
+    await expectError(["milestone", "move-card", "card-999", "--milestone", "unassigned"], repo, "NOT_FOUND");
+    await expectError(["milestone", "move-card", first.card.displayId], repo, "INVALID_ARGUMENT");
+  });
+
+  it("milestone list：--board 指定 board；卡片分属多个 board 又没给 --board → AMBIGUOUS", async () => {
+    const repo = await initializedRepo();
+    await runJson(bundle, ["create", "a", "--board", "alpha"], { cwd: repo });
+    await runJson(bundle, ["create", "b", "--board", "beta"], { cwd: repo });
+    await runJson(bundle, ["milestone", "create", "alpha", "Only in alpha"], { cwd: repo });
+    const error = await expectError(["milestone", "list"], repo, "AMBIGUOUS");
+    expect(error.details).toEqual({ boards: ["alpha", "beta"] });
+    const alpha = await runJson(bundle, ["milestone", "list", "--board", "alpha"], { cwd: repo });
+    expect(alpha.milestones.map((milestone: any) => milestone.title)).toEqual(["Only in alpha"]);
+    expect((await runJson(bundle, ["milestone", "list", "--board", "beta"], { cwd: repo })).milestones).toEqual([]);
+    // 里程碑只能挂在卡片自己的 board 的里程碑上。
+    const alphaMilestone = alpha.milestones[0];
+    const betaCard = await runJson(bundle, ["create", "c", "--board", "beta"], { cwd: repo });
+    await expectError(["update", betaCard.card.displayId, "--milestone", alphaMilestone.id], repo, "NOT_FOUND");
+  });
+
+  it("source：add / list / update / remove，show --json 里的 sourceReferences，项目内路径以 ./ 往返", async () => {
+    const repo = await initializedRepo();
+    const { card } = await runJson(bundle, ["create", "Needs sources"], { cwd: repo });
+
+    const added = await runJson(
+      bundle,
+      ["source", "add", card.displayId, "--label", "Design doc", "--target", "./docs/design.md", "--note", "first draft"],
+      { cwd: repo },
+    );
+    expect(keys(added)).toEqual(["cardId", "kind", "schemaVersion", "source"]);
+    expect(added).toMatchObject({ kind: "source", cardId: card.id });
+    expect(keys(added.source)).toEqual(SOURCE_KEYS);
+    expect(added.source).toMatchObject({ label: "Design doc", target: "./docs/design.md", note: "first draft" });
+    const link = (
+      await runJson(
+        bundle,
+        ["source", "add", card.displayId, "--label", "Issue", "--target", "https://example.com/issues/7"],
+        { cwd: repo },
+      )
+    ).source;
+    expect(link).toMatchObject({ target: "https://example.com/issues/7", note: null });
+    // 项目内的绝对路径写进去也是 ./，磁盘上同样（store 读出来是绝对路径，CLI 还原）。
+    const absolute = await runJson(
+      bundle,
+      ["source", "add", card.displayId, "--label", "Abs", "--target", path.join(repo, "src", "a.ts")],
+      { cwd: repo },
+    );
+    expect(absolute.source.target).toBe("./src/a.ts");
+    expect(fs.readFileSync(cardFilePath(repo, card.id), "utf8")).toContain('"target": "./docs/design.md"');
+
+    // show --json 可见，且按添加顺序。
+    const shown = await runJson(bundle, ["show", card.displayId], { cwd: repo });
+    expectCardDetail(shown.card);
+    expect(shown.card.sourceReferences.map((source: any) => [source.label, source.target])).toEqual([
+      ["Design doc", "./docs/design.md"],
+      ["Issue", "https://example.com/issues/7"],
+      ["Abs", "./src/a.ts"],
+    ]);
+    shown.card.sourceReferences.forEach((source: any) => expect(keys(source)).toEqual(SOURCE_KEYS));
+
+    const listed = await runJson(bundle, ["source", "list", card.displayId], { cwd: repo });
+    expect(keys(listed)).toEqual(["cardId", "kind", "schemaVersion", "sources"]);
+    expect(listed).toMatchObject({ kind: "source-list", cardId: card.id });
+    expect(listed.sources).toEqual(shown.card.sourceReferences);
+    const text = await runCliProcess(bundle, ["source", "list", card.displayId], { cwd: repo });
+    expect(text.stdout).toContain(`${added.source.shortId}  Design doc  ./docs/design.md`);
+    expect(text.stdout).toContain("note: first draft");
+
+    // update：只改给了的字段；--note "" 清掉备注；用前缀指定。
+    const updated = await runJson(
+      bundle,
+      ["source", "update", card.displayId, "--source", added.source.shortId, "--label", "Design doc (final)", "--note", ""],
+      { cwd: repo },
+    );
+    expect(updated).toMatchObject({ kind: "source", cardId: card.id });
+    expect(updated.source).toMatchObject({
+      id: added.source.id,
+      label: "Design doc (final)",
+      target: "./docs/design.md",
+      note: null,
+    });
+
+    const removed = await runJson(bundle, ["source", "remove", card.displayId, "--source", link.id], { cwd: repo });
+    expect(removed).toEqual({ schemaVersion: 1, kind: "source-deleted", cardId: card.id, id: link.id });
+    const after = await runJson(bundle, ["show", card.displayId], { cwd: repo });
+    expect(after.card.sourceReferences.map((source: any) => source.id)).toEqual([added.source.id, absolute.source.id]);
+
+    // 错误面：多行 target 被 store 拒绝；缺必填；找不到；没有要改的字段。
+    await expectError(["source", "add", card.displayId, "--label", "x", "--target", "line1\nline2"], repo, "REJECTED");
+    await expectError(["source", "add", card.displayId, "--label", "x"], repo, "INVALID_ARGUMENT");
+    await expectError(["source", "update", card.displayId, "--source", "deadbeef", "--label", "y"], repo, "NOT_FOUND");
+    await expectError(["source", "update", card.displayId, "--source", added.source.shortId], repo, "INVALID_ARGUMENT");
+    await expectError(["source", "remove", card.displayId, "--source", "deadbeef"], repo, "NOT_FOUND");
+    await expectError(["source", "list", "card-999"], repo, "NOT_FOUND");
+  });
+
+  it("docs：register / list / update / hide / restore / delete，path 文档只登记不建文件，markdown 文档存内联内容", async () => {
+    const repo = await initializedRepo();
+    const register = (key: string, ...rest: string[]) =>
+      ["docs", "register", "default", "--key", key, "--section", "knowledge", "--title", "A title", ...rest];
+
+    const registered = await runJson(
+      bundle,
+      [
+        "docs", "register", "default", "--key", "spec.billing", "--section", "knowledge", "--type", "path",
+        "--title", "Billing spec", "--target", "./docs/billing.md", "--summary", "How invoices work",
+      ],
+      { cwd: repo },
+    );
+    expect(keys(registered)).toEqual(["document", "kind", "schemaVersion"]);
+    expect(registered.kind).toBe("document");
+    expect(keys(registered.document)).toEqual(DOCUMENT_KEYS);
+    expect(registered.document).toMatchObject({
+      boardId: "default",
+      key: "spec.billing",
+      section: "knowledge",
+      source: "project",
+      type: "path",
+      title: "Billing spec",
+      summary: "How invoices work",
+      target: "./docs/billing.md",
+      content: null,
+      hidden: false,
+      system: false,
+    });
+    // 只登记：目标文件不会被创建；登记文件里存的是 ./ 形式。
+    expect(fs.existsSync(path.join(repo, "docs", "billing.md"))).toBe(false);
+    const registryFile = path.join(repo, ".taskfold", "documents", "spec.billing.json");
+    expect(JSON.parse(fs.readFileSync(registryFile, "utf8")).target).toBe("./docs/billing.md");
+
+    const glossary = (
+      await runJson(bundle, register("kb.glossary", "--type", "markdown", "--content-file", "-"), {
+        cwd: repo,
+        input: "# Terms",
+      })
+    ).document;
+    expect(glossary).toMatchObject({ type: "markdown", target: null, content: "# Terms" });
+    const site = (
+      await runJson(bundle, register("ref.site", "--type", "link", "--target", "https://example.com"), { cwd: repo })
+    ).document;
+    expect(site.target).toMatch(/^https:\/\/example\.com\/?$/);
+
+    const listed = await runJson(bundle, ["docs", "list", "default"], { cwd: repo });
+    expect(keys(listed)).toEqual(["boardId", "documents", "kind", "schemaVersion"]);
+    expect(listed).toMatchObject({ kind: "document-list", boardId: "default" });
+    expect(listed.documents.map((document: any) => document.key).toSorted()).toEqual([
+      "kb.glossary",
+      "ref.site",
+      "spec.billing",
+    ]);
+    expect(listed.documents.find((document: any) => document.key === "spec.billing").target).toBe("./docs/billing.md");
+    const text = await runCliProcess(bundle, ["docs", "list", "default"], { cwd: repo });
+    expect(text.stdout).toMatch(new RegExp(`^${registered.document.shortId} {2}knowledge {3}spec\\.billing {11}Billing spec$`, "m"));
+
+    // update：只改给了的字段（key / section 不可改）；--summary "" 清掉摘要；用前缀指定。
+    const updated = await runJson(
+      bundle,
+      ["docs", "update", registered.document.shortId, "--title", "Billing spec v2", "--summary", ""],
+      { cwd: repo },
+    );
+    expect(updated.document).toMatchObject({
+      id: registered.document.id,
+      title: "Billing spec v2",
+      summary: null,
+      target: "./docs/billing.md",
+    });
+    const reworded = await runJson(bundle, ["docs", "update", glossary.id, "--content", "# New terms"], { cwd: repo });
+    expect(reworded.document).toMatchObject({ type: "markdown", content: "# New terms" });
+
+    // hide / restore：隐藏的默认不列，--hidden 才列，仍能用前缀找到。
+    const hid = await runJson(bundle, ["docs", "hide", registered.document.shortId], { cwd: repo });
+    expect(hid.document).toMatchObject({ id: registered.document.id, hidden: true });
+    const visibleKeys = (await runJson(bundle, ["docs", "list", "default"], { cwd: repo })).documents.map((d: any) => d.key);
+    expect(visibleKeys).not.toContain("spec.billing");
+    const allKeys = (await runJson(bundle, ["docs", "list", "default", "--hidden"], { cwd: repo })).documents.map((d: any) => d.key);
+    expect(allKeys).toContain("spec.billing");
+    const shown = await runJson(bundle, ["docs", "restore", registered.document.shortId], { cwd: repo });
+    expect(shown.document).toMatchObject({ id: registered.document.id, hidden: false });
+
+    // 错误面：key 冲突、保留前缀、枚举取值、目标 / 内容与类型不匹配、json 不合法、缺目标、没有要改的字段。
+    await expectError(register("spec.billing", "--type", "path", "--target", "./x.md"), repo, "REJECTED");
+    await expectError(register("ai.mine", "--type", "path", "--target", "./x.md"), repo, "REJECTED");
+    await expectError(register("file.mine", "--type", "path", "--target", "./x.md"), repo, "REJECTED");
+    await expectError(
+      ["docs", "register", "default", "--key", "k1", "--section", "nope", "--title", "t", "--type", "path", "--target", "./x.md"],
+      repo,
+      "INVALID_ARGUMENT",
+    );
+    await expectError(register("k2", "--type", "bogus", "--target", "./x.md"), repo, "INVALID_ARGUMENT");
+    await expectError(register("k3", "--type", "markdown", "--target", "./x.md"), repo, "INVALID_ARGUMENT");
+    await expectError(register("k4", "--type", "path", "--content", "hi"), repo, "INVALID_ARGUMENT");
+    await expectError(register("k5", "--type", "json", "--content", "{bad"), repo, "REJECTED");
+    await expectError(register("k6", "--type", "path"), repo, "REJECTED");
+    await expectError(["docs", "update", registered.document.id], repo, "INVALID_ARGUMENT");
+    await expectError(["docs", "update", registered.document.id, "--content", "x"], repo, "INVALID_ARGUMENT");
+    expect(fs.existsSync(path.join(repo, ".taskfold", "documents", "k3.json"))).toBe(false);
+
+    // delete：删登记文件，不碰目标；再删报 NOT_FOUND。
+    const deleted = await runJson(bundle, ["docs", "delete", registered.document.shortId], { cwd: repo });
+    expect(deleted).toEqual({ schemaVersion: 1, kind: "document-deleted", id: registered.document.id });
+    expect(fs.existsSync(registryFile)).toBe(false);
+    await expectError(["docs", "delete", registered.document.shortId], repo, "NOT_FOUND");
+    await expectError(["docs", "hide", "deadbeef"], repo, "NOT_FOUND");
+  });
+});
+
+describe("pickById：完整 id 或唯一前缀", () => {
+  const codeOf = (run: () => unknown): string | undefined => {
+    try {
+      run();
+    } catch (error) {
+      return (error as TaskfoldCliError).code;
+    }
+    return undefined;
+  };
+
+  it("完整 id 优先，唯一前缀命中一条，多条 AMBIGUOUS，没有 NOT_FOUND，空串 INVALID_ARGUMENT", () => {
+    const items = [{ id: "aaa111" }, { id: "aab222" }, { id: "bbb333" }];
+    expect(pickById(items, "bbb", "thing")).toBe(items[2]);
+    expect(pickById(items, " aaa111 ", "thing")).toBe(items[0]);
+    expect(codeOf(() => pickById(items, "aa", "thing"))).toBe("AMBIGUOUS");
+    expect(codeOf(() => pickById(items, "zzz", "thing"))).toBe("NOT_FOUND");
+    expect(codeOf(() => pickById(items, "  ", "thing"))).toBe("INVALID_ARGUMENT");
+    // 完整 id 同时是别的 id 的前缀时，认完整的那个。
+    const nested = [{ id: "abc" }, { id: "abcd" }];
+    expect(pickById(nested, "abc", "thing")).toBe(nested[0]);
   });
 });
 
@@ -437,6 +806,17 @@ describe("taskfold 文本输出与帮助", () => {
       expect(help.stdout, command).toMatch(/Options:/);
       expect(help.stdout, command).toMatch(/Reads\/writes:\n {2}Reads: {2}.+\n {2}Writes: .+/);
       expect(help.stdout, command).toMatch(/Examples:\n {2}\$ taskfold /);
+    }
+    for (const group of COMMAND_GROUPS) {
+      expect(root.stdout).toContain(group);
+    }
+    for (const subcommand of SUBCOMMANDS) {
+      const name = subcommand.join(" ");
+      const help = await runCliProcess(bundle, [...subcommand, "--help"], { cwd });
+      expect(help.code, name).toBe(0);
+      expect(help.stdout, name).toMatch(/Options:/);
+      expect(help.stdout, name).toMatch(/Reads\/writes:\n {2}Reads: {2}.+\n {2}Writes: .+/);
+      expect(help.stdout, name).toMatch(/Examples:\n {2}\$ taskfold /);
     }
   });
 });

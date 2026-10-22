@@ -49,12 +49,15 @@ and `.gitignore`; the rest is created on demand.
 | `taskfold init` | writes `.taskfold/` (safe to rerun) |
 | `taskfold list [--status s1,s2] [--label l] [--board id] [--include-archived]` | reads cards |
 | `taskfold show <id>` | reads one card, including its notes |
-| `taskfold create <title...> [--notes t \| --notes-file f] [--status s] [--priority p] [--labels a,b] [--agent id] [--board id]` | writes a new card |
-| `taskfold update <id> [--title t] [--status s] [--priority p] [--add-label l] [--remove-label l] [--agent id] [--append-notes t \| --append-notes-file f]` | writes the fields you pass |
+| `taskfold create <title...> [--notes t \| --notes-file f] [--status s] [--priority p] [--labels a,b] [--agent id] [--board id] [--milestone id]` | writes a new card |
+| `taskfold update <id> [--title t] [--status s] [--priority p] [--add-label l] [--remove-label l] [--agent id] [--milestone id] [--append-notes t \| --append-notes-file f]` | writes the fields you pass |
 | `taskfold update <id> --notes t --expect-revision N` (or `--notes-file f`) | replaces the whole body |
 | `taskfold delete <id>` | deletes a card (and its images) |
 | `taskfold attach <id> <file...> [--append-notes]` | copies image files into `.taskfold/attachments/<card uuid>/`; prints the Markdown to reference them |
 | `taskfold boards` | reads boards and counts |
+| `taskfold milestone [list \| create \| move-card \| complete \| archive \| restore]` | reads or writes a board's milestones (`.taskfold/milestones/`) |
+| `taskfold source [list \| add \| update \| remove] <card>` | reads or writes a card's source references |
+| `taskfold docs [list \| register \| update \| hide \| restore \| delete]` | reads or writes the project's document library (`.taskfold/documents/`) |
 | `taskfold statuses [list \| add \| edit \| move \| remove]` | shows or changes the project's statuses (`.taskfold/config.yml`) |
 | `taskfold migrate [--dry-run]` | moves a project to the status model (writes its statuses, rewrites legacy `ready` / `scheduled` / `blocked` cards; backs up first) |
 | `taskfold instructions` | prints the detailed guide for AI agents |
@@ -72,6 +75,36 @@ Every command's `--help` lists its flags, what it reads and writes, and examples
   given. `create` without `--board` uses the only board that already has cards, or
   `default` in an empty repository; if cards sit on several boards it fails with
   `AMBIGUOUS` and asks for `--board`.
+
+## Milestones, source references and documents
+
+These three groups work without OpenClaw or an editor extension, so an agent can set up
+milestones, link cards to their sources and register documents anywhere the CLI runs.
+They validate exactly like the boards do (the same core store).
+
+- **Milestones**: `milestone create <board> <title...>` adds an active milestone;
+  `milestone list [--board id]` shows them. `create --milestone <id>`,
+  `update <id> --milestone <id>` and `milestone move-card <card> --milestone <id>` put a card
+  in one (`unassigned` takes it out); only active milestones accept cards. `complete` needs
+  every card in the milestone to be done or cancelled; `archive` and `restore` change its state.
+  Milestone ids come from `list`; a unique prefix works.
+- **Source references**: `source add <card> --label <text> --target <path|url> [--note <text>]`
+  links a card to what it came from. The target is one line: a project-relative path starting
+  with `./` or a URL. Paths are stored and printed as `./...`, so cards stay portable between
+  machines. `show --json` lists a card's `sourceReferences`; `source update` and `source remove`
+  take the id (or unique prefix) from `source list`.
+- **Documents**: `docs register <board> --key k --section s --type t --title ...` adds an entry to
+  the library (`.taskfold/documents/<key>.json`). The library only records where documents are;
+  it never creates or edits the files or URLs it points to. Use `--type path --target ./file.md`
+  for a file in the repository, `link` for a URL; `markdown` and `json` documents carry their
+  text in `--content` / `--content-file` instead. Keys starting with `file.` or `ai.` are
+  reserved for automatically discovered documents. `hide` / `restore` toggle visibility;
+  `docs list <board> --hidden` includes the hidden ones.
+
+Commands that take only an id (`milestone complete | archive | restore`, `docs update | hide |
+restore | delete`) look it up on the boards that have cards, plus `default`. A board with no cards
+yet can be addressed through its board argument or `--board` (`create`, `list`, `register`), but give
+it a card before using those id-only commands on its milestones or documents.
 
 ## Statuses
 
@@ -112,11 +145,19 @@ the built-in five: `todo`, `running` (shown as "In progress"), `review`, `done`,
 
 | kind | command | payload |
 | --- | --- | --- |
-| `card` | show, create, update | `card`: id, shortId, displayId, title, status, phase, priority, labels, agentId, boardId, milestoneId, archived, revision, createdAt, updatedAt, notes |
+| `card` | show, create, update, milestone move-card | `card`: id, shortId, displayId, title, status, phase, priority, labels, agentId, boardId, milestoneId, archived, revision, createdAt, updatedAt, notes, sourceReferences (id, shortId, label, target, note, position, createdAt, updatedAt) |
 | `card-list` | list | `boardId` (null = all), `cards` (same fields, without notes) |
 | `card-deleted` | delete | `id` |
 | `card-images` | attach | `cardId`, `images` (file, name, ref, markdown, mimeType, byteSize), `card` (updated card with `--append-notes`, else `null`) |
 | `board-list` | boards | `defaultBoardId` (null if ambiguous), `boards`: id, total, active, archived, byStatus |
+| `milestone-list` | milestone list | `boardId`, `milestones`: id, shortId, boardId, title, description, color, position, state (active / completed / archived), createdAt, updatedAt, completedAt, archivedAt |
+| `milestone` | milestone create, complete, archive, restore | `milestone`: the same fields |
+| `source-list` | source list | `cardId`, `sources`: id, shortId, label, target, note, position, createdAt, updatedAt |
+| `source` | source add, update | `cardId`, `source`: the same fields |
+| `source-deleted` | source remove | `cardId`, `id` |
+| `document-list` | docs list | `boardId`, `documents`: id, shortId, boardId, key, section, source, type, title, summary, target, content, position, hidden, system, createdAt, updatedAt |
+| `document` | docs register, update, hide, restore | `document`: the same fields |
+| `document-deleted` | docs delete | `id` |
 | `status-list` | statuses (and its subcommands) | `configured`, `statuses`: id, name?, category, color?, role?, default?; `moved` (remove only) |
 | `migration` | migrate | `dryRun`, `changed`, `statuses`, `total`, `usage`, `rewrites` (cardId, from, to), `backupDir`, `conflicts` |
 | `init` | init | `dataDir`, `created`, `formatVersion` |
@@ -135,8 +176,8 @@ Absent values are `null`, `[]`, `""` or `false`; keys are never omitted.
 | `INVALID_ARGUMENT` | 2 | unknown flag, bad value, conflicting flags, nothing to update |
 | `REVISION_REQUIRED` | 2 | body replacement without `--expect-revision` |
 | `NOT_INITIALIZED` | 3 | no `.taskfold/` found; run `taskfold init` |
-| `NOT_FOUND` | 4 | no card with that id or prefix |
-| `AMBIGUOUS` | 4 | the prefix matches several cards, or several boards are in use |
+| `NOT_FOUND` | 4 | no card, milestone, source reference or document with that id or prefix |
+| `AMBIGUOUS` | 4 | the prefix matches several records, or several boards are in use |
 | `CONFLICT` | 5 | the card changed since the revision you used |
 | `LOCKED` | 6 | another process held the lock for about 2 seconds; nothing was written, retry |
 | `FORMAT_TOO_NEW` | 7 | `.taskfold/` was written by a newer Taskfold; this CLI is read-only there |

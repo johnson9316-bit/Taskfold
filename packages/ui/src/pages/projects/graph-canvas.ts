@@ -1,6 +1,8 @@
 import { Graph, NodeEvent, type IElementDragEvent, type IElementEvent } from "@antv/g6";
 import { LitElement, html } from "lit";
-import type { GraphModel, GraphMode, GraphNode } from "./graph-model.ts";
+import type { GraphModel, GraphNode } from "./graph-model.ts";
+
+// 流程图画布（关系图）：有边时按 dagre 分层，没有边时退化成网格。层级导图是另一个元素，见 graph-mind-canvas.ts。
 
 const NODE_WIDTH = 220;
 const NODE_HEIGHT = 58;
@@ -15,12 +17,10 @@ function palette(node: GraphNode): { fill: string; stroke: string } {
 export class TaskfoldGraphCanvas extends LitElement {
   static properties = {
     model: { attribute: false },
-    mode: { attribute: false },
     editable: { attribute: false },
   };
 
   declare model: GraphModel | null;
-  declare mode: GraphMode;
   declare editable: boolean;
   private graph: Graph | null = null;
   private signature = "";
@@ -29,7 +29,6 @@ export class TaskfoldGraphCanvas extends LitElement {
   constructor() {
     super();
     this.model = null;
-    this.mode = "mindmap";
     this.editable = false;
   }
 
@@ -44,17 +43,10 @@ export class TaskfoldGraphCanvas extends LitElement {
   protected updated(): void {
     const container = this.querySelector<HTMLElement>(".taskfold-project__graph-canvas");
     if (!container || !this.model) return;
-    const signature = JSON.stringify([this.model, this.mode, this.editable]);
+    const signature = JSON.stringify([this.model, this.editable]);
     if (signature === this.signature) return;
     this.signature = signature;
     this.graph?.destroy();
-    const childrenByNode = new Map<string, string[]>();
-    for (const edge of this.model.edges) {
-      if (edge.relation !== "contains") continue;
-      const children = childrenByNode.get(edge.source) ?? [];
-      children.push(edge.target);
-      childrenByNode.set(edge.source, children);
-    }
     const graph = new Graph({
       container,
       autoResize: true,
@@ -66,7 +58,6 @@ export class TaskfoldGraphCanvas extends LitElement {
           const colors = palette(node);
           return {
             id: node.id,
-            ...(this.mode === "mindmap" ? { children: childrenByNode.get(node.id) ?? [] } : {}),
             data: { kind: node.kind, cardId: node.cardId },
             style: {
               size: [NODE_WIDTH, NODE_HEIGHT],
@@ -80,7 +71,6 @@ export class TaskfoldGraphCanvas extends LitElement {
               labelMaxWidth: 195,
               labelWordWrap: true,
               labelPlacement: "center",
-              collapsed: this.mode === "mindmap" && this.model!.nodes.length > 14 && node.kind === "group",
             },
           };
         }),
@@ -98,11 +88,9 @@ export class TaskfoldGraphCanvas extends LitElement {
           },
         })),
       },
-      layout: this.mode === "mindmap"
-        ? { type: "mindmap", direction: "LR", getWidth: () => NODE_WIDTH, getHeight: () => NODE_HEIGHT, getVGap: () => 18, getHGap: () => 42 }
-        : this.model.edges.length
-          ? { type: "dagre", rankdir: "TB", nodesep: 34, ranksep: 70, nodeSize: [NODE_WIDTH, NODE_HEIGHT] }
-          : { type: "grid", cols: 2, nodeSize: [NODE_WIDTH, NODE_HEIGHT], preventOverlap: true, preventOverlapPadding: 28 },
+      layout: this.model.edges.length
+        ? { type: "dagre", rankdir: "TB", nodesep: 34, ranksep: 70, nodeSize: [NODE_WIDTH, NODE_HEIGHT] }
+        : { type: "grid", cols: 2, nodeSize: [NODE_WIDTH, NODE_HEIGHT], preventOverlap: true, preventOverlapPadding: 28 },
       node: { type: "rect" },
       edge: { type: "polyline", style: { radius: 8 } },
       behaviors: [
@@ -115,18 +103,6 @@ export class TaskfoldGraphCanvas extends LitElement {
       this.dispatchEvent(new CustomEvent("graph-select", { detail: { id: event.target.id }, bubbles: true }));
     });
     graph.on<IElementEvent>(NodeEvent.DBLCLICK, (event) => {
-      if (this.mode === "mindmap" && this.model?.nodes.find((node) => node.id === event.target.id)?.kind === "group") {
-        const id = event.target.id;
-        const collapsed = Boolean(graph.getNodeData(id).style?.collapsed);
-        void (collapsed ? graph.expandElement(id) : graph.collapseElement(id)).then(async () => {
-          if (this.graph !== graph) return;
-          await graph.focusElement(id);
-          await graph.translateBy([-container.clientWidth * 0.24, 0]);
-        }).catch((error: unknown) => {
-          this.dispatchEvent(new CustomEvent("graph-error", { detail: { error }, bubbles: true }));
-        });
-        return;
-      }
       this.dispatchEvent(new CustomEvent("graph-open", { detail: { id: event.target.id }, bubbles: true }));
     });
     graph.on<IElementDragEvent>(NodeEvent.DRAG_START, (event) => { this.draggingId = event.target.id; });
@@ -145,13 +121,10 @@ export class TaskfoldGraphCanvas extends LitElement {
     this.graph = graph;
     void graph.render().then(async () => {
       if (this.graph !== graph) return;
-      if (this.mode === "mindmap" && this.model && this.model.nodes.length > 14) {
-        await graph.fitView();
-      } else if (this.model && this.model.nodes.length > 10) {
+      if (this.model && this.model.nodes.length > 10) {
         await graph.zoomTo(0.8);
-        await graph.focusElement(this.mode === "mindmap" ? "project" : this.model.nodes[0]!.id);
-        if (this.mode === "mindmap") await graph.translateBy([-container.clientWidth * 0.24, 0]);
-        else if (!this.model.edges.length) await graph.translateBy([-container.clientWidth * 0.25, -container.clientHeight * 0.35]);
+        await graph.focusElement(this.model.nodes[0]!.id);
+        if (!this.model.edges.length) await graph.translateBy([-container.clientWidth * 0.25, -container.clientHeight * 0.35]);
       } else {
         await graph.fitView();
       }
