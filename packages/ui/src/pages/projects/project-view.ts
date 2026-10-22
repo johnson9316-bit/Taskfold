@@ -83,6 +83,12 @@ import {
 import type { TaskfoldStatusRegistry } from "@taskfold/core/status-registry.js";
 import { activeTaskfoldBoardView } from "@taskfold/core/board-view.js";
 import { styleProperties } from "../../lib/style-properties.ts";
+import { hasOpenQuestions } from "@taskfold/core/card-questions.js";
+import {
+  renderQuestionBadge,
+  renderQuestionFilter,
+  renderQuestionsSection,
+} from "./card-questions-section.ts";
 import "../../styles/taskfold-project.css";
 
 const PRIORITIES: readonly TaskfoldPriority[] = ["low", "normal", "high", "urgent"];
@@ -253,6 +259,8 @@ export type TaskfoldProjectUiState = {
   cardDraftError: string | null;
   /** 交付事实表单开始改动时卡片的 revision（见 `beginDeliveryEdit`）；null 表示还没改。 */
   deliveryBaseRevision: { cardId: string; revision: number } | null;
+  /** 会话级「等你回答」筛选（card-88）：只看有未答问题的卡。不落盘、不写进看板视图。 */
+  questionFilter: boolean;
 };
 
 /** 可在编辑模式里改的卡片字段。 */
@@ -385,6 +393,8 @@ export type TaskfoldProjectViewController = {
   deleteProof: (id: string, proofId: string) => void;
   addArtifact: (id: string, data: Record<string, string>) => void;
   deleteArtifact: (id: string, artifactId: string) => void;
+  answerQuestions: (id: string, answers: Array<{ questionId: string; answer: string }>) => void;
+  withdrawQuestion: (id: string, questionId: string) => void;
 };
 
 export function createTaskfoldProjectUiState(): TaskfoldProjectUiState {
@@ -442,6 +452,7 @@ export function createTaskfoldProjectUiState(): TaskfoldProjectUiState {
     cardDraft: null,
     cardDraftError: null,
     deliveryBaseRevision: null,
+    questionFilter: false,
   };
 }
 
@@ -1260,6 +1271,7 @@ function renderCard(
         <span class="taskfold-project__priority tf-priority-${card.priority}"></span>
         <span class="taskfold-project__card-title">${card.title}</span>
         ${mark ? renderCardMark(card, mark, controller.locale) : nothing}
+        ${renderQuestionBadge(card)}
         ${card.notes ? html`<span class="taskfold-project__card-notes" title=${plainTextFromMarkdown(card.notes)}>${plainTextFromMarkdown(card.notes)}</span>` : nothing}
         ${renderCardLabels(card.labels)}
         ${card.delivery
@@ -1734,6 +1746,7 @@ function renderCardListRow(
           @click=${() => controller.openModal({ kind: "card-detail", cardId: card.id })}
         >${card.title}</button>
         ${mark ? renderCardMark(card, mark, controller.locale) : nothing}
+        ${renderQuestionBadge(card)}
       </td>
       <td>${statusLabel(displayStatusId(card, registry), registry, t)}</td>
       <td class="taskfold-project__list-priority">
@@ -1764,7 +1777,9 @@ function renderBoard(controller: TaskfoldProjectViewController) {
   const sessionFocusId = resolveRequirementFocus(state.focusRequirementId, tree);
   const focusId =
     sessionFocusId ?? resolveRequirementFocus(view.filter?.requirementId ?? null, tree);
-  const cards = applyRequirementFocus(visible, tree, focusId);
+  const focused = applyRequirementFocus(visible, tree, focusId);
+  const waitingCount = focused.filter(hasOpenQuestions).length;
+  const cards = state.questionFilter ? focused.filter(hasOpenQuestions) : focused;
   const columns: TaskfoldBoardColumn[] = [];
   const sorted = (items: readonly TaskfoldCard[]) => sortBoardCards(items, view);
   if (view.groupBy === "milestone") {
@@ -1918,6 +1933,7 @@ function renderBoard(controller: TaskfoldProjectViewController) {
         </div>
         <div class="taskfold-project__board-controls">
           ${renderBoardViewSwitcher(controller, settings, view)}
+          ${renderQuestionFilter(controller, waitingCount)}
           <div class="taskfold-project__segmented" role="group" aria-label=${t("taskfoldProject.viewMode")}>
             ${BOARD_LAYOUTS.map(
               (mode) => html`
@@ -2996,6 +3012,7 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
                   : nothing}
               `}
           ${renderSubRequirements(controller, card)}
+          ${renderQuestionsSection(controller, card)}
           ${renderExecutionSection(controller, card)}
           ${renderDeliverySection(controller, card)}
           ${renderSourceReferenceSection(controller, card)}

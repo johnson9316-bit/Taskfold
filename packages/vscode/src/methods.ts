@@ -575,6 +575,19 @@ export function createTaskfoldVscodeMethods(deps: {
       ),
     ),
 
+    "taskfold.cards.questions.answer": cardMethod(async (project, card, params) =>
+      cardResult(
+        project,
+        await project.store.answerQuestions(card.id, {
+          answers: params.answers,
+          answeredBy: params.answeredBy ?? "board",
+        }),
+      ),
+    ),
+    "taskfold.cards.questions.withdraw": cardMethod(async (project, card, params) =>
+      cardResult(project, await project.store.withdrawQuestion(card.id, pick(params, ["questionId"]))),
+    ),
+
     "taskfold.cards.proof": cardMethod(async (project, card, params) =>
       cardResult(project, await project.store.addProof(card.id, pick(params, ["status", "label", "command", "url", "note"]))),
     ),

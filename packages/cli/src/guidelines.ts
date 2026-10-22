@@ -116,6 +116,7 @@ function errorCodeRows(): string {
     LOCKED: "Another process holds the lock. Wait a second and rerun the same command.",
     FORMAT_TOO_NEW: "The data was written by a newer Taskfold. Upgrade the CLI; do not edit files by hand.",
     REJECTED: "Taskfold refused the change (limits, status rules). Read `message`.",
+    TIMEOUT: "`wait` saw no answer before --timeout. Rerun `taskfold wait` later, or work on something else meanwhile.",
     INTERNAL: "Unexpected failure. Read `message`.",
   };
   return (Object.keys(TASKFOLD_CLI_EXIT_CODES) as Array<keyof typeof TASKFOLD_CLI_EXIT_CODES>)
@@ -168,6 +169,10 @@ user and do not rename existing items unless asked.
 | \`taskfold delete <id>\` | deletes a card permanently (and its images) |
 | \`taskfold attach <id> <file...> [--append-notes]\` | stores image(s) in the card's folder and prints the Markdown to reference them |
 | \`taskfold boards\` | reads boards and card counts |
+| \`taskfold ask <id> <question...> [--from name] [--wait]\` | records a question on a card for a human to answer |
+| \`taskfold wait <id> [--question q] [--timeout s]\` | waits (polling, no lock) until the card's questions are answered |
+| \`taskfold answer <id> [answer...] [--question q] [--text-file f]\` | answers a question (humans normally answer on the board) |
+| \`taskfold questions [list \\| withdraw]\` | lists unanswered questions, or withdraws one you no longer need |
 | \`taskfold milestone [list \\| create \\| move-card \\| complete \\| archive \\| restore]\` | reads or changes a board's milestones (\`.taskfold/milestones/\`) |
 | \`taskfold source [list \\| add \\| update \\| remove] <card>\` | reads or changes a card's source references |
 | \`taskfold docs [list \\| register \\| update \\| hide \\| restore \\| delete]\` | reads or changes the project's document library (\`.taskfold/documents/\`) |
@@ -207,6 +212,10 @@ Run \`taskfold <command> --help\` for every flag and more examples.
   and \`json\` documents hold inline \`--content\` instead. Keys starting with \`file.\` or \`ai.\` are reserved
   for automatically discovered documents.
 - \`--notes-file -\` / \`--append-notes-file -\` read the text from stdin.
+- Questions: when you need a human decision, \`taskfold ask <id> "<question>" --from <your name>\`, then
+  \`taskfold wait <id>\` (default timeout 100s; TIMEOUT exits 9 — rerun later or work on something else).
+  A card with an unanswered question cannot be claimed. The first question upgrades the project to
+  format_version 5. \`show --json\` lists them as \`questions\`.
 
 1. **Field flags are incremental.** \`update\` changes only the fields you pass and applies
    them to the latest version of the card. No revision is needed; concurrent edits to other
@@ -224,7 +233,7 @@ Run \`taskfold <command> --help\` for every flag and more examples.
 
 | kind | printed by | payload |
 | --- | --- | --- |
-| \`card\` | show, create, update, milestone move-card | \`card\`: id, shortId, displayId, title, status, phase, priority, labels, agentId, boardId, milestoneId, archived, revision, createdAt, updatedAt, notes, sourceReferences (id, shortId, label, target, note, position, createdAt, updatedAt) |
+| \`card\` | show, create, update, milestone move-card | \`card\`: id, shortId, displayId, title, status, phase, priority, labels, agentId, boardId, milestoneId, archived, revision, createdAt, updatedAt, notes, sourceReferences (id, shortId, label, target, note, position, createdAt, updatedAt), questions (the \`question\` fields below) |
 | \`card-list\` | list | \`boardId\` (null = all boards), \`cards\`: the same fields as \`card\` without notes |
 | \`card-deleted\` | delete | \`id\` |
 | \`card-images\` | attach | \`cardId\`, \`images\`: file, name, ref, markdown, mimeType, byteSize; \`card\` (the updated card with \`--append-notes\`, otherwise null) |
@@ -234,6 +243,9 @@ Run \`taskfold <command> --help\` for every flag and more examples.
 | \`source-list\` | source list | \`cardId\`, \`sources\`: id, shortId, label, target, note, position, createdAt, updatedAt |
 | \`source\` | source add, update | \`cardId\`, \`source\`: the same fields |
 | \`source-deleted\` | source remove | \`cardId\`, \`id\` |
+| \`question\` | ask, answer, questions withdraw | \`question\`: id, shortId, cardId, displayId, text, status (open / answered / withdrawn), askedAt, askedBy, answer, answeredAt, answeredBy, withdrawnAt |
+| \`question-list\` | questions list | \`questions\`: the same fields |
+| \`question-wait\` | wait, ask --wait | \`card\` (summary fields), \`questions\`: the questions waited for, \`waitedMs\` |
 | \`document-list\` | docs list | \`boardId\`, \`documents\`: id, shortId, boardId, key, section, source, type, title, summary, target, content, position, hidden, system, createdAt, updatedAt |
 | \`document\` | docs register, update, hide, restore | \`document\`: the same fields |
 | \`document-deleted\` | docs delete | \`id\` |

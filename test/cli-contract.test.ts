@@ -39,7 +39,7 @@ const CARD_SUMMARY_KEYS = [
   "title",
   "updatedAt",
 ];
-const CARD_DETAIL_KEYS = [...CARD_SUMMARY_KEYS, "notes", "sourceReferences"].toSorted();
+const CARD_DETAIL_KEYS = [...CARD_SUMMARY_KEYS, "notes", "questions", "sourceReferences"].toSorted();
 const SOURCE_KEYS = ["createdAt", "id", "label", "note", "position", "shortId", "target", "updatedAt"].toSorted();
 const MILESTONE_KEYS = [
   "archivedAt",
@@ -74,8 +74,8 @@ const DOCUMENT_KEYS = [
   "updatedAt",
 ].toSorted();
 
-const COMMANDS = ["init", "list", "show", "create", "update", "delete", "attach", "boards", "migrate", "instructions", "guidelines"];
-const COMMAND_GROUPS = ["milestone", "source", "docs"];
+const COMMANDS = ["init", "list", "show", "create", "update", "delete", "attach", "boards", "ask", "answer", "wait", "migrate", "instructions", "guidelines"];
+const COMMAND_GROUPS = ["milestone", "source", "docs", "questions"];
 /** 命令组里的叶子命令：各自的 --help 也要带读写对象与示例。 */
 const SUBCOMMANDS = [
   ["milestone", "list"],
@@ -94,6 +94,8 @@ const SUBCOMMANDS = [
   ["docs", "hide"],
   ["docs", "restore"],
   ["docs", "delete"],
+  ["questions", "list"],
+  ["questions", "withdraw"],
 ];
 
 let bundle: string;
@@ -742,6 +744,17 @@ describe("taskfold 错误码：stderr 结构化 JSON + 非零退出码", () => {
     const { card } = await runJson(bundle, ["create", "a"], { cwd: repo });
     const error = await expectError(["update", card.id, "--title", ""], repo, "REJECTED");
     expect(error.message).toBe("title is required.");
+  });
+
+  it("TIMEOUT：wait 等到超时仍没有回答，退出码 9，details 带 waitedMs 与未答问题 id", async () => {
+    const repo = await initializedRepo();
+    const { card } = await runJson(bundle, ["create", "a"], { cwd: repo });
+    const { question } = await runJson(bundle, ["ask", card.id, "Ready?"], { cwd: repo });
+    const error = await expectError(["wait", card.id, "--timeout", "0.5", "--interval", "0.2"], repo, "TIMEOUT");
+    expect(TASKFOLD_CLI_EXIT_CODES.TIMEOUT).toBe(9);
+    expect(keys(error.details)).toEqual(["cardId", "questionIds", "waitedMs"]);
+    expect(error.details).toMatchObject({ cardId: card.id, questionIds: [question.id] });
+    expect(error.details.waitedMs).toBeGreaterThanOrEqual(500);
   });
 
   it("INTERNAL：意外的 I/O 错误（cards 目录变成了文件）", async () => {

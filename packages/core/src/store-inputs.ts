@@ -286,6 +286,19 @@ export type TaskfoldNotificationEventsInput = TaskfoldNotificationListOptions & 
   subscriptionId?: unknown;
   limit?: unknown;
 };
+/** 卡片问题（card-88）的写入参数；字段都是未校验输入，由 store 规范化。 */
+export type TaskfoldQuestionAskInput = {
+  text?: unknown;
+  askedBy?: unknown;
+};
+export type TaskfoldQuestionAnswerInput = {
+  /** `[{ questionId, answer }]`：一次回答多题，要么全部生效，要么一条都不写。 */
+  answers?: unknown;
+  answeredBy?: unknown;
+};
+export type TaskfoldQuestionWithdrawInput = {
+  questionId?: unknown;
+};
 export type TaskfoldMutationScope = {
   ownerId?: unknown;
   token?: unknown;

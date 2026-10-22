@@ -52,6 +52,10 @@ and `.gitignore`; the rest is created on demand.
 | `taskfold create <title...> [--notes t \| --notes-file f] [--status s] [--priority p] [--labels a,b] [--agent id] [--board id] [--milestone id]` | writes a new card |
 | `taskfold update <id> [--title t] [--status s] [--priority p] [--add-label l] [--remove-label l] [--agent id] [--milestone id] [--append-notes t \| --append-notes-file f]` | writes the fields you pass |
 | `taskfold update <id> --notes t --expect-revision N` (or `--notes-file f`) | replaces the whole body |
+| `taskfold ask <id> <question...> [--from name] [--wait]` | records a question on a card for a human to answer |
+| `taskfold wait <id> [--question q] [--timeout s]` | waits (polling, no lock) until the card's questions are answered |
+| `taskfold answer <id> [answer...] [--question q] [--text-file f]` | answers a question |
+| `taskfold questions [list \| withdraw]` | lists unanswered questions, or withdraws one |
 | `taskfold delete <id>` | deletes a card (and its images) |
 | `taskfold attach <id> <file...> [--append-notes]` | copies image files into `.taskfold/attachments/<card uuid>/`; prints the Markdown to reference them |
 | `taskfold boards` | reads boards and counts |
@@ -124,6 +128,16 @@ the built-in five: `todo`, `running` (shown as "In progress"), `review`, `done`,
   the whole move in one go and backs up `cards/`, `milestones/` and `config.yml` to
   `.taskfold/.runtime/backup-<time>/` first. It is safe to rerun.
 
+## Questions
+
+These keep the split between agents (who use this CLI) and humans (who use the board) explicit.
+
+- **Questions**: `taskfold ask <card> "<question>"` records a structured question on the card
+  (`metadata.questions`, in the card file); a human answers it on the board, and
+  `taskfold wait <card>` polls the file until it is answered (default timeout 100 s, then
+  `TIMEOUT`, exit 9; it never takes a lock). A card with an unanswered question cannot be claimed
+  or dispatched. The first question upgrades the project to `format_version: 5`.
+
 ## Editing rules
 
 - Field flags are **incremental**: `update` changes only the fields you pass, applied to the
@@ -145,7 +159,7 @@ the built-in five: `todo`, `running` (shown as "In progress"), `review`, `done`,
 
 | kind | command | payload |
 | --- | --- | --- |
-| `card` | show, create, update, milestone move-card | `card`: id, shortId, displayId, title, status, phase, priority, labels, agentId, boardId, milestoneId, archived, revision, createdAt, updatedAt, notes, sourceReferences (id, shortId, label, target, note, position, createdAt, updatedAt) |
+| `card` | show, create, update, milestone move-card | `card`: id, shortId, displayId, title, status, phase, priority, labels, agentId, boardId, milestoneId, archived, revision, createdAt, updatedAt, notes, sourceReferences (id, shortId, label, target, note, position, createdAt, updatedAt), questions (`question` fields) |
 | `card-list` | list | `boardId` (null = all), `cards` (same fields, without notes) |
 | `card-deleted` | delete | `id` |
 | `card-images` | attach | `cardId`, `images` (file, name, ref, markdown, mimeType, byteSize), `card` (updated card with `--append-notes`, else `null`) |
@@ -163,6 +177,9 @@ the built-in five: `todo`, `running` (shown as "In progress"), `review`, `done`,
 | `init` | init | `dataDir`, `created`, `formatVersion` |
 | `guidelines` | guidelines | `version`, `files`: path, action |
 | `instructions` | instructions | `version`, `text` |
+| `question` | ask, answer, questions withdraw | `question`: id, shortId, cardId, displayId, text, status, askedAt, askedBy, answer, answeredAt, answeredBy, withdrawnAt |
+| `question-list` | questions list | `questions`: the same fields |
+| `question-wait` | wait, ask --wait | `card` (card-list fields), `questions`, `waitedMs` |
 
 Absent values are `null`, `[]`, `""` or `false`; keys are never omitted.
 
@@ -182,6 +199,7 @@ Absent values are `null`, `[]`, `""` or `false`; keys are never omitted.
 | `LOCKED` | 6 | another process held the lock for about 2 seconds; nothing was written, retry |
 | `FORMAT_TOO_NEW` | 7 | `.taskfold/` was written by a newer Taskfold; this CLI is read-only there |
 | `REJECTED` | 8 | core refused the change (field limits, status rules); see `message` |
+| `TIMEOUT` | 9 | `wait` saw no answer before `--timeout`; rerun later |
 
 `LOCKED` and `CONFLICT` are told apart by the failure reason core reports for the
 compare-and-swap, not guessed from the outcome.

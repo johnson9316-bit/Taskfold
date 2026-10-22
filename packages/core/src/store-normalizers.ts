@@ -48,6 +48,7 @@ import {
   type TaskfoldPriority,
   type TaskfoldProof,
   type TaskfoldProofStatus,
+  type TaskfoldQuestion,
   type TaskfoldRunAttempt,
   type TaskfoldStatus,
   type TaskfoldTemplateId,
@@ -78,6 +79,7 @@ import type {
 } from "./store-inputs.js";
 import { taskfoldCardImageExtensionForMime, taskfoldCardImageMimeType } from "./file-store-card-images.js";
 import { isAbsoluteWorkspacePath } from "./workspace-path.js";
+import { capCardQuestions, parseTaskfoldQuestion } from "./card-questions.js";
 import {
   UNCONFIGURED_STATUS_REGISTRY,
   TASKFOLD_STATUS_ID_PATTERN,
@@ -1359,6 +1361,11 @@ export function normalizeMetadata(
     preserveProofId?: string;
     /** See {@link normalizeAutomation}'s trust gate for `automation.launch`. */
     allowAutomationLaunch?: boolean;
+    /**
+     * 信任门（card-88）：只有 askQuestion / answerQuestions / withdrawQuestion 传 true。通用的
+     * update / create / bulk 补丁里带的 `questions` 一律忽略，保留现有值。
+     */
+    allowQuestionWrites?: boolean;
   } = {},
 ): TaskfoldMetadata {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -1495,8 +1502,18 @@ export function normalizeMetadata(
         : undefined
       : fallback.blocked,
     dispatchReady: hasDispatchReady ? (record.dispatchReady === true ? true : undefined) : fallback.dispatchReady,
+    questions:
+      options.allowQuestionWrites && Array.isArray(record.questions)
+        ? normalizeQuestions(record.questions)
+        : fallback.questions,
   };
   return trimMetadataToBudget(normalized, options);
+}
+
+export function normalizeQuestions(value: readonly unknown[]): TaskfoldQuestion[] {
+  return capCardQuestions(
+    value.map(parseTaskfoldQuestion).filter((question): question is TaskfoldQuestion => question !== null),
+  );
 }
 
 export function normalizeExecution(value: unknown): TaskfoldExecution | undefined {
@@ -1615,6 +1632,7 @@ export function removeUndefinedMetadataFields(metadata: TaskfoldMetadata): Taskf
     "failureCount",
     "blocked",
     "dispatchReady",
+    "questions",
   ] as const) {
     const value = next[key];
     if (
@@ -1733,6 +1751,13 @@ export function trimMetadataToBudget(
       });
     } else if (next.workerLogs?.length) {
       next = removeUndefinedMetadataFields({ ...next, workerLogs: dropFirst(next.workerLogs) });
+    } else if (next.questions?.some((question) => question.status !== "open")) {
+      // 未答问题从不丢：丢了 `wait` 就永远等不到回答。
+      const index = next.questions.findIndex((question) => question.status !== "open");
+      next = removeUndefinedMetadataFields({
+        ...next,
+        questions: next.questions.filter((_, at) => at !== index),
+      });
     } else if (next.links?.length) {
       const links = dropFirstNonDependencyLink(next.links);
       if (links?.length === next.links.length) {

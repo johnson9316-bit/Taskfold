@@ -55,6 +55,7 @@ import { createTaskfoldFileAttachmentStore } from "./file-store-attachments.js";
 import { createTaskfoldFileBoardStore } from "./file-store-boards.js";
 import { createTaskfoldFileCardImageStore } from "./file-store-card-images.js";
 import { createTaskfoldFileStatusConfigStore, upgradeFormatForStatusModelWrites } from "./file-store-statuses.js";
+import { upgradeFormatForQuestionWrites } from "./file-store-questions-format.js";
 
 export type { TaskfoldCardCodec, TaskfoldMilestoneCodec } from "./file-store-codec.js";
 export {
@@ -69,6 +70,7 @@ export {
   TaskfoldFormatTooNewError,
   TASKFOLD_BASE_FORMAT_VERSION,
   TASKFOLD_FORMAT_VERSION,
+  TASKFOLD_QUESTIONS_FORMAT_VERSION,
   TASKFOLD_STATUS_MODEL_FORMAT_VERSION,
 } from "./file-store-format.js";
 
@@ -131,18 +133,22 @@ export function createTaskfoldFileStores(options: TaskfoldFileStoresOptions) {
     canWrite,
   });
 
+  const formatUpgradeOptions = { configPath: layout.configPath, locksDir: layout.locksDir };
   const cards = rejectWritesUnlessFormatWritable(
     assertWritable,
-    upgradeFormatForStatusModelWrites(
-      { configPath: layout.configPath, locksDir: layout.locksDir },
-      createTaskfoldFileCardStore({
-        cardsDir: layout.cardsDir,
-        archiveCardsDir: layout.archiveCardsDir,
-        attachmentsDir: layout.attachmentsDir,
-        codec: cardCodec,
-        locksDir: layout.locksDir,
-        runtimeCardsDir: layout.runtimeCardsDir,
-      }),
+    upgradeFormatForQuestionWrites(
+      formatUpgradeOptions,
+      upgradeFormatForStatusModelWrites(
+        formatUpgradeOptions,
+        createTaskfoldFileCardStore({
+          cardsDir: layout.cardsDir,
+          archiveCardsDir: layout.archiveCardsDir,
+          attachmentsDir: layout.attachmentsDir,
+          codec: cardCodec,
+          locksDir: layout.locksDir,
+          runtimeCardsDir: layout.runtimeCardsDir,
+        }),
+      ),
     ),
   );
   // 项目注册表与通知订阅在宿主的插件目录里，不归 `.taskfold/` 的格式版本管。

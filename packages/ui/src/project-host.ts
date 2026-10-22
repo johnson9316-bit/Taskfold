@@ -1557,6 +1557,18 @@ class TaskfoldProjectHost extends LitElement {
     }, { closeModal: false });
   }
 
+  private answerQuestions(id: string, answers: Array<{ questionId: string; answer: string }>) {
+    void this.mutate(async () => {
+      await taskfoldHost().request("taskfold.cards.questions.answer", { id, answers });
+    }, { closeModal: false });
+  }
+
+  private withdrawQuestion(id: string, questionId: string) {
+    void this.mutate(async () => {
+      await taskfoldHost().request("taskfold.cards.questions.withdraw", { id, questionId });
+    }, { closeModal: false });
+  }
+
   private addProof(id: string, data: Record<string, string>) {
     void this.mutate(async () => {
       await taskfoldHost().request("taskfold.cards.proof", { id, ...data });
@@ -1682,6 +1694,8 @@ class TaskfoldProjectHost extends LitElement {
       deleteProof: (id, proofId) => this.deleteProof(id, proofId),
       addArtifact: (id, data) => this.addArtifact(id, data),
       deleteArtifact: (id, artifactId) => this.deleteArtifact(id, artifactId),
+      answerQuestions: (id, answers) => this.answerQuestions(id, answers),
+      withdrawQuestion: (id, questionId) => this.withdrawQuestion(id, questionId),
     })}`;
   }
 }

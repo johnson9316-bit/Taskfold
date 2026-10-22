@@ -565,3 +565,107 @@ describe("card CAS and the Reload / Overwrite / View Diff choice", () => {
     expect(retried.card.notes).toBe("x");
   }, 30_000);
 });
+
+describe("card questions (card-88)", () => {
+  function formatVersion(repo: string): string {
+    return /^format_version:\s*(\S+)/m.exec(fs.readFileSync(path.join(repo, ".taskfold", "config.yml"), "utf8"))![1]!;
+  }
+
+  async function cardWithQuestions() {
+    const repo = initRepo();
+    const { methods, registry } = setup([{ name: "alpha", path: repo }]);
+    const project = await firstProject(methods);
+    const card = await createCard(methods, project.id);
+    const { project: vscodeProject } = await registry.byCardId(card.id);
+    const first = (await vscodeProject.store.askQuestion(card.id, { text: "用 Redis 还是内存缓存？", askedBy: "agent-1" })).question;
+    const second = (await vscodeProject.store.askQuestion(card.id, { text: "要不要兼容旧接口？", askedBy: "agent-1" })).question;
+    return { repo, methods, registry, project, card, store: vscodeProject.store, first, second };
+  }
+
+  it("the first question lazily upgrades .taskfold/config.yml to format_version 5", async () => {
+    const repo = initRepo();
+    const { methods, registry } = setup([{ name: "alpha", path: repo }]);
+    const card = await createCard(methods, (await firstProject(methods)).id);
+    expect(formatVersion(repo)).toBe("2");
+
+    const { project } = await registry.byCardId(card.id);
+    await project.store.askQuestion(card.id, { text: "用哪个方案？" });
+
+    expect(formatVersion(repo)).toBe("5");
+  });
+
+  it("questions.answer answers several questions at once; answeredBy defaults to \"board\"", async () => {
+    const { methods, card, store, first, second } = await cardWithQuestions();
+
+    const result = (await methods.call("taskfold.cards.questions.answer", {
+      id: card.id,
+      answers: [
+        { questionId: first.id, answer: "用 Redis" },
+        { questionId: second.id, answer: "不用兼容" },
+      ],
+    })) as { card: TaskfoldCard };
+
+    expect(result.card.metadata?.questions).toEqual([
+      expect.objectContaining({ id: first.id, status: "answered", answer: "用 Redis", answeredBy: "board" }),
+      expect.objectContaining({ id: second.id, status: "answered", answer: "不用兼容", answeredBy: "board" }),
+    ]);
+    // 写进了磁盘：重新读出来问题还是已回答。
+    expect((await store.get(card.id))?.metadata?.questions?.map((question) => question.status)).toEqual([
+      "answered",
+      "answered",
+    ]);
+    const project = (await methods.call("taskfold.projects.get", { id: "alpha" })) as { project: { cards: TaskfoldCard[] } };
+    expect(project.project.cards.find((entry) => entry.id === card.id)?.metadata?.questions).toHaveLength(2);
+  });
+
+  it("questions.answer keeps an explicit answeredBy and leaves unlisted questions open", async () => {
+    const { methods, card, first, second } = await cardWithQuestions();
+
+    const result = (await methods.call("taskfold.cards.questions.answer", {
+      id: card.id,
+      answers: [{ questionId: first.id, answer: "内存缓存" }],
+      answeredBy: "alice",
+    })) as { card: TaskfoldCard };
+
+    const byId = new Map(result.card.metadata?.questions?.map((question) => [question.id, question]));
+    expect(byId.get(first.id)).toMatchObject({ status: "answered", answeredBy: "alice" });
+    expect(byId.get(second.id)).toMatchObject({ status: "open" });
+  });
+
+  it("questions.withdraw marks the question withdrawn; unknown or already closed questions are rejected", async () => {
+    const { methods, card, store, first, second } = await cardWithQuestions();
+
+    const result = (await methods.call("taskfold.cards.questions.withdraw", {
+      id: card.id,
+      questionId: first.id,
+    })) as { card: TaskfoldCard };
+
+    const byId = new Map(result.card.metadata?.questions?.map((question) => [question.id, question]));
+    expect(byId.get(first.id)).toMatchObject({ status: "withdrawn" });
+    expect(typeof byId.get(first.id)?.withdrawnAt).toBe("number");
+    expect(byId.get(second.id)).toMatchObject({ status: "open" });
+
+    await expect(
+      methods.call("taskfold.cards.questions.withdraw", { id: card.id, questionId: first.id }),
+    ).rejects.toThrow("already withdrawn");
+    await expect(
+      methods.call("taskfold.cards.questions.answer", { id: card.id, answers: [{ questionId: first.id, answer: "晚了" }] }),
+    ).rejects.toThrow("already withdrawn");
+    await expect(
+      methods.call("taskfold.cards.questions.answer", {
+        id: card.id,
+        answers: [
+          { questionId: second.id, answer: "会被连带拒绝吗" },
+          { questionId: "no-such-question", answer: "x" },
+        ],
+      }),
+    ).rejects.toThrow("question not found");
+    // 整体拒绝：第二个问题没有被写成已回答。
+    expect((await store.get(card.id))?.metadata?.questions?.map((question) => question.status)).toEqual([
+      "withdrawn",
+      "open",
+    ]);
+    await expect(methods.call("taskfold.cards.questions.answer", { id: "no-such-card", answers: [] })).rejects.toThrow();
+  });
+});
+

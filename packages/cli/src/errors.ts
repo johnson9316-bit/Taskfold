@@ -28,6 +28,8 @@ export const TASKFOLD_CLI_EXIT_CODES = {
   FORMAT_TOO_NEW: 7,
   /** core 拒绝了这次操作（字段校验、状态约束等），原因见 message。 */
   REJECTED: 8,
+  /** `wait` 等到超时仍没有回答（card-88）。 */
+  TIMEOUT: 9,
 } as const;
 
 export type TaskfoldCliErrorCode = keyof typeof TASKFOLD_CLI_EXIT_CODES;

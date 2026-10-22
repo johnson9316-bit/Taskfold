@@ -5,7 +5,7 @@ the single place where the on-disk format is specified; the README, the CLI
 instructions and the design notes refer here.
 
 The format is versioned by `format_version` in `.taskfold/config.yml` (see
-[Format version](#format-version)). The current version is **4**.
+[Format version](#format-version)). The current version is **5**.
 
 ## Where data lives
 
@@ -48,7 +48,13 @@ Renaming the title does not rename the file. A card file has three parts:
    milestone associations), `position` (full-precision ordering; `ordinal` in
    frontmatter is the rounded projection), `createdAt`, the card body (`notes`),
    delivery records, execution data, `metadata` (blocked / dispatch markers,
-   board placement) and the event history.
+   board placement, structured `questions`) and the event history.
+
+   `metadata.questions` holds questions an agent asked with `taskfold ask`:
+   each has an `id`, `text`, `status` (`open`, `answered` or `withdrawn`),
+   `askedAt` and, once answered, `answer` and `answeredAt`. Answer them on the
+   board or with `taskfold answer`; a card with an open question cannot be
+   claimed or dispatched.
 
    A card in the **trash** is a card whose `metadata.archivedAt` is set: the file stays
    in `cards/`, and the board, list and graph hide it. The panel's Trash tab lists these
@@ -117,6 +123,7 @@ are ordinary Markdown that you own.
 | 2 | milestones as title-named files with UUID associations |
 | 3 | card images under `attachments/<card uuid>/` |
 | 4 | project-defined statuses (four fixed categories + card marks) |
+| 5 | structured questions on cards (`metadata.questions`) |
 
 ## Editing files by hand
 

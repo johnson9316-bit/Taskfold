@@ -87,6 +87,8 @@ export const TASKFOLD_BOARD_SORT_DIRECTIONS = ["asc", "desc"] as const;
 /** 看板页的呈现方式：分列看板或卡片列表。同一份 cards 的两种渲染，不是两份数据。 */
 export const TASKFOLD_BOARD_VIEW_LAYOUTS = ["board", "list"] as const;
 export const TASKFOLD_PROOF_STATUSES = ["passed", "failed", "skipped", "unknown"] as const;
+/** 卡片上结构化问题的状态（card-88）：`open` 等人回答，`answered` 已答，`withdrawn` 提问方撤回。 */
+export const TASKFOLD_QUESTION_STATUSES = ["open", "answered", "withdrawn"] as const;
 export const TASKFOLD_TEMPLATE_IDS = ["bugfix", "docs", "release", "pr_review", "plugin"] as const;
 export const TASKFOLD_DIAGNOSTIC_KINDS = [
   "stranded_ready",
@@ -171,6 +173,7 @@ export type TaskfoldBoardSortBy = (typeof TASKFOLD_BOARD_SORT_BY)[number];
 export type TaskfoldBoardSortDirection = (typeof TASKFOLD_BOARD_SORT_DIRECTIONS)[number];
 export type TaskfoldBoardViewLayout = (typeof TASKFOLD_BOARD_VIEW_LAYOUTS)[number];
 export type TaskfoldProofStatus = (typeof TASKFOLD_PROOF_STATUSES)[number];
+export type TaskfoldQuestionStatus = (typeof TASKFOLD_QUESTION_STATUSES)[number];
 export type TaskfoldTemplateId = (typeof TASKFOLD_TEMPLATE_IDS)[number];
 export type TaskfoldDiagnosticKind = (typeof TASKFOLD_DIAGNOSTIC_KINDS)[number];
 export type TaskfoldDiagnosticSeverity = (typeof TASKFOLD_DIAGNOSTIC_SEVERITIES)[number];
@@ -254,6 +257,23 @@ export type TaskfoldProof = {
   command?: string;
   url?: string;
   note?: string;
+};
+
+/**
+ * 卡片上的结构化问题（card-88）：agent 用 CLI `ask` 记下，人在看板上回答，`wait` 轮询拿到回答。
+ * 存在卡片 md 的 `metadata.questions` 里（随 Git 走）；首次写入把项目升到格式版本 5。
+ */
+export type TaskfoldQuestion = {
+  id: string;
+  text: string;
+  status: TaskfoldQuestionStatus;
+  askedAt: number;
+  askedBy?: string;
+  /** 只在 `answered` 时有。 */
+  answer?: string;
+  answeredAt?: number;
+  answeredBy?: string;
+  withdrawnAt?: number;
 };
 
 export type TaskfoldArtifact = {
@@ -573,6 +593,8 @@ export type TaskfoldMetadata = {
    * 执行）与"所有父卡已完成"都会设置它；卡片开始执行时清除。
    */
   dispatchReady?: boolean;
+  /** 结构化问题（card-88）；只经 askQuestion / answerQuestions / withdrawQuestion 写入。 */
+  questions?: TaskfoldQuestion[];
 };
 
 export type TaskfoldCard = {

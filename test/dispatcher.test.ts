@@ -170,3 +170,61 @@ describe("Taskfold dispatcher launch wiring (需求/15.7 步骤 3)", () => {
     });
   });
 });
+
+describe("Taskfold dispatcher 与卡片问题（card-88）", () => {
+  it("有未答问题的 ready 卡不被派发；没有问题的 ready 卡照常派发", async () => {
+    const store = createStore();
+    const asking = await store.create({ title: "等人回答", status: "ready", agentId: "agent-a" });
+    const plain = await store.create({ title: "没有问题", status: "ready", agentId: "agent-b" });
+    await store.askQuestion(asking.id, { text: "用哪个方案？", askedBy: "agent-a" });
+    const run = vi.fn(async () => ({ runId: "run-plain-1" }));
+
+    const result = await dispatchAndStartTaskfoldCards({
+      store,
+      subagent: { run },
+      options: { maxStarts: 5 },
+    });
+
+    expect(result.startFailures).toHaveLength(0);
+    expect(result.started.map((entry) => entry.cardId)).toEqual([plain.id]);
+    expect(run).toHaveBeenCalledTimes(1);
+    const untouched = await store.get(asking.id);
+    expect(phaseOf(untouched)).toBe("ready");
+    expect(untouched?.metadata?.claim).toBeUndefined();
+    expect(untouched?.metadata?.attempts).toBeUndefined();
+    expect(untouched?.metadata?.questions).toHaveLength(1);
+  });
+
+  it("只有一张卡且有未答问题时什么都不派发；回答之后下一轮派发", async () => {
+    const store = createStore();
+    const card = await store.create({ title: "等人回答", status: "ready" });
+    const { question } = await store.askQuestion(card.id, { text: "用哪个方案？" });
+    const run = vi.fn(async () => ({ runId: "run-after-answer" }));
+
+    const blocked = await dispatchAndStartTaskfoldCards({ store, subagent: { run }, options: { maxStarts: 1 } });
+    expect(blocked.started).toHaveLength(0);
+    expect(blocked.startFailures).toHaveLength(0);
+    expect(run).not.toHaveBeenCalled();
+
+    await store.answerQuestions(card.id, { answers: [{ questionId: question.id, answer: "选 A" }] });
+
+    const released = await dispatchAndStartTaskfoldCards({ store, subagent: { run }, options: { maxStarts: 1 } });
+    expect(released.started.map((entry) => entry.cardId)).toEqual([card.id]);
+    expect(run).toHaveBeenCalledTimes(1);
+    const started = await store.get(card.id);
+    expect(started?.status).toBe("running");
+    expect(started?.metadata?.questions).toMatchObject([{ id: question.id, status: "answered", answer: "选 A" }]);
+  });
+
+  it("撤回问题之后同样可以派发", async () => {
+    const store = createStore();
+    const card = await store.create({ title: "问了又撤回", status: "ready" });
+    const { question } = await store.askQuestion(card.id, { text: "要不要？" });
+    await store.withdrawQuestion(card.id, { questionId: question.id });
+    const run = vi.fn(async () => ({ runId: "run-withdrawn" }));
+
+    const result = await dispatchAndStartTaskfoldCards({ store, subagent: { run }, options: { maxStarts: 1 } });
+
+    expect(result.started.map((entry) => entry.cardId)).toEqual([card.id]);
+  });
+});

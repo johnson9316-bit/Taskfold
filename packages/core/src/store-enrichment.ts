@@ -3,8 +3,18 @@ import type {
   TaskfoldAttachment,
   TaskfoldCard,
   TaskfoldNotification,
+  TaskfoldQuestion,
   TaskfoldWorkerLog,
 } from "./contract/index.js";
+import {
+  cardQuestions,
+  MAX_OPEN_CARD_QUESTIONS,
+  MAX_OPEN_QUESTION_BYTES,
+  MAX_QUESTION_ACTOR_LENGTH,
+  MAX_QUESTION_ANSWER_LENGTH,
+  MAX_QUESTION_TEXT_LENGTH,
+  openQuestionBytes,
+} from "./card-questions.js";
 import type { PersistedTaskfoldAttachment } from "./persistence-types.js";
 import { taskfoldCardImageRef, type TaskfoldCardImageStore } from "./file-store-card-images.js";
 import { phasePatch } from "./card-phase.js";
@@ -33,6 +43,9 @@ import type {
   TaskfoldMutationScope,
   TaskfoldProofInput,
   TaskfoldProtocolViolationInput,
+  TaskfoldQuestionAnswerInput,
+  TaskfoldQuestionAskInput,
+  TaskfoldQuestionWithdrawInput,
   TaskfoldWorkerLogInput,
 } from "./store-inputs.js";
 import {
@@ -369,5 +382,129 @@ export class TaskfoldEnrichmentStore extends TaskfoldCoreStore {
         },
       }, { expectedRevision: card.revision });
     }));
+  }
+
+  /**
+   * 在卡上记一条未答问题（card-88）。未答问题最多 {@link MAX_OPEN_CARD_QUESTIONS} 条、合计不超过
+   * {@link MAX_OPEN_QUESTION_BYTES}：未答问题不参与 metadata 预算裁剪，所以单独封顶。
+   * 问题不受 claim 约束：提问 / 回答不改变谁在干这张卡。
+   */
+  async askQuestion(
+    id: string,
+    input: TaskfoldQuestionAskInput,
+  ): Promise<{ card: TaskfoldCard; question: TaskfoldQuestion }> {
+    const text = normalizeBoundedString(input.text, undefined, MAX_QUESTION_TEXT_LENGTH, "question text");
+    if (!text) {
+      throw new Error("question text is required.");
+    }
+    const askedBy = normalizeBoundedString(input.askedBy, undefined, MAX_QUESTION_ACTOR_LENGTH, "askedBy");
+    const question: TaskfoldQuestion = {
+      id: randomUUID(),
+      text,
+      status: "open",
+      askedAt: Date.now(),
+      ...(askedBy ? { askedBy } : {}),
+    };
+    const card = await this.updateMetadata(
+      id,
+      (existing) => {
+        const questions = [...cardQuestions(existing), question];
+        if (questions.filter((question) => question.status === "open").length > MAX_OPEN_CARD_QUESTIONS) {
+          throw new Error(
+            `card already has ${MAX_OPEN_CARD_QUESTIONS} unanswered questions; wait for answers before asking more.`,
+          );
+        }
+        if (openQuestionBytes(questions) > MAX_OPEN_QUESTION_BYTES) {
+          throw new Error("unanswered questions on this card are too long; shorten the question.");
+        }
+        return { ...existing.metadata, questions };
+      },
+      { allowQuestionWrites: true },
+    );
+    return { card, question };
+  }
+
+  /** 一次回答多条未答问题；任何一条不是未答状态就整体拒绝，一条都不写。 */
+  async answerQuestions(id: string, input: TaskfoldQuestionAnswerInput): Promise<TaskfoldCard> {
+    if (!Array.isArray(input.answers) || input.answers.length === 0) {
+      throw new Error("answers must be a non-empty array of { questionId, answer }.");
+    }
+    const answers = new Map<string, string>();
+    for (const entry of input.answers as unknown[]) {
+      const record = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
+      const questionId = normalizeBoundedString(record.questionId, undefined, 200, "questionId");
+      const answer = normalizeBoundedString(record.answer, undefined, MAX_QUESTION_ANSWER_LENGTH, "answer");
+      if (!questionId || !answer) {
+        throw new Error("each answer needs a questionId and a non-empty answer.");
+      }
+      answers.set(questionId, answer);
+    }
+    const answeredBy = normalizeBoundedString(
+      input.answeredBy,
+      undefined,
+      MAX_QUESTION_ACTOR_LENGTH,
+      "answeredBy",
+    );
+    return await this.updateMetadata(
+      id,
+      (existing) => {
+        const now = Date.now();
+        const questions = cardQuestions(existing);
+        for (const questionId of answers.keys()) {
+          const target = questions.find((question) => question.id === questionId);
+          if (!target) {
+            throw new Error(`question not found on this card: ${questionId}`);
+          }
+          if (target.status !== "open") {
+            throw new Error(`question is already ${target.status}: ${questionId}`);
+          }
+        }
+        return {
+          ...existing.metadata,
+          questions: questions.map((question) => {
+            const answer = answers.get(question.id);
+            return answer === undefined
+              ? question
+              : {
+                  ...question,
+                  status: "answered" as const,
+                  answer,
+                  answeredAt: now,
+                  ...(answeredBy ? { answeredBy } : {}),
+                };
+          }),
+        };
+      },
+      { allowQuestionWrites: true },
+    );
+  }
+
+  /** 撤回一条未答问题（提问方不再需要回答）。 */
+  async withdrawQuestion(id: string, input: TaskfoldQuestionWithdrawInput): Promise<TaskfoldCard> {
+    const questionId = normalizeBoundedString(input.questionId, undefined, 200, "questionId");
+    if (!questionId) {
+      throw new Error("questionId is required.");
+    }
+    return await this.updateMetadata(
+      id,
+      (existing) => {
+        const questions = cardQuestions(existing);
+        const target = questions.find((question) => question.id === questionId);
+        if (!target) {
+          throw new Error(`question not found on this card: ${questionId}`);
+        }
+        if (target.status !== "open") {
+          throw new Error(`question is already ${target.status}: ${questionId}`);
+        }
+        const withdrawnAt = Date.now();
+        return {
+          ...existing.metadata,
+          questions: questions.map((question) =>
+            question.id === questionId ? { ...question, status: "withdrawn" as const, withdrawnAt } : question,
+          ),
+        };
+      },
+      { allowQuestionWrites: true },
+    );
   }
 }

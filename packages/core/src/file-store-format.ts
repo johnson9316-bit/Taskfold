@@ -16,7 +16,7 @@ import { createFileExclusive, readFileIfExists, writeFileAtomic } from "./file-s
  * `TASKFOLD_LOCK_STALE_MS` / `TASKFOLD_LOCK_UPDATE_MS` 改动一次就视为一次格式升级
  * （参数不一致 proper-lockfile 检测不到，只能靠版本号把旧 core 挡在只读模式里）。
  */
-export const TASKFOLD_FORMAT_VERSION = 4;
+export const TASKFOLD_FORMAT_VERSION = 5;
 
 /**
  * 新项目、以及没用到新格式特性的项目所写的版本。版本 3（`attachments/<卡uuid>/` 卡片图片目录）
@@ -34,6 +34,12 @@ export const TASKFOLD_CARD_IMAGES_FORMAT_VERSION = 3;
  * `statuses`（或迁移）时才惰性升到 4，在此之前其他客户端的旧版 core 照常读写。
  */
 export const TASKFOLD_STATUS_MODEL_FORMAT_VERSION = 4;
+
+/**
+ * 卡片结构化问题（card-88，`metadata.questions`）所需的格式版本：旧版 core 的 metadata 白名单
+ * 不认这个键，任何带 metadata 的写入都会把问题悄悄丢掉。首次写入问题时才惰性升到 5。
+ */
+export const TASKFOLD_QUESTIONS_FORMAT_VERSION = 5;
 
 const FORMAT_VERSION_KEY = "format_version";
 const FORMAT_VERSION_LINE = /^format_version:(.*)$/m;

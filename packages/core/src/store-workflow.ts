@@ -12,6 +12,7 @@ import type {
   TaskfoldStatus,
 } from "./contract/index.js";
 import { cardPhase, isStartablePhase, phasePatch } from "./card-phase.js";
+import { hasOpenQuestions } from "./card-questions.js";
 import { isFutureDateTimestampMs, resolveGlobalSingleton, safeEqualSecret } from "./sdk-utils.js";
 import { taskfoldCardMatchesLifecycleLink } from "./session-link.js";
 import { invertTaskfoldCardMutation } from "./store-compensation.js";
@@ -188,6 +189,9 @@ function executionAssociationPatch(
   };
 }
 
+/** 有未答问题的卡不能被认领 / 开始执行（card-88）：先等人在看板上回答。 */
+const UNANSWERED_QUESTIONS_MESSAGE = "card has unanswered questions; answer them on the board first.";
+
 export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
 
   /**
@@ -241,6 +245,9 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
         existing.metadata?.attempts?.some((attempt) => attempt.status === "running")
       ) {
         throw new Error("card already has an active execution.");
+      }
+      if (hasOpenQuestions(existing)) {
+        throw new Error(UNANSWERED_QUESTIONS_MESSAGE);
       }
       const now = Date.now();
       const existingClaim = existing.metadata?.claim;
@@ -732,6 +739,9 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
       }
       if (retryBudgetExhausted(guarded)) {
         throw new Error("card exhausted its retry budget.");
+      }
+      if (hasOpenQuestions(guarded) && !activeClaim) {
+        throw new Error(UNANSWERED_QUESTIONS_MESSAGE);
       }
       if (activeClaim) {
         throw new Error(`card already claimed by ${activeClaim.ownerId}.`);

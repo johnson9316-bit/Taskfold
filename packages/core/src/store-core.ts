@@ -404,7 +404,7 @@ export class TaskfoldCoreStore {
   protected async updateMetadata(
     id: string,
     mutate: (existing: TaskfoldCard) => TaskfoldMetadata,
-    options: { preserveProofId?: string } = {},
+    options: { preserveProofId?: string; allowQuestionWrites?: boolean } = {},
   ): Promise<TaskfoldCard> {
     // 单卡读改写：metadata 由这次读到的卡算出，就以它的 revision 做 CAS；输给并发写入
     // （别的进程、CLI）就整体重读重算，而不是拿旧快照覆盖对方（TASK-6）。
@@ -997,6 +997,8 @@ export class TaskfoldCoreStore {
        * write can never mint or clobber a launch phase.
        */
       allowAutomationLaunch?: boolean;
+      /** 问题记录的信任门（card-88），见 {@link normalizeMetadata} 的同名选项。 */
+      allowQuestionWrites?: boolean;
       /**
        * 引擎经 {@link phasePatch} 写入阶段时给出：这组阻塞 / 派发标记原样生效，并跳过
        * "换状态就清掉原样带过来的标记"的规则（否则对已派发的卡再次派发会把标记清掉）。
@@ -1072,6 +1074,7 @@ export class TaskfoldCoreStore {
       allowDependencyLinks: options.allowMetadataDependencyLinks !== false,
       preserveProofId: options.preserveProofId,
       allowAutomationLaunch: options.allowAutomationLaunch,
+      allowQuestionWrites: options.allowQuestionWrites,
     });
     if (status !== existing.status && !hasFreshLifecycleStatusSource) {
       // Status patches often spread existing metadata. Only a newly supplied

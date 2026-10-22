@@ -16,6 +16,7 @@ import {
   type ResolveAgentWorkspaceRuntime,
 } from "./dispatcher-workspace.js";
 import { cardPhase } from "@taskfold/core/card-phase.js";
+import { hasOpenQuestions } from "@taskfold/core/card-questions.js";
 import type { TaskfoldStatusRegistry } from "@taskfold/core/status-registry.js";
 import { cardBoardId } from "@taskfold/core/store-card-helpers.js";
 import { buildWorkerPrompt } from "@taskfold/core/worker-prompt.js";
@@ -265,7 +266,9 @@ function selectStartableCards(
       (entry) =>
         cardPhase(entry, registryFor(entry), now) === "ready" &&
         !cardHasActiveClaim(entry, now) &&
-        !cardIsArchived(entry),
+        !cardIsArchived(entry) &&
+        // 等人回答的卡不派发：claim 会被拒，反复派发只会反复失败（card-88）。
+        !hasOpenQuestions(entry),
     )
     .toSorted(sortReadyCards)) {
     const owner = resolveDispatchOwner(card, now, ownerOverride);

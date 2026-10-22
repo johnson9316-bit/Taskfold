@@ -13,6 +13,7 @@ import { TaskfoldRevisionConflictError } from "@taskfold/core/store-core.js";
 import type { TaskfoldCardPatch } from "@taskfold/core/store-inputs.js";
 import type { TaskfoldProjectStore } from "@taskfold/core/store-projects.js";
 import { TaskfoldCliError, toCliError } from "./errors.js";
+import { toQuestionViews, type TaskfoldCliQuestion } from "./questions.js";
 
 /** 卡片在 `--json` 输出里的形状（`card-list` 的每一项）。字段集合是契约的一部分：缺省值用
  * `null`/`[]`/`false`，不省略键。 */
@@ -53,6 +54,8 @@ export type TaskfoldCliSourceReference = {
 export type TaskfoldCliCardDetail = TaskfoldCliCardSummary & {
   notes: string;
   sourceReferences: TaskfoldCliSourceReference[];
+  /** 卡上的结构化问题（card-88），按提问先后。 */
+  questions: TaskfoldCliQuestion[];
 };
 
 export const SHORT_ID_LENGTH = 8;
@@ -144,6 +147,7 @@ export function toCardDetail(
     ...toCardSummary(card, displayIds, registry),
     notes: card.notes ?? "",
     sourceReferences: toSourceReferenceViews(card, dataDir),
+    questions: toQuestionViews(card, displayIds),
   };
 }
 

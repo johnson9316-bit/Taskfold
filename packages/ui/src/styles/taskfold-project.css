@@ -2456,3 +2456,80 @@ details.taskfold-project__detail-section[open] {
   margin-top: 6px;
 }
 
+
+/* 结构化问题（card-88）：卡片上的「? N」徽标、控制栏的「等你回答」开关、详情里的问题区。 */
+.taskfold-project__mark.tf-mark-question {
+  background: color-mix(in srgb, var(--warn) 20%, transparent);
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.taskfold-project__question-filter {
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--warn);
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.taskfold-project__question-filter.tf-is-active {
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+}
+
+.taskfold-project__questions .tf-question-count {
+  color: var(--warn);
+}
+
+.taskfold-project__question-form,
+.taskfold-project__question-history {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.taskfold-project__question {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  padding: 8px;
+  border-radius: 6px;
+  border-left: 3px solid var(--warn);
+  background: color-mix(in srgb, var(--warn) 6%, transparent);
+}
+
+.taskfold-project__question.tf-is-closed {
+  border-left-color: var(--muted);
+  background: transparent;
+}
+
+.taskfold-project__question-text,
+.taskfold-project__question-answer {
+  grid-column: 1 / -1;
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.taskfold-project__question-text {
+  font-weight: 600;
+}
+
+.taskfold-project__question small {
+  color: var(--muted);
+}
+
+.taskfold-project__question textarea {
+  grid-column: 1;
+  min-height: 2.5em;
+  resize: vertical;
+}
+
+.taskfold-project__question [data-taskfold-action="withdraw-question"] {
+  grid-column: 2;
+  align-self: start;
+}
+
+.taskfold-project__question-form > button[type="submit"] {
+  justify-self: start;
+}
+

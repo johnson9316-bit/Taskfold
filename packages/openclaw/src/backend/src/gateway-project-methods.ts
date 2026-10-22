@@ -479,6 +479,41 @@ export function registerTaskfoldProjectGatewayMethods(params: {
     { scope: WRITE_SCOPE },
   );
 
+  // 卡片上的结构化问题（card-88）：agent 用 CLI `ask` 提问，人在看板上回答或撤回。
+  api.registerGatewayMethod(
+    "taskfold.cards.questions.answer",
+    async ({ params: requestParams, respond }) => {
+      try {
+        respond(true, {
+          card: redactCard(
+            await store.answerQuestions(readId(requestParams), {
+              answers: requestParams.answers,
+              answeredBy: requestParams.answeredBy ?? "board",
+            }),
+          ),
+        });
+      } catch (error) {
+        respondError(respond, error);
+      }
+    },
+    { scope: WRITE_SCOPE },
+  );
+  api.registerGatewayMethod(
+    "taskfold.cards.questions.withdraw",
+    async ({ params: requestParams, respond }) => {
+      try {
+        respond(true, {
+          card: redactCard(
+            await store.withdrawQuestion(readId(requestParams), { questionId: requestParams.questionId }),
+          ),
+        });
+      } catch (error) {
+        respondError(respond, error);
+      }
+    },
+    { scope: WRITE_SCOPE },
+  );
+
   api.registerGatewayMethod(
     "taskfold.cards.moveMilestone",
     async ({ params: requestParams, respond }) => {
