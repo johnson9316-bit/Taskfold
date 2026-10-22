@@ -90,6 +90,8 @@ import {
   renderQuestionFilter,
   renderQuestionsSection,
 } from "./card-questions-section.ts";
+import { renderDeliveryCheckBadge, renderDeliveryCheckSection } from "./delivery-check-view.ts";
+import type { TaskfoldDeliveryReport } from "@taskfold/core/delivery-verify.js";
 import "../../styles/taskfold-project.css";
 
 const PRIORITIES: readonly TaskfoldPriority[] = ["low", "normal", "high", "urgent"];
@@ -262,6 +264,8 @@ export type TaskfoldProjectUiState = {
   deliveryBaseRevision: { cardId: string; revision: number } | null;
   /** 会话级「等你回答」筛选（card-88）：只看有未答问题的卡。不落盘、不写进看板视图。 */
   questionFilter: boolean;
+  /** 当前项目的交付核对（card-90，git 事实）；拿不到为 null。 */
+  delivery: { boardId: string; report: TaskfoldDeliveryReport } | null;
 };
 
 /** 可在编辑模式里改的卡片字段。 */
@@ -454,6 +458,7 @@ export function createTaskfoldProjectUiState(): TaskfoldProjectUiState {
     cardDraftError: null,
     deliveryBaseRevision: null,
     questionFilter: false,
+    delivery: null,
   };
 }
 
@@ -1273,6 +1278,7 @@ function renderCard(
         <span class="taskfold-project__card-title">${card.title}</span>
         ${mark ? renderCardMark(card, mark, controller.locale) : nothing}
         ${renderQuestionBadge(card)}
+        ${renderDeliveryCheckBadge(controller, card, cardPhase(card, registry))}
         ${card.notes ? html`<span class="taskfold-project__card-notes" title=${plainTextFromMarkdown(card.notes)}>${plainTextFromMarkdown(card.notes)}</span>` : nothing}
         ${renderCardLabels(card.labels)}
         ${card.delivery
@@ -1748,6 +1754,7 @@ function renderCardListRow(
         >${card.title}</button>
         ${mark ? renderCardMark(card, mark, controller.locale) : nothing}
         ${renderQuestionBadge(card)}
+        ${renderDeliveryCheckBadge(controller, card, cardPhase(card, registry))}
       </td>
       <td>${statusLabel(displayStatusId(card, registry), registry, t)}</td>
       <td class="taskfold-project__list-priority">
@@ -3016,6 +3023,7 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
           ${renderQuestionsSection(controller, card)}
           ${renderExecutionSection(controller, card)}
           ${renderDeliverySection(controller, card)}
+          ${renderDeliveryCheckSection(controller, card)}
           ${renderSourceReferenceSection(controller, card)}
           ${renderEvidenceSection(controller, card)}
           ${renderCardActivity(controller, card)}

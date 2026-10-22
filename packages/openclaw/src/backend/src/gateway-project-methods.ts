@@ -1,5 +1,6 @@
 import type { OpenClawPluginApi } from "../api.js";
 import type { TaskfoldCard } from "@taskfold/core/contract/index.js";
+import { createTaskfoldDeliveryCache, deliveryTargetCards } from "@taskfold/core/delivery-verify.js";
 import {
   readId,
   resolveGatewayTaskfoldWorkspaceAccess,
@@ -235,6 +236,36 @@ export function registerTaskfoldProjectGatewayMethods(params: {
       }
     },
     { scope: WRITE_SCOPE },
+  );
+
+  // 交付核对（card-90）：完成 / 待验收的卡，它的提交进主分支了没有。只读 git，结果不落盘；
+  // 进程内缓存，refs 与卡片 revision 都没变时不重跑。项目没绑仓库时返回 repoRoot null。
+  const deliveryCache = createTaskfoldDeliveryCache();
+  api.registerGatewayMethod(
+    "taskfold.projects.delivery.verify",
+    async (request) => {
+      const { params: requestParams, respond } = request;
+      try {
+        const access = await resolveProjectWorkspaceReadAccess(request);
+        const project = await store.getProject(requestParams.boardId);
+        const workspace = project.board.defaultWorkspace;
+        const repoRoot = workspace?.sourcePath ?? workspace?.path;
+        if (!workspace || !repoRoot) {
+          respond(true, {
+            report: { repoRoot: null, base: null, reason: "not-a-repository", results: [], computedAt: Date.now() },
+          });
+          return;
+        }
+        await assertTaskfoldWorkspaceSourceAccess(workspace, access);
+        const registry = await store.statusRegistryFor(project.board.id);
+        respond(true, {
+          report: await deliveryCache.verify({ repoRoot, cards: deliveryTargetCards(project.cards, registry) }),
+        });
+      } catch (error) {
+        respondError(respond, error);
+      }
+    },
+    { scope: READ_SCOPE },
   );
 
   api.registerGatewayMethod(

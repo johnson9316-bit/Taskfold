@@ -2543,3 +2543,32 @@ details.taskfold-project__detail-section[open] {
   color: var(--muted);
 }
 
+/* 交付核对（card-90）：git 事实，不是卡片自报的交付状态。 */
+.taskfold-project__mark.tf-delivery-merged,
+.taskfold-project__delivery-check .tf-delivery-merged {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+}
+
+.taskfold-project__mark.tf-delivery-unmerged,
+.taskfold-project__delivery-check .tf-delivery-unmerged {
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  color: var(--warn);
+}
+
+.taskfold-project__mark.tf-delivery-missing,
+.taskfold-project__delivery-check .tf-delivery-missing {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+
+.taskfold-project__mark.tf-delivery-none,
+.taskfold-project__delivery-check .tf-delivery-none {
+  background: color-mix(in srgb, var(--muted) 18%, transparent);
+  color: var(--muted);
+}
+
+.taskfold-project__delivery-check summary small {
+  border-radius: 3px;
+  padding: 0 5px;
+}

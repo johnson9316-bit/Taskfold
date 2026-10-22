@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { afterAll, describe, expect, it } from "vitest";
 import type { OpenClawPluginApi } from "../packages/openclaw/src/backend/api.js";
 import type {
   PersistedTaskfoldAttachment,
@@ -10,7 +11,12 @@ import type {
 } from "@taskfold/core/persistence-types.js";
 import { registerTaskfoldGatewayMethods } from "../packages/openclaw/src/backend/src/gateway.js";
 import { TaskfoldStore } from "../packages/openclaw/src/backend/src/store.js";
+import { cleanupTempDirs, makeTempDir } from "./helpers/cli-harness.js";
 import { keyedStore } from "./helpers/memory-keyed-store.js";
+
+afterAll(() => {
+  cleanupTempDirs();
+});
 
 function createStore(): TaskfoldStore {
   return new TaskfoldStore(keyedStore<PersistedTaskfoldCard>(), {
@@ -59,6 +65,32 @@ async function call(
     throw new Error(`${name}: expected exactly one response, got ${responses.length}`);
   }
   return responses[0]!;
+}
+
+/** 不带 GIT_DIR 等变量（在 git hook 里跑测试时它们会让 git 无视 cwd）。 */
+function git(cwd: string, ...args: string[]): string {
+  const env = { ...process.env };
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"]) {
+    delete env[key];
+  }
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], {
+    cwd,
+    encoding: "utf8",
+    stdio: "pipe",
+    env,
+  }).trim();
+}
+
+/** main 上一个初始提交，feature/x 分支上多一个提交（不在 main 上）；返回仓库路径与那个提交的 SHA。 */
+function repoWithUnmergedFeature(): { repo: string; featureSha: string } {
+  const repo = makeTempDir("taskfold-gateway-delivery-");
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "commit", "-q", "--allow-empty", "-m", "initial");
+  git(repo, "checkout", "-q", "-b", "feature/x");
+  git(repo, "commit", "-q", "--allow-empty", "-m", "work on the thing");
+  const featureSha = git(repo, "rev-parse", "HEAD");
+  git(repo, "checkout", "-q", "main");
+  return { repo, featureSha };
 }
 
 describe("Taskfold M2 Gateway methods", () => {
@@ -110,6 +142,7 @@ describe("Taskfold M2 Gateway methods", () => {
     expect(registrations.get("taskfold.projects.documents.read")?.options.scope).toBe(
       "operator.read",
     );
+    expect(registrations.get("taskfold.projects.delivery.verify")?.options.scope).toBe("operator.read");
     expect(registrations.get("taskfold.projects.documents.syncAiInstructions")).toBeUndefined();
     expect(registrations.get("taskfold.cards.execution.prepare")?.options.scope).toBe(
       "operator.read",
@@ -256,3 +289,101 @@ describe("Gateway card questions (card-88)", () => {
   });
 });
 
+describe("Gateway taskfold.projects.delivery.verify (card-90)", () => {
+  it("returns repoRoot null / not-a-repository when the project has no default workspace", async () => {
+    const store = createStore();
+    const registrations = registerAll(store);
+    await store.createProject({ id: "no-repo", name: "No repo" });
+
+    const response = await call(registrations, "taskfold.projects.delivery.verify", { boardId: "no-repo" });
+
+    expect(response.ok).toBe(true);
+    expect(response.payload.report).toMatchObject({
+      repoRoot: null,
+      base: null,
+      reason: "not-a-repository",
+      results: [],
+    });
+    expect(typeof response.payload.report.computedAt).toBe("number");
+  });
+
+  it("answers an invalid boardId with a taskfold_error instead of throwing", async () => {
+    const registrations = registerAll(createStore());
+    const response = await call(registrations, "taskfold.projects.delivery.verify", { boardId: "Not A Board!" });
+    expect(response.ok).toBe(false);
+    expect(response.error).toMatchObject({ code: "taskfold_error" });
+    expect(response.error.message).toContain("board id");
+  });
+
+  it("reports base and per-card state from the project's git repo: unmerged, then merged, with the cache in between", async () => {
+    const store = createStore();
+    const registrations = registerAll(store);
+    const { repo, featureSha } = repoWithUnmergedFeature();
+    await store.createProject({ id: "repo-project", name: "Repo project", defaultWorkspace: { kind: "dir", path: repo } });
+    const card = await store.create({ title: "已提交待验收", boardId: "repo-project" });
+    const todo = await store.create({ title: "还没开始", boardId: "repo-project" });
+    const submitted = await store.requestCompletion(card.id, { evidence: [{ kind: "commit", sha: featureSha }] });
+    expect(submitted.target).toBe("review");
+
+    const first = await call(registrations, "taskfold.projects.delivery.verify", { boardId: "repo-project" });
+
+    expect(first.ok).toBe(true);
+    const report = first.payload.report;
+    expect(report.repoRoot).toBe(repo);
+    expect(report.base).toEqual({ ref: "main", sha: git(repo, "rev-parse", "main") });
+    // 只核对完成 / 待验收的卡：todo 的那张不在结果里。
+    expect(report.results.map((result: { cardId: string }) => result.cardId)).toEqual([card.id]);
+    expect(report.results.map((result: { cardId: string }) => result.cardId)).not.toContain(todo.id);
+    expect(report.results[0]).toMatchObject({
+      state: "unmerged",
+      staleEvidence: false,
+      commits: [{ sha: featureSha, subject: "work on the thing", sources: ["evidence"], exists: true, inBase: false }],
+    });
+
+    // refs 与卡片 revision 都没变：同一份结果（进程内缓存）。
+    const cached = await call(registrations, "taskfold.projects.delivery.verify", { boardId: "repo-project" });
+    expect(cached.payload.report).toBe(report);
+
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge feature/x", "feature/x");
+    const merged = await call(registrations, "taskfold.projects.delivery.verify", { boardId: "repo-project" });
+    expect(merged.payload.report).not.toBe(report);
+    expect(merged.payload.report.results[0]).toMatchObject({
+      cardId: card.id,
+      state: "merged",
+      commits: [{ sha: featureSha, inBase: true }],
+    });
+  });
+
+  it("rejects a restricted client whose allowed workspaces do not contain the project's repo", async () => {
+    const store = createStore();
+    const registrations = registerAll(store);
+    const { repo } = repoWithUnmergedFeature();
+    const allowed = makeTempDir("taskfold-gateway-allowed-");
+    await store.createProject({ id: "outside", name: "Outside", defaultWorkspace: { kind: "dir", path: repo } });
+
+    const restricted = await call(
+      registrations,
+      "taskfold.projects.delivery.verify",
+      { boardId: "outside" },
+      {
+        client: { connect: { scopes: ["operator.read"] } },
+        context: { getRuntimeConfig: () => ({ agents: { list: [{ id: "main", default: true, workspace: allowed }] } }) },
+      },
+    );
+    expect(restricted.ok).toBe(false);
+    expect(restricted.error.message).toContain("outside the caller's allowed workspaces");
+
+    // 同一个客户端，仓库在允许的工作区里就放行。
+    const inside = await call(
+      registrations,
+      "taskfold.projects.delivery.verify",
+      { boardId: "outside" },
+      {
+        client: { connect: { scopes: ["operator.read"] } },
+        context: { getRuntimeConfig: () => ({ agents: { list: [{ id: "main", default: true, workspace: repo }] } }) },
+      },
+    );
+    expect(inside.ok).toBe(true);
+    expect(inside.payload.report.repoRoot).toBe(repo);
+  });
+});

@@ -34,6 +34,7 @@ import { createMarkdownCardCodec } from "@taskfold/core/file-store-codec.js";
 import { TaskfoldRevisionConflictError } from "@taskfold/core/store-core.js";
 import { defaultTaskfoldBoardView, normalizeBoardView } from "@taskfold/core/board-view.js";
 import { normalizeDelivery } from "@taskfold/core/store-normalizers.js";
+import { createTaskfoldDeliveryCache, deliveryTargetCards } from "@taskfold/core/delivery-verify.js";
 import type { TaskfoldExtensionStrings } from "./l10n.js";
 import type { TaskfoldWebviewError } from "@taskfold/ui/protocol.js";
 import {
@@ -246,6 +247,8 @@ export function createTaskfoldVscodeMethods(deps: {
     boardId: project.key,
   });
 
+  const deliveryCache = createTaskfoldDeliveryCache();
+
   const methods: Record<string, (params: Params) => Promise<unknown>> = {
     "taskfold.projects.list": async () => {
       const projects = await registry.refresh();
@@ -280,6 +283,19 @@ export function createTaskfoldVscodeMethods(deps: {
           statuses: view.statuses,
           statusesConfigured: view.statusesConfigured,
         },
+      };
+    },
+
+    // 交付核对（card-90）：完成 / 待验收的卡，它的提交进主分支了没有。只读 git，结果不落盘。
+    "taskfold.projects.delivery.verify": async (params) => {
+      const project = await registry.byKey(params.boardId);
+      const view = await project.store.getProject(project.boardId);
+      const statuses = await project.store.statusRegistryFor(project.boardId);
+      return {
+        report: await deliveryCache.verify({
+          repoRoot: projectRootDir(project),
+          cards: deliveryTargetCards(view.cards, statuses),
+        }),
       };
     },
 

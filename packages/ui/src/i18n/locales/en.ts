@@ -5481,6 +5481,18 @@ export const en: TranslationMap = {
     },
     approveCompletion: "Approve completion",
     approveCompletionHelp: "The agent submitted this card with evidence. Approving moves it to {status}.",
+    deliveryCheck: {
+      title: "Delivery check",
+      merged: "On {base}",
+      unmerged: "Not on {base}",
+      missing: "Commit missing",
+      none: "No linked commit",
+      commitInBase: "on {base}",
+      commitNotInBase: "not on {base}",
+      commitMissing: "no longer exists",
+      staleEvidence: "The evidence commit was rewritten; another commit for this card is on {base}.",
+      hint: "Put the card number in commit subjects (card-12: ...) or submit with --evidence.",
+    },
     emptyWorkspace: "No folder in this workspace has a .taskfold/ directory. Run `taskfold init` in a repository to start.",
   },
 };

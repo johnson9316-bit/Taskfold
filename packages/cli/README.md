@@ -54,6 +54,7 @@ and `.gitignore`; the rest is created on demand.
 | `taskfold update <id> [--title t] [--status s] [--priority p] [--add-label l] [--remove-label l] [--agent id] [--milestone id] [--append-notes t \| --append-notes-file f]` | writes the fields you pass |
 | `taskfold update <id> --notes t --expect-revision N` (or `--notes-file f`) | replaces the whole body |
 | `taskfold submit <id> --evidence <commit-sha\|./path\|https://url> [--summary t]` | asks for completion: records the evidence and moves the card to review (done if the project has no review status) |
+| `taskfold verify [id] [--base ref] [--all]` | reads cards and git history: are done / in-review cards' commits on the main branch? |
 | `taskfold ask <id> <question...> [--from name] [--wait]` | records a question on a card for a human to answer |
 | `taskfold wait <id> [--question q] [--timeout s]` | waits (polling, no lock) until the card's questions are answered |
 | `taskfold answer <id> [answer...] [--question q] [--text-file f]` | answers a question |
@@ -130,7 +131,7 @@ the built-in five: `todo`, `running` (shown as "In progress"), `review`, `done`,
   the whole move in one go and backs up `cards/`, `milestones/` and `config.yml` to
   `.taskfold/.runtime/backup-<time>/` first. It is safe to rerun.
 
-## Questions and completion
+## Questions, completion and delivery
 
 These keep the split between agents (who use this CLI) and humans (who use the board) explicit.
 
@@ -144,6 +145,10 @@ These keep the split between agents (who use this CLI) and humans (who use the b
   --evidence <commit|./path|url>` checks the evidence (commits with git, paths must exist in the
   repository), records it as proof and moves the card to review for a human to approve on the
   board. Humans completing cards on the board are not affected.
+- **Delivery check**: `taskfold verify` asks git whether done / in-review cards really shipped:
+  their submit-evidence commits, plus commits whose **subject** mentions `card-N`, must be on the
+  main branch (`--base`, else `origin/HEAD`, `main`, `master`). It writes nothing and exits 0.
+  The board shows the same result as a badge.
 
 ## Editing rules
 
@@ -186,6 +191,7 @@ These keep the split between agents (who use this CLI) and humans (who use the b
 | `instructions` | instructions | `version`, `text` |
 | `brief` | brief | `agentId`, `total`, `sections`: waiting, inProgress, blocked, mine, next (each `total`, `cards`: card-list fields plus `detail`) |
 | `submission` | submit | `target` (review / done), `evidence` (kind, value), `card` |
+| `delivery-check` | verify | `repoRoot`, `base` (ref, sha), `reason`, `results`: cardId, displayId, title, phase, state, staleEvidence, commits (sha, subject, sources, exists, inBase) |
 | `question` | ask, answer, questions withdraw | `question`: id, shortId, cardId, displayId, text, status, askedAt, askedBy, answer, answeredAt, answeredBy, withdrawnAt |
 | `question-list` | questions list | `questions`: the same fields |
 | `question-wait` | wait, ask --wait | `card` (card-list fields), `questions`, `waitedMs` |

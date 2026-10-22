@@ -10,6 +10,7 @@ import type {
   TaskfoldStatusDefinition,
 } from "@taskfold/core/contract/index.js";
 import type { TaskfoldStatusMigrationReport } from "@taskfold/core/status-migration.js";
+import type { TaskfoldDeliveryReport } from "@taskfold/core/delivery-verify.js";
 import {
   taskfoldHost,
   type TaskfoldCardWriteResult,
@@ -104,6 +105,7 @@ class TaskfoldProjectHost extends LitElement {
   };
   private stopped = false;
   private refreshGeneration = 0;
+  private deliveryGeneration = 0;
   private executionRefreshTimer: number | null = null;
   private unsubscribeI18n?: () => void;
   private unsubscribeHost?: () => void;
@@ -259,6 +261,7 @@ class TaskfoldProjectHost extends LitElement {
           return;
         }
         this.state.project = project.project;
+        void this.refreshDelivery(selectedId);
         if (this.state.screen === "documents") {
           const documents = await taskfoldHost().request<ProjectDocumentsResponse>(
             "taskfold.projects.documents.list",
@@ -294,6 +297,30 @@ class TaskfoldProjectHost extends LitElement {
         this.requestUpdate();
       }
     }
+  }
+
+  /**
+   * 交付核对（card-90）：不阻塞看板刷新，只保留最新一次请求的结果；失败只清空徽标，不弹错误条
+   * （没有 git、项目没绑仓库都是正常情况）。
+   */
+  private async refreshDelivery(boardId: string) {
+    const generation = ++this.deliveryGeneration;
+    try {
+      const result = await taskfoldHost().request<{ report: TaskfoldDeliveryReport }>(
+        "taskfold.projects.delivery.verify",
+        { boardId },
+      );
+      if (generation !== this.deliveryGeneration || this.state.selectedProjectId !== boardId) {
+        return;
+      }
+      this.state.delivery = { boardId, report: result.report };
+    } catch {
+      if (generation !== this.deliveryGeneration) {
+        return;
+      }
+      this.state.delivery = null;
+    }
+    this.requestUpdate();
   }
 
   /** 把当前项目写进地址（总览页没有项目）。 */

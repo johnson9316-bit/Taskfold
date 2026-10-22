@@ -27,6 +27,7 @@ import {
 import { cardPhase } from "@taskfold/core/card-phase.js";
 import { cardQuestions } from "@taskfold/core/card-questions.js";
 import { buildTaskfoldBrief } from "@taskfold/core/board-brief.js";
+import { deliveryTargetCards, verifyTaskfoldDelivery } from "@taskfold/core/delivery-verify.js";
 import { cardBoardId } from "@taskfold/core/store-card-helpers.js";
 import type { TaskfoldProjectStore } from "@taskfold/core/store-projects.js";
 import {
@@ -1007,6 +1008,91 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
         }
         for (const line of renderBriefLines(brief, displayIds)) {
           out.line(line);
+        }
+      });
+    });
+
+  program
+    .command("verify")
+    .argument("[card]", "check only this card (UUID, unique prefix, or card-N)")
+    .description(
+      "check with git whether done and in-review cards really shipped: are their commits (submit evidence, " +
+        "or commits whose subject mentions card-N) on the main branch? Read-only; exits 0",
+    )
+    .option("--base <ref>", "branch that counts as shipped (default: origin/HEAD, else main, else master)")
+    .option("--all", "also list cards that are merged or have no linked commits")
+    .option("--json", "print one JSON object (kind: delivery-check; always lists every checked card)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "all cards under .taskfold/cards/; the repository's git history (log, cat-file, rev-list)",
+        examples: ["taskfold verify", "taskfold verify card-12 --base origin/release --json"],
+      }),
+    )
+    .action(async (id: string | undefined, options: JsonFlag & { base?: string; all?: boolean }) => {
+      await withProject(run, async (store, displayIds, dataDir, registry) => {
+        const withDisplayId = (card: TaskfoldCard): TaskfoldCard =>
+          card.displayId || !displayIds.has(card.id) ? card : { ...card, displayId: displayIds.get(card.id) };
+        const cards = id
+          ? [await resolveCard(store, id, displayIds)]
+          : deliveryTargetCards(await store.list(), registry);
+        const report = await verifyTaskfoldDelivery({
+          repoRoot: projectRootOf(dataDir),
+          cards: cards.map(withDisplayId),
+          base: options.base,
+        });
+        if (options.base && report.reason === "no-base") {
+          throw new TaskfoldCliError("INVALID_ARGUMENT", `--base: no such ref: ${options.base}`);
+        }
+        const byId = new Map(cards.map((card) => [card.id, card]));
+        const results = report.results.map((result) => {
+          const card = byId.get(result.cardId)!;
+          return {
+            ...result,
+            displayId: displayIds.get(card.id) ?? null,
+            title: card.title,
+            phase: cardPhase(card, registry),
+          };
+        });
+        if (options.json) {
+          out.json("delivery-check", {
+            repoRoot: report.repoRoot,
+            base: report.base,
+            reason: report.reason ?? null,
+            results,
+          });
+          return;
+        }
+        if (report.reason === "not-a-repository") {
+          out.line("Not a git repository: nothing to check.");
+          return;
+        }
+        if (report.reason === "no-base") {
+          out.line("No main branch found (origin/HEAD, main or master); pass --base <ref>.");
+          return;
+        }
+        const attention = results.filter((result) => result.state === "unmerged" || result.state === "missing");
+        const none = results.filter((result) => result.state === "none").length;
+        out.line(
+          `Delivery check against ${report.base!.ref} (${report.base!.sha.slice(0, 7)}): ${results.length} card(s) checked, ` +
+            `${attention.length} need attention${none ? `, ${none} without linked commits` : ""}.`,
+        );
+        const shown = options.all ? results : attention;
+        for (const result of shown) {
+          const ref = result.displayId ?? result.cardId.slice(0, SHORT_ID_LENGTH);
+          const commit = result.commits.find((entry) => entry.inBase !== true) ?? result.commits[0];
+          const detail =
+            result.state === "missing"
+              ? `evidence commit ${result.commits.find((entry) => !entry.exists)?.sha.slice(0, 7)} no longer exists`
+              : result.state === "unmerged"
+                ? `${commit!.sha.slice(0, 7)} ${commit!.subject ? `"${commit!.subject}" ` : ""}is not on ${report.base!.ref}`
+                : result.state === "none"
+                  ? "no commit mentions this card"
+                  : `${result.commits.filter((entry) => entry.inBase).length} commit(s) on ${report.base!.ref}${result.staleEvidence ? " (evidence commit was rewritten)" : ""}`;
+          out.line(`  ${ref}  ${result.state.padEnd(8)}  ${result.title}  -- ${detail}`);
+        }
+        if (!options.all && none > 0) {
+          out.line("Put the card in commit subjects (card-12: ...) or submit with --evidence; --all lists every card.");
         }
       });
     });

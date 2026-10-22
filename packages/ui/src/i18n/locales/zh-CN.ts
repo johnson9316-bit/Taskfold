@@ -5221,6 +5221,18 @@ export const zh_CN: TranslationMap = {
     },
     approveCompletion: "批准完成",
     approveCompletionHelp: "agent 已附证据申请完成。批准后移到「{status}」。",
+    deliveryCheck: {
+      title: "交付核对",
+      merged: "已合入 {base}",
+      unmerged: "未合入 {base}",
+      missing: "提交不存在",
+      none: "无关联提交",
+      commitInBase: "在 {base} 上",
+      commitNotInBase: "不在 {base} 上",
+      commitMissing: "已不存在",
+      staleEvidence: "证据里的提交被改写过；这张卡的另一个提交已在 {base} 上。",
+      hint: "在提交标题里写卡号（card-12: ...），或用 --evidence 提交证据。",
+    },
     emptyWorkspace: "当前工作区没有含 .taskfold/ 的文件夹。请先在仓库里运行 `taskfold init`。",
   },
 };

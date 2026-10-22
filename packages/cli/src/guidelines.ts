@@ -168,6 +168,7 @@ user and do not rename existing items unless asked.
 | \`taskfold update <id> [--title t] [--status s] [--priority p] [--add-label l] [--remove-label l] [--agent id] [--requirement <id>] [--milestone <id>] [--append-notes t \\| --append-notes-file f]\` | changes only the fields you pass |
 | \`taskfold update <id> --notes t --expect-revision N\` (or \`--notes-file f\`) | replaces the whole notes body |
 | \`taskfold submit <id> --evidence <commit-sha\\|./path\\|https://url> [--summary t]\` | asks for completion: records the evidence and moves the card to review for a human to approve |
+| \`taskfold verify [id] [--base ref] [--all]\` | reads cards and git history: are done / in-review cards' commits on the main branch? |
 | \`taskfold delete <id>\` | deletes a card permanently (and its images) |
 | \`taskfold attach <id> <file...> [--append-notes]\` | stores image(s) in the card's folder and prints the Markdown to reference them |
 | \`taskfold boards\` | reads boards and card counts |
@@ -234,7 +235,8 @@ Run \`taskfold <command> --help\` for every flag and more examples.
 5. **Finishing a card needs evidence.** Run \`taskfold submit <id> --evidence <commit-sha|./path|https://url>
    --summary "<what changed>"\` (repeat \`--evidence\`; \`HEAD\` works). The card moves to review and a human
    approves it on the board; in a project without a review status it is completed directly. Commits are
-   checked with git, paths must exist in the repository.
+   checked with git, paths must exist in the repository. Put the card in the commit subject
+   (\`card-12: ...\`) so \`taskfold verify\` can tie commits to cards.
 
 ## JSON output kinds
 
@@ -246,6 +248,7 @@ Run \`taskfold <command> --help\` for every flag and more examples.
 | \`submission\` | submit | \`target\` (review / done), \`evidence\`: kind (commit / path / url), value; \`card\` (the \`card\` fields) |
 | \`card-images\` | attach | \`cardId\`, \`images\`: file, name, ref, markdown, mimeType, byteSize; \`card\` (the updated card with \`--append-notes\`, otherwise null) |
 | \`brief\` | brief | \`agentId\`, \`total\`, \`sections\`: waiting, inProgress, blocked, mine, next -- each \`total\` and \`cards\` (the \`card-list\` fields plus \`detail\`) |
+| \`delivery-check\` | verify | \`repoRoot\`, \`base\` (ref, sha; null without a main branch), \`reason\` (null / not-a-repository / no-base), \`results\`: cardId, displayId, title, phase, state (merged / unmerged / missing / none / unknown), staleEvidence, commits (sha, subject, sources, exists, inBase) |
 | \`board-list\` | boards | \`defaultBoardId\` (null if ambiguous), \`boards\`: id, total, active, archived, byStatus |
 | \`milestone-list\` | milestone list | \`boardId\`, \`milestones\`: id, shortId, boardId, title, description, color, position, state (active / completed / archived), createdAt, updatedAt, completedAt, archivedAt |
 | \`milestone\` | milestone create, complete, archive, restore | \`milestone\`: the same fields |

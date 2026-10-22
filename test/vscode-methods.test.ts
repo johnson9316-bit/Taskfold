@@ -3,6 +3,7 @@
 // 数据用真实的临时 git 仓库 + core 文件存储（与 CLI 同样的打开方式）；界面交互（冲突框、diff、
 // 打开文件）用 TaskfoldVscodeUi 替身记录调用并按用例给出用户的选择；LOCKED 由另一个真实进程
 // 持卡锁制造（test/helpers/cli-lock-holder.ts）。
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -75,6 +76,33 @@ async function firstProject(methods: ReturnType<typeof setup>["methods"]) {
     projects: Array<{ id: string; name: string }>;
   };
   return projects[0]!;
+}
+
+/** 不带 GIT_DIR 等变量（在 git hook 里跑测试时它们会让 git 无视 cwd）。 */
+function git(cwd: string, ...args: string[]): string {
+  const env = { ...process.env };
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"]) {
+    delete env[key];
+  }
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], {
+    cwd,
+    encoding: "utf8",
+    stdio: "pipe",
+    env,
+  }).trim();
+}
+
+/** 初始化过 `.taskfold/` 的仓库：main 上一个初始提交，feature/x 上多一个提交（不在 main 上）。 */
+function initRepoWithUnmergedFeature(): { repo: string; featureSha: string } {
+  const repo = makeTempDir("taskfold-vscode-delivery-");
+  git(repo, "init", "-q", "-b", "main");
+  initTaskfoldProject(repo);
+  git(repo, "commit", "-q", "--allow-empty", "-m", "initial");
+  git(repo, "checkout", "-q", "-b", "feature/x");
+  git(repo, "commit", "-q", "--allow-empty", "-m", "work on the thing");
+  const featureSha = git(repo, "rev-parse", "HEAD");
+  git(repo, "checkout", "-q", "main");
+  return { repo, featureSha };
 }
 
 async function createCard(methods: ReturnType<typeof setup>["methods"], projectId: string, extra = {}) {
@@ -666,6 +694,104 @@ describe("card questions (card-88)", () => {
       "open",
     ]);
     await expect(methods.call("taskfold.cards.questions.answer", { id: "no-such-card", answers: [] })).rejects.toThrow();
+  });
+});
+
+describe("taskfold.projects.delivery.verify (card-90)", () => {
+  async function submittedCard(featureSha: string, setupResult: ReturnType<typeof setup>) {
+    const project = await firstProject(setupResult.methods);
+    const card = await createCard(setupResult.methods, project.id, { title: "待验收的卡" });
+    const todo = await createCard(setupResult.methods, project.id, { title: "还没开始" });
+    const { project: vscodeProject } = await setupResult.registry.byCardId(card.id);
+    const submitted = await vscodeProject.store.requestCompletion(card.id, {
+      evidence: [{ kind: "commit", sha: featureSha }],
+    });
+    expect(submitted.target).toBe("review");
+    return { project, card, todo };
+  }
+
+  it("unmerged while the evidence commit is only on a feature branch, merged once it lands on main", async () => {
+    const { repo, featureSha } = initRepoWithUnmergedFeature();
+    const harness = setup([{ name: "alpha", path: repo }]);
+    const { project, card, todo } = await submittedCard(featureSha, harness);
+
+    const { report } = (await harness.methods.call("taskfold.projects.delivery.verify", { boardId: project.id })) as {
+      report: any;
+    };
+
+    expect(report.repoRoot).toBe(repo);
+    expect(report.base).toEqual({ ref: "main", sha: git(repo, "rev-parse", "main") });
+    // 只核对完成 / 待验收的卡。
+    expect(report.results.map((result: { cardId: string }) => result.cardId)).toEqual([card.id]);
+    expect(report.results.map((result: { cardId: string }) => result.cardId)).not.toContain(todo.id);
+    expect(report.results[0]).toMatchObject({
+      state: "unmerged",
+      commits: [{ sha: featureSha, subject: "work on the thing", exists: true, inBase: false }],
+    });
+
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge feature/x", "feature/x");
+    const merged = (await harness.methods.call("taskfold.projects.delivery.verify", { boardId: project.id })) as {
+      report: any;
+    };
+    expect(merged.report.results[0]).toMatchObject({
+      cardId: card.id,
+      state: "merged",
+      commits: [{ sha: featureSha, inBase: true }],
+    });
+  });
+
+  it("a second call with no change returns the cached report; a git or card change recomputes it", async () => {
+    const { repo, featureSha } = initRepoWithUnmergedFeature();
+    const harness = setup([{ name: "alpha", path: repo }]);
+    const { project, card } = await submittedCard(featureSha, harness);
+    const verify = async () =>
+      ((await harness.methods.call("taskfold.projects.delivery.verify", { boardId: project.id })) as { report: unknown })
+        .report;
+
+    const first = await verify();
+    expect(await verify()).toBe(first);
+
+    // 卡片 revision 变了（加一条评论）：重新计算，结果内容不变。
+    await harness.methods.call("taskfold.cards.comment", { id: card.id, body: "看过了" });
+    const afterComment = await verify();
+    expect(afterComment).not.toBe(first);
+    expect((afterComment as { results: unknown }).results).toEqual((first as { results: unknown }).results);
+    expect(await verify()).toBe(afterComment);
+
+    // refs 变了（合入 main）：重新计算，状态跟着变。
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge feature/x", "feature/x");
+    const afterMerge = (await verify()) as { results: Array<{ state: string }> };
+    expect(afterMerge).not.toBe(afterComment);
+    expect(afterMerge.results[0]!.state).toBe("merged");
+  });
+
+  it("reports not-a-repository / no-base instead of failing", async () => {
+    const plain = makeTempDir("taskfold-vscode-plain-");
+    initTaskfoldProject(plain);
+    const plainHarness = setup([{ name: "plain", path: plain }]);
+    const plainReport = (await plainHarness.methods.call("taskfold.projects.delivery.verify", {
+      boardId: (await firstProject(plainHarness.methods)).id,
+    })) as { report: unknown };
+    expect(plainReport.report).toMatchObject({ repoRoot: null, base: null, reason: "not-a-repository", results: [] });
+
+    // 是 git 仓库，但没有 main / master 也没有 origin/HEAD。
+    const noBase = makeTempDir("taskfold-vscode-nobase-");
+    git(noBase, "init", "-q", "-b", "trunk");
+    git(noBase, "commit", "-q", "--allow-empty", "-m", "initial");
+    initTaskfoldProject(noBase);
+    const noBaseHarness = setup([{ name: "nobase", path: noBase }]);
+    const noBaseReport = (await noBaseHarness.methods.call("taskfold.projects.delivery.verify", {
+      boardId: (await firstProject(noBaseHarness.methods)).id,
+    })) as { report: unknown };
+    expect(noBaseReport.report).toMatchObject({ repoRoot: noBase, base: null, reason: "no-base" });
+  });
+
+  it("an unknown project key is rejected", async () => {
+    const repo = initRepo();
+    const { methods } = setup([{ name: "alpha", path: repo }]);
+    await expect(methods.call("taskfold.projects.delivery.verify", { boardId: "no-such-project" })).rejects.toThrow(
+      "project not found",
+    );
   });
 });
 
