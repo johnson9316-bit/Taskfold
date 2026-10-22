@@ -104,14 +104,14 @@ function ensureRuntimeGitignored(dataDir) {
   if (missing.length === 0) {
     return;
   }
-  const text = missing.map((entry) => `${entry}
+  const text2 = missing.map((entry) => `${entry}
 `).join("");
   if (existing === void 0) {
-    fs.writeFileSync(gitignorePath, text);
+    fs.writeFileSync(gitignorePath, text2);
     return;
   }
   const separator = existing.length === 0 || existing.endsWith("\n") ? "" : "\n";
-  fs.appendFileSync(gitignorePath, `${separator}${text}`);
+  fs.appendFileSync(gitignorePath, `${separator}${text2}`);
 }
 function ensureTaskfoldDataDirectories(layout) {
   ensureHardenedDir(layout.cardsDir);
@@ -374,15 +374,16 @@ function upgradeTaskfoldFormatVersion(configPath, assertHeld, target = TASKFOLD_
 `;
   writeFileAtomic(configPath, content, void 0, assertHeld);
 }
-var TASKFOLD_FORMAT_VERSION, TASKFOLD_BASE_FORMAT_VERSION, TASKFOLD_CARD_IMAGES_FORMAT_VERSION, TASKFOLD_STATUS_MODEL_FORMAT_VERSION, FORMAT_VERSION_KEY, FORMAT_VERSION_LINE, TaskfoldFormatTooNewError;
+var TASKFOLD_FORMAT_VERSION, TASKFOLD_BASE_FORMAT_VERSION, TASKFOLD_CARD_IMAGES_FORMAT_VERSION, TASKFOLD_STATUS_MODEL_FORMAT_VERSION, TASKFOLD_QUESTIONS_FORMAT_VERSION, FORMAT_VERSION_KEY, FORMAT_VERSION_LINE, TaskfoldFormatTooNewError;
 var init_file_store_format = __esm({
   "../core/src/file-store-format.ts"() {
     "use strict";
     init_file_store_atomic();
-    TASKFOLD_FORMAT_VERSION = 4;
+    TASKFOLD_FORMAT_VERSION = 5;
     TASKFOLD_BASE_FORMAT_VERSION = 2;
     TASKFOLD_CARD_IMAGES_FORMAT_VERSION = 3;
     TASKFOLD_STATUS_MODEL_FORMAT_VERSION = 4;
+    TASKFOLD_QUESTIONS_FORMAT_VERSION = 5;
     FORMAT_VERSION_KEY = "format_version";
     FORMAT_VERSION_LINE = /^format_version:(.*)$/m;
     TaskfoldFormatTooNewError = class extends Error {
@@ -2591,7 +2592,7 @@ var init_file_store_card_runtime = __esm({
 function isValidTaskfoldBoardId(value) {
   return typeof value === "string" && TASKFOLD_BOARD_ID_PATTERN.test(value);
 }
-var TASKFOLD_STATUS_CATEGORIES, TASKFOLD_STATUS_ROLES, TASKFOLD_PRIORITIES, TASKFOLD_EXECUTION_MODES, TASKFOLD_EXECUTION_STATUSES, TASKFOLD_EVENT_KINDS, TASKFOLD_ATTEMPT_STATUSES, TASKFOLD_LINK_TYPES, TASKFOLD_CARD_KINDS, TASKFOLD_BOARD_GROUP_BY, TASKFOLD_BOARD_SORT_BY, TASKFOLD_BOARD_SORT_DIRECTIONS, TASKFOLD_BOARD_VIEW_LAYOUTS, TASKFOLD_PROOF_STATUSES, TASKFOLD_TEMPLATE_IDS, TASKFOLD_DIAGNOSTIC_KINDS, TASKFOLD_DIAGNOSTIC_SEVERITIES, TASKFOLD_NOTIFICATION_KINDS, TASKFOLD_MILESTONE_STATES, TASKFOLD_PROJECT_DOCUMENT_SECTIONS, TASKFOLD_PROJECT_DOCUMENT_TYPES, TASKFOLD_DELIVERY_IMPLEMENTATION_STATES, TASKFOLD_DELIVERY_VERIFICATION_STATES, TASKFOLD_DELIVERY_RELEASE_STATES, TASKFOLD_BOARD_ID_PATTERN;
+var TASKFOLD_STATUS_CATEGORIES, TASKFOLD_STATUS_ROLES, TASKFOLD_PRIORITIES, TASKFOLD_EXECUTION_MODES, TASKFOLD_EXECUTION_STATUSES, TASKFOLD_EVENT_KINDS, TASKFOLD_ATTEMPT_STATUSES, TASKFOLD_LINK_TYPES, TASKFOLD_CARD_KINDS, TASKFOLD_BOARD_GROUP_BY, TASKFOLD_BOARD_SORT_BY, TASKFOLD_BOARD_SORT_DIRECTIONS, TASKFOLD_BOARD_VIEW_LAYOUTS, TASKFOLD_PROOF_STATUSES, TASKFOLD_QUESTION_STATUSES, TASKFOLD_TEMPLATE_IDS, TASKFOLD_DIAGNOSTIC_KINDS, TASKFOLD_DIAGNOSTIC_SEVERITIES, TASKFOLD_NOTIFICATION_KINDS, TASKFOLD_MILESTONE_STATES, TASKFOLD_PROJECT_DOCUMENT_SECTIONS, TASKFOLD_PROJECT_DOCUMENT_TYPES, TASKFOLD_DELIVERY_IMPLEMENTATION_STATES, TASKFOLD_DELIVERY_VERIFICATION_STATES, TASKFOLD_DELIVERY_RELEASE_STATES, TASKFOLD_BOARD_ID_PATTERN;
 var init_contract = __esm({
   "../core/src/contract/index.ts"() {
     "use strict";
@@ -2659,6 +2660,7 @@ var init_contract = __esm({
     TASKFOLD_BOARD_SORT_DIRECTIONS = ["asc", "desc"];
     TASKFOLD_BOARD_VIEW_LAYOUTS = ["board", "list"];
     TASKFOLD_PROOF_STATUSES = ["passed", "failed", "skipped", "unknown"];
+    TASKFOLD_QUESTION_STATUSES = ["open", "answered", "withdrawn"];
     TASKFOLD_TEMPLATE_IDS = ["bugfix", "docs", "release", "pr_review", "plugin"];
     TASKFOLD_DIAGNOSTIC_KINDS = [
       "stranded_ready",
@@ -2744,8 +2746,8 @@ function arrayOfStrings(row, key) {
   }
   return value.filter((item) => typeof item === "string");
 }
-function unescapeDoubleQuotedYaml(text) {
-  return text.replace(/\\(.)/g, (_match, ch) => {
+function unescapeDoubleQuotedYaml(text2) {
+  return text2.replace(/\\(.)/g, (_match, ch) => {
     switch (ch) {
       case "n":
         return "\n";
@@ -2765,35 +2767,35 @@ function unescapeDoubleQuotedYaml(text) {
   });
 }
 function parseYamlScalar(raw) {
-  const text = raw.trim();
-  if (text.length >= 2 && text[0] === "'" && text[text.length - 1] === "'") {
-    return text.slice(1, -1).replace(/''/g, "'");
+  const text2 = raw.trim();
+  if (text2.length >= 2 && text2[0] === "'" && text2[text2.length - 1] === "'") {
+    return text2.slice(1, -1).replace(/''/g, "'");
   }
-  if (text.length >= 2 && text[0] === '"' && text[text.length - 1] === '"') {
-    return unescapeDoubleQuotedYaml(text.slice(1, -1));
+  if (text2.length >= 2 && text2[0] === '"' && text2[text2.length - 1] === '"') {
+    return unescapeDoubleQuotedYaml(text2.slice(1, -1));
   }
-  if (text === "") {
+  if (text2 === "") {
     return "";
   }
-  if (YAML_NULL_PATTERN.test(text)) {
+  if (YAML_NULL_PATTERN.test(text2)) {
     return null;
   }
-  if (YAML_BOOL_TRUE_PATTERN.test(text)) {
+  if (YAML_BOOL_TRUE_PATTERN.test(text2)) {
     return true;
   }
-  if (YAML_BOOL_FALSE_PATTERN.test(text)) {
+  if (YAML_BOOL_FALSE_PATTERN.test(text2)) {
     return false;
   }
-  if (YAML_INT_PATTERN.test(text)) {
-    return Number(text.replace(/_/g, ""));
+  if (YAML_INT_PATTERN.test(text2)) {
+    return Number(text2.replace(/_/g, ""));
   }
-  if (YAML_FLOAT_PATTERN.test(text)) {
-    return Number(text.replace(/_/g, ""));
+  if (YAML_FLOAT_PATTERN.test(text2)) {
+    return Number(text2.replace(/_/g, ""));
   }
-  if (YAML_TIMESTAMP_DATE_PATTERN.test(text) || YAML_TIMESTAMP_DATETIME_PATTERN.test(text)) {
-    return text;
+  if (YAML_TIMESTAMP_DATE_PATTERN.test(text2) || YAML_TIMESTAMP_DATETIME_PATTERN.test(text2)) {
+    return text2;
   }
-  return text;
+  return text2;
 }
 function isPlainSafeFirstChar(ch) {
   if (ch === " " || ch === "	") {
@@ -2810,29 +2812,29 @@ function isPlainSafeChar(ch, prev) {
   }
   return true;
 }
-function isPlainYamlScalar(text) {
-  if (text.length === 0 || text.includes("\n")) {
+function isPlainYamlScalar(text2) {
+  if (text2.length === 0 || text2.includes("\n")) {
     return false;
   }
-  const firstChar = text[0] ?? "";
-  const lastChar = text[text.length - 1] ?? "";
+  const firstChar = text2[0] ?? "";
+  const lastChar = text2[text2.length - 1] ?? "";
   if (!isPlainSafeFirstChar(firstChar) || lastChar === " " || lastChar === "	") {
     return false;
   }
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i] ?? "";
-    const prev = i > 0 ? text[i - 1] : void 0;
+  for (let i = 0; i < text2.length; i += 1) {
+    const ch = text2[i] ?? "";
+    const prev = i > 0 ? text2[i - 1] : void 0;
     if (!isPlainSafeChar(ch, prev)) {
       return false;
     }
   }
   return true;
 }
-function isAmbiguousYamlScalar(text) {
-  return YAML_NULL_PATTERN.test(text) || YAML_BOOL_TRUE_PATTERN.test(text) || YAML_BOOL_FALSE_PATTERN.test(text) || YAML_INT_PATTERN.test(text) || YAML_FLOAT_PATTERN.test(text) || YAML_TIMESTAMP_DATE_PATTERN.test(text) || YAML_TIMESTAMP_DATETIME_PATTERN.test(text) || YAML_DEPRECATED_BOOLEAN_WORDS.has(text) || YAML_HEX_PATTERN.test(text) || YAML_BINARY_PATTERN.test(text) || YAML_LEADING_ZERO_OCTAL_PATTERN.test(text) || YAML_INF_PATTERN.test(text) || YAML_NAN_PATTERN.test(text) || YAML_SEXAGESIMAL_PATTERN.test(text);
+function isAmbiguousYamlScalar(text2) {
+  return YAML_NULL_PATTERN.test(text2) || YAML_BOOL_TRUE_PATTERN.test(text2) || YAML_BOOL_FALSE_PATTERN.test(text2) || YAML_INT_PATTERN.test(text2) || YAML_FLOAT_PATTERN.test(text2) || YAML_TIMESTAMP_DATE_PATTERN.test(text2) || YAML_TIMESTAMP_DATETIME_PATTERN.test(text2) || YAML_DEPRECATED_BOOLEAN_WORDS.has(text2) || YAML_HEX_PATTERN.test(text2) || YAML_BINARY_PATTERN.test(text2) || YAML_LEADING_ZERO_OCTAL_PATTERN.test(text2) || YAML_INF_PATTERN.test(text2) || YAML_NAN_PATTERN.test(text2) || YAML_SEXAGESIMAL_PATTERN.test(text2);
 }
-function quoteYamlScalar(text) {
-  return `'${text.replace(/'/g, "''")}'`;
+function quoteYamlScalar(text2) {
+  return `'${text2.replace(/'/g, "''")}'`;
 }
 function stringifyYamlScalar(value) {
   if (typeof value === "number") {
@@ -2865,8 +2867,8 @@ function stringifyFrontmatterBlock(entries) {
   }
   return lines.join("\n");
 }
-function parseFrontmatterBlock(text) {
-  const lines = text.split("\n");
+function parseFrontmatterBlock(text2) {
+  const lines = text2.split("\n");
   const result = {};
   let i = 0;
   while (i < lines.length) {
@@ -2938,10 +2940,10 @@ function resolvePreciseTimestamp(payloadValue, backlogMinuteValue) {
   }
   return Math.floor(payloadValue / 6e4) * 6e4 === backlogMinuteValue ? payloadValue : backlogMinuteValue;
 }
-function parseBacklogDateTime(text) {
-  const match = BACKLOG_DATETIME_PATTERN.exec(text.trim());
+function parseBacklogDateTime(text2) {
+  const match = BACKLOG_DATETIME_PATTERN.exec(text2.trim());
   if (!match) {
-    throw new Error(`markdown-card-format: \u65E0\u6CD5\u89E3\u6790\u65E5\u671F "${text}"\uFF0Cbacklog \u5B58\u50A8\u683C\u5F0F\u987B\u4E3A "YYYY-MM-DD HH:mm"`);
+    throw new Error(`markdown-card-format: \u65E0\u6CD5\u89E3\u6790\u65E5\u671F "${text2}"\uFF0Cbacklog \u5B58\u50A8\u683C\u5F0F\u987B\u4E3A "YYYY-MM-DD HH:mm"`);
   }
   const [, year, month, day, hour, minute] = match;
   return Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), 0, 0);
@@ -3028,8 +3030,8 @@ function buildFlatMarkerBlockText(title, markerId, body) {
   }
   return [`## ${title}`, begin, ...normalizedBody.split("\n"), end].join("\n");
 }
-function escapeTaskfoldBodyText(text) {
-  return text.split("\n").map((line) => {
+function escapeTaskfoldBodyText(text2) {
+  return text2.split("\n").map((line) => {
     const trimmed = line.replace(/[ \t]+$/, "");
     if (GENERIC_SENTINEL_LINE_PATTERN.test(trimmed) || KNOWN_HEADING_LINE_PATTERN.test(trimmed)) {
       return ` ${line}`;
@@ -4916,6 +4918,48 @@ var init_file_store_statuses = __esm({
   }
 });
 
+// ../core/src/file-store-questions-format.ts
+function needsQuestionsFormat(value) {
+  const questions = value?.card?.metadata?.questions;
+  return Array.isArray(questions) && questions.length > 0;
+}
+function upgradeFormatForQuestionWrites(options, store) {
+  const { configPath, locksDir } = options;
+  const ensure = async (value) => {
+    if (!needsQuestionsFormat(value) || taskfoldFormatVersionAtLeast(configPath, TASKFOLD_QUESTIONS_FORMAT_VERSION)) {
+      return;
+    }
+    assertTaskfoldFormatWritable(configPath);
+    await withTaskfoldGlobalLock(locksDir, (guard) => {
+      upgradeTaskfoldFormatVersion(configPath, guard.assertHeld, TASKFOLD_QUESTIONS_FORMAT_VERSION);
+    });
+  };
+  return {
+    ...store,
+    register: async (key, value) => {
+      await ensure(value);
+      await store.register(key, value);
+    },
+    compareAndSwap: async (key, expectedRevision, value, onReject) => {
+      await ensure(value);
+      return await store.compareAndSwap(key, expectedRevision, value, onReject);
+    },
+    ...store.registerIfAbsent ? {
+      registerIfAbsent: async (key, value) => {
+        await ensure(value);
+        return await store.registerIfAbsent(key, value);
+      }
+    } : {}
+  };
+}
+var init_file_store_questions_format = __esm({
+  "../core/src/file-store-questions-format.ts"() {
+    "use strict";
+    init_file_store_format();
+    init_file_store_locks();
+  }
+});
+
 // ../core/src/file-store.ts
 import path16 from "node:path";
 function createTaskfoldFileStores(options) {
@@ -4941,18 +4985,22 @@ function createTaskfoldFileStores(options) {
     codec: cardCodec,
     canWrite
   });
+  const formatUpgradeOptions = { configPath: layout.configPath, locksDir: layout.locksDir };
   const cards = rejectWritesUnlessFormatWritable(
     assertWritable,
-    upgradeFormatForStatusModelWrites(
-      { configPath: layout.configPath, locksDir: layout.locksDir },
-      createTaskfoldFileCardStore({
-        cardsDir: layout.cardsDir,
-        archiveCardsDir: layout.archiveCardsDir,
-        attachmentsDir: layout.attachmentsDir,
-        codec: cardCodec,
-        locksDir: layout.locksDir,
-        runtimeCardsDir: layout.runtimeCardsDir
-      })
+    upgradeFormatForQuestionWrites(
+      formatUpgradeOptions,
+      upgradeFormatForStatusModelWrites(
+        formatUpgradeOptions,
+        createTaskfoldFileCardStore({
+          cardsDir: layout.cardsDir,
+          archiveCardsDir: layout.archiveCardsDir,
+          attachmentsDir: layout.attachmentsDir,
+          codec: cardCodec,
+          locksDir: layout.locksDir,
+          runtimeCardsDir: layout.runtimeCardsDir
+        })
+      )
     )
   );
   const boards = layout.projectsJsonPath === void 0 ? createProcessLocalStore() : createTaskfoldFileBoardStore({ projectsJsonPath: layout.projectsJsonPath });
@@ -5077,6 +5125,7 @@ var init_file_store = __esm({
     init_file_store_boards();
     init_file_store_card_images();
     init_file_store_statuses();
+    init_file_store_questions_format();
     init_file_store_paths();
     init_file_store_card_id();
     init_file_store_path_resolver();
@@ -5195,6 +5244,89 @@ function isAbsoluteWorkspacePath(value) {
 var init_workspace_path = __esm({
   "../core/src/workspace-path.ts"() {
     "use strict";
+  }
+});
+
+// ../core/src/card-questions.ts
+function text(value, maxLength) {
+  if (typeof value !== "string") {
+    return void 0;
+  }
+  const trimmed = value.trim();
+  return trimmed && trimmed.length <= maxLength ? trimmed : void 0;
+}
+function timestamp(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.trunc(value) : void 0;
+}
+function parseTaskfoldQuestion(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const record = value;
+  const id = text(record.id, 200);
+  const body = text(record.text, MAX_QUESTION_TEXT_LENGTH);
+  const askedAt = timestamp(record.askedAt);
+  if (!id || !body || !askedAt) {
+    return null;
+  }
+  const askedBy = text(record.askedBy, MAX_QUESTION_ACTOR_LENGTH);
+  const answer = text(record.answer, MAX_QUESTION_ANSWER_LENGTH);
+  const requested = TASKFOLD_QUESTION_STATUSES.includes(record.status) ? record.status : "open";
+  const status = requested === "answered" && !answer ? "open" : requested;
+  const question = { id, text: body, status, askedAt, ...askedBy ? { askedBy } : {} };
+  if (status === "answered") {
+    const answeredBy = text(record.answeredBy, MAX_QUESTION_ACTOR_LENGTH);
+    return {
+      ...question,
+      answer,
+      answeredAt: timestamp(record.answeredAt) ?? askedAt,
+      ...answeredBy ? { answeredBy } : {}
+    };
+  }
+  if (status === "withdrawn") {
+    return { ...question, withdrawnAt: timestamp(record.withdrawnAt) ?? askedAt };
+  }
+  return question;
+}
+function cardQuestions(card) {
+  const raw = card.metadata?.questions;
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.map(parseTaskfoldQuestion).filter((question) => question !== null);
+}
+function openQuestions(card) {
+  return cardQuestions(card).filter((question) => question.status === "open");
+}
+function hasOpenQuestions(card) {
+  return openQuestions(card).length > 0;
+}
+function openQuestionBytes(questions) {
+  return encoder.encode(JSON.stringify(questions.filter((question) => question.status === "open"))).byteLength;
+}
+function capCardQuestions(questions) {
+  let next = [...questions];
+  while (next.length > MAX_CARD_QUESTIONS) {
+    const index = next.findIndex((question) => question.status !== "open");
+    if (index < 0) {
+      break;
+    }
+    next = next.filter((_, at) => at !== index);
+  }
+  return next;
+}
+var MAX_CARD_QUESTIONS, MAX_OPEN_CARD_QUESTIONS, MAX_QUESTION_TEXT_LENGTH, MAX_QUESTION_ANSWER_LENGTH, MAX_QUESTION_ACTOR_LENGTH, MAX_OPEN_QUESTION_BYTES, encoder;
+var init_card_questions = __esm({
+  "../core/src/card-questions.ts"() {
+    "use strict";
+    init_contract();
+    MAX_CARD_QUESTIONS = 20;
+    MAX_OPEN_CARD_QUESTIONS = 5;
+    MAX_QUESTION_TEXT_LENGTH = 1e3;
+    MAX_QUESTION_ANSWER_LENGTH = 2e3;
+    MAX_QUESTION_ACTOR_LENGTH = 120;
+    MAX_OPEN_QUESTION_BYTES = 8 * 1024;
+    encoder = new TextEncoder();
   }
 });
 
@@ -6343,9 +6475,15 @@ function normalizeMetadata(value, fallback = {}, options = {}) {
       at: normalizeTimestamp(blocked.at, Date.now()),
       ...normalizeBoundedString(blocked.reason, void 0, 400, "blocked reason") ? { reason: normalizeBoundedString(blocked.reason, void 0, 400, "blocked reason") } : {}
     } : void 0 : fallback.blocked,
-    dispatchReady: hasDispatchReady ? record.dispatchReady === true ? true : void 0 : fallback.dispatchReady
+    dispatchReady: hasDispatchReady ? record.dispatchReady === true ? true : void 0 : fallback.dispatchReady,
+    questions: options.allowQuestionWrites && Array.isArray(record.questions) ? normalizeQuestions(record.questions) : fallback.questions
   };
   return trimMetadataToBudget(normalized2, options);
+}
+function normalizeQuestions(value) {
+  return capCardQuestions(
+    value.map(parseTaskfoldQuestion).filter((question) => question !== null)
+  );
 }
 function normalizeExecution(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -6450,7 +6588,8 @@ function removeUndefinedMetadataFields(metadata) {
     "lifecycleStatusSourceUpdatedAt",
     "failureCount",
     "blocked",
-    "dispatchReady"
+    "dispatchReady",
+    "questions"
   ]) {
     const value = next[key];
     if (value === void 0 || Array.isArray(value) && value.length === 0 || typeof value === "number" && value === 0 && key === "failureCount") {
@@ -6541,6 +6680,12 @@ function trimMetadataToBudget(metadata, options = {}) {
       });
     } else if (next.workerLogs?.length) {
       next = removeUndefinedMetadataFields({ ...next, workerLogs: dropFirst(next.workerLogs) });
+    } else if (next.questions?.some((question) => question.status !== "open")) {
+      const index = next.questions.findIndex((question) => question.status !== "open");
+      next = removeUndefinedMetadataFields({
+        ...next,
+        questions: next.questions.filter((_, at) => at !== index)
+      });
     } else if (next.links?.length) {
       const links = dropFirstNonDependencyLink(next.links);
       if (links?.length === next.links.length) {
@@ -6569,6 +6714,7 @@ var init_store_normalizers = __esm({
     init_store_constants();
     init_file_store_card_images();
     init_workspace_path();
+    init_card_questions();
     init_status_registry();
     init_board_view();
     init_board_view();
@@ -9562,6 +9708,7 @@ import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import { isFutureDateTimestampMs as isFutureDateTimestampMs2 } from "openclaw/plugin-sdk/number-runtime";
 import { canonicalPathFromExistingAncestor as canonicalPathFromExistingAncestor3 } from "openclaw/plugin-sdk/security-runtime";
 init_card_phase();
+init_card_questions();
 init_store_card_helpers();
 
 // ../core/src/worker-prompt.ts
@@ -9871,7 +10018,8 @@ function selectStartableCards(cards, limit, candidates, ownerOverride, now, regi
   const fallback = [];
   const selectedOwners = /* @__PURE__ */ new Set();
   for (const card of candidates.filter(
-    (entry) => cardPhase(entry, registryFor(entry), now) === "ready" && !cardHasActiveClaim(entry, now) && !cardIsArchived(entry)
+    (entry) => cardPhase(entry, registryFor(entry), now) === "ready" && !cardHasActiveClaim(entry, now) && !cardIsArchived(entry) && // 等人回答的卡不派发：claim 会被拒，反复派发只会反复失败（card-88）。
+    !hasOpenQuestions(entry)
   ).toSorted(sortReadyCards)) {
     const owner = resolveDispatchOwner(card, now, ownerOverride);
     if ((runningByOwner.get(owner) ?? 0) > 0) {
@@ -11830,7 +11978,8 @@ var TaskfoldCoreStore = class {
     let metadata = normalizeMetadata(effectivePatch.metadata, existing.metadata, {
       allowDependencyLinks: options.allowMetadataDependencyLinks !== false,
       preserveProofId: options.preserveProofId,
-      allowAutomationLaunch: options.allowAutomationLaunch
+      allowAutomationLaunch: options.allowAutomationLaunch,
+      allowQuestionWrites: options.allowQuestionWrites
     });
     if (status !== existing.status && !hasFreshLifecycleStatusSource) {
       metadata = { ...metadata, lifecycleStatusSourceUpdatedAt: void 0 };
@@ -12766,6 +12915,278 @@ function registerTaskfoldWorkspaceWorkflowMethods(params) {
   );
 }
 
+// ../core/src/delivery-verify.ts
+import { execFile as execFile2 } from "node:child_process";
+
+// ../core/src/card-evidence.ts
+var MAX_SUBMIT_EVIDENCE = 10;
+var COMMIT_COMMAND = /^git show ([0-9a-f]{40})$/;
+var FULL_SHA = /^[0-9a-f]{40}$/;
+function evidenceToProofInput(evidence) {
+  switch (evidence.kind) {
+    case "commit":
+      return { status: "passed", label: `commit ${evidence.sha.slice(0, 7)}`, command: `git show ${evidence.sha}` };
+    case "path":
+      return { status: "passed", label: `file ${evidence.path}`, url: evidence.path };
+    case "url": {
+      let host = evidence.url;
+      try {
+        host = new URL(evidence.url).host || evidence.url;
+      } catch {
+      }
+      return { status: "passed", label: `link ${host}`, url: evidence.url };
+    }
+  }
+}
+function parseEvidenceProof(proof) {
+  const commit = proof.command ? COMMIT_COMMAND.exec(proof.command) : null;
+  if (commit) {
+    return { kind: "commit", sha: commit[1] };
+  }
+  if (proof.url?.startsWith("./")) {
+    return { kind: "path", path: proof.url };
+  }
+  if (proof.url && /^https?:\/\//i.test(proof.url)) {
+    return { kind: "url", url: proof.url };
+  }
+  return void 0;
+}
+function normalizeEvidence(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return void 0;
+  }
+  const record = value;
+  if (record.kind === "commit" && typeof record.sha === "string" && FULL_SHA.test(record.sha)) {
+    return { kind: "commit", sha: record.sha };
+  }
+  if (record.kind === "path" && typeof record.path === "string" && /^\.\/\S/.test(record.path) && record.path.length <= 2e3) {
+    return { kind: "path", path: record.path };
+  }
+  if (record.kind === "url" && typeof record.url === "string" && /^https?:\/\/\S+$/i.test(record.url) && record.url.length <= 2e3) {
+    return { kind: "url", url: record.url };
+  }
+  return void 0;
+}
+
+// ../core/src/delivery-verify.ts
+init_card_phase();
+var defaultTaskfoldGitRunner = (args, options) => new Promise((resolve) => {
+  const env = { ...process.env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0" };
+  delete env.GIT_DIR;
+  delete env.GIT_WORK_TREE;
+  delete env.GIT_COMMON_DIR;
+  const child = execFile2(
+    "git",
+    ["--no-optional-locks", ...args],
+    { cwd: options.cwd, env, maxBuffer: 64 * 1024 * 1024, timeout: 2e4, encoding: "utf8" },
+    (error, stdout) => {
+      const code = error ? typeof error.code === "number" ? error.code : 1 : 0;
+      resolve({ code, stdout: stdout ?? "" });
+    }
+  );
+  child.stdin?.on("error", () => {
+  });
+  child.stdin?.end(options.input ?? "");
+});
+function deliveryTargetCards(cards, registry) {
+  return cards.filter((card) => {
+    if (card.metadata?.archivedAt) {
+      return false;
+    }
+    const phase = cardPhase(card, registry);
+    return phase === "done" || phase === "review";
+  });
+}
+var DISPLAY_REF = /(?<![A-Za-z0-9_-])card-(\d+)(?!\d)/gi;
+var UUID_REF = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+function matchCardReferences(message, index) {
+  const ids = /* @__PURE__ */ new Set();
+  for (const match of message.matchAll(DISPLAY_REF)) {
+    const cardId = index.byDisplayId.get(`card-${Number(match[1])}`);
+    if (cardId) ids.add(cardId);
+  }
+  for (const match of message.matchAll(UUID_REF)) {
+    const uuid = match[0].toLowerCase();
+    if (index.byUuid.has(uuid)) ids.add(uuid);
+  }
+  return [...ids];
+}
+async function revParse(repoRoot, ref, git) {
+  const result = await git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: repoRoot });
+  const sha = result.stdout.trim();
+  return result.code === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : void 0;
+}
+async function resolveDeliveryBase(repoRoot, requested, git = defaultTaskfoldGitRunner) {
+  const candidates = [];
+  if (requested) {
+    candidates.push(requested);
+  } else {
+    const originHead = await git(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], { cwd: repoRoot });
+    if (originHead.code === 0 && originHead.stdout.trim()) {
+      candidates.push(originHead.stdout.trim());
+    }
+    candidates.push("refs/heads/main", "refs/heads/master");
+  }
+  for (const ref of candidates) {
+    const sha = await revParse(repoRoot, ref, git);
+    if (sha) {
+      return { ref: ref.replace(/^refs\/heads\//, ""), sha };
+    }
+  }
+  return void 0;
+}
+async function verifyTaskfoldDelivery(input) {
+  const git = input.git ?? defaultTaskfoldGitRunner;
+  const computedAt = input.now ?? Date.now();
+  const unknown = (reason, repoRoot2, base2 = null) => ({
+    repoRoot: repoRoot2,
+    base: base2,
+    reason,
+    results: input.cards.map((card) => ({ cardId: card.id, state: "unknown", staleEvidence: false, commits: [] })),
+    computedAt
+  });
+  const top = await git(["rev-parse", "--show-toplevel"], { cwd: input.repoRoot });
+  if (top.code !== 0 || !top.stdout.trim()) {
+    return unknown("not-a-repository", null);
+  }
+  const repoRoot = top.stdout.trim();
+  const base = await resolveDeliveryBase(repoRoot, input.base, git);
+  if (!base) {
+    return unknown("no-base", repoRoot);
+  }
+  if (input.cards.length === 0) {
+    return { repoRoot, base, results: [], computedAt };
+  }
+  const linked = /* @__PURE__ */ new Map();
+  const link = (cardId, sha, source) => {
+    const commits = linked.get(cardId) ?? /* @__PURE__ */ new Map();
+    linked.set(cardId, commits);
+    const sources = commits.get(sha) ?? /* @__PURE__ */ new Set();
+    commits.set(sha, sources);
+    sources.add(source);
+  };
+  for (const card of input.cards) {
+    linked.set(card.id, /* @__PURE__ */ new Map());
+    for (const proof of card.metadata?.proof ?? []) {
+      const evidence = parseEvidenceProof(proof);
+      if (evidence?.kind === "commit") link(card.id, evidence.sha, "evidence");
+    }
+  }
+  const evidenceShas = [...new Set([...linked.values()].flatMap((commits) => [...commits.keys()]))];
+  const exists = /* @__PURE__ */ new Set();
+  const subjects = /* @__PURE__ */ new Map();
+  let earliest = Math.min(...input.cards.map((card) => card.createdAt)) - 24 * 60 * 60 * 1e3;
+  if (evidenceShas.length > 0) {
+    const check = await git(["cat-file", "--batch-check=%(objectname) %(objecttype)"], {
+      cwd: repoRoot,
+      input: `${evidenceShas.join("\n")}
+`
+    });
+    for (const line of check.stdout.split("\n")) {
+      const [sha, type] = line.trim().split(" ");
+      if (sha && type === "commit") exists.add(sha);
+    }
+    if (exists.size > 0) {
+      const details = await git(["log", "--no-walk=unsorted", "--format=%H%x1f%ct%x1f%s", ...exists], { cwd: repoRoot });
+      for (const line of details.stdout.split("\n")) {
+        const [sha, committedAt, subject] = line.split("");
+        if (!sha || !exists.has(sha)) continue;
+        subjects.set(sha, subject ?? "");
+        earliest = Math.min(earliest, Number(committedAt) * 1e3 - 1e3);
+      }
+    }
+  }
+  const since = new Date(earliest).toISOString();
+  const byDisplayId = /* @__PURE__ */ new Map();
+  for (const card of input.cards) {
+    if (card.displayId) byDisplayId.set(card.displayId.toLowerCase(), card.id);
+  }
+  const index = { byDisplayId, byUuid: new Set(input.cards.map((card) => card.id.toLowerCase())) };
+  const log = await git(
+    [
+      "log",
+      "--branches",
+      "--remotes",
+      "HEAD",
+      `--since=${since}`,
+      "--regexp-ignore-case",
+      "--extended-regexp",
+      "--grep=card-[0-9]+",
+      "--grep=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-",
+      "--format=%H%x1f%s%x1e"
+    ],
+    { cwd: repoRoot }
+  );
+  if (log.code === 0) {
+    for (const record of log.stdout.split("")) {
+      const [sha, subject] = record.replace(/^\n/, "").split("");
+      if (!sha || !/^[0-9a-f]{40}$/.test(sha)) continue;
+      const cardIds = matchCardReferences(subject ?? "", index);
+      if (cardIds.length === 0) continue;
+      exists.add(sha);
+      subjects.set(sha, subject ?? "");
+      for (const cardId of cardIds) {
+        link(cardId, sha, "message");
+      }
+    }
+  }
+  const baseCommits = /* @__PURE__ */ new Set();
+  const revList = await git(["rev-list", base.sha, `--since=${since}`], { cwd: repoRoot });
+  for (const line of revList.stdout.split("\n")) {
+    if (line.trim()) baseCommits.add(line.trim());
+  }
+  const results = [];
+  for (const card of input.cards) {
+    const commits = [];
+    for (const [sha, sources] of linked.get(card.id) ?? []) {
+      const present = exists.has(sha);
+      commits.push({
+        sha,
+        subject: subjects.get(sha) ?? "",
+        sources: [...sources].toSorted(),
+        exists: present,
+        inBase: present ? baseCommits.has(sha) : null
+      });
+    }
+    const evidence = commits.filter((commit) => commit.sources.includes("evidence"));
+    const anyMerged = commits.some((commit) => commit.inBase === true);
+    const state = anyMerged ? "merged" : evidence.some((commit) => !commit.exists) ? "missing" : commits.length === 0 ? "none" : "unmerged";
+    results.push({
+      cardId: card.id,
+      state,
+      staleEvidence: anyMerged && evidence.some((commit) => commit.inBase !== true),
+      commits
+    });
+  }
+  return { repoRoot, base, results, computedAt };
+}
+function createTaskfoldDeliveryCache(options = {}) {
+  const git = options.git ?? defaultTaskfoldGitRunner;
+  const entries = /* @__PURE__ */ new Map();
+  return {
+    async verify(input) {
+      const refs = await git(["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes"], {
+        cwd: input.repoRoot
+      });
+      const head = await git(["rev-parse", "HEAD"], { cwd: input.repoRoot });
+      const key = [
+        input.base ?? "",
+        refs.stdout,
+        head.stdout,
+        ...input.cards.map((card) => `${card.id}:${card.revision}`).toSorted()
+      ].join("\n");
+      const slot = `${input.repoRoot}\0${input.cards.map((card) => card.id).toSorted().join(",")}`;
+      const cached = entries.get(slot);
+      if (cached && cached.key === key) {
+        return cached.report;
+      }
+      const report = await verifyTaskfoldDelivery({ ...input, git: input.git ?? git });
+      entries.set(slot, { key, report });
+      return report;
+    }
+  };
+}
+
 // ../core/src/project-document-reader.ts
 init_card_image_ref();
 import { createHash as createHash4, randomUUID as randomUUID7 } from "node:crypto";
@@ -13225,6 +13646,33 @@ function registerTaskfoldProjectGatewayMethods(params) {
     },
     { scope: WRITE_SCOPE2 }
   );
+  const deliveryCache = createTaskfoldDeliveryCache();
+  api.registerGatewayMethod(
+    "taskfold.projects.delivery.verify",
+    async (request) => {
+      const { params: requestParams, respond } = request;
+      try {
+        const access = await resolveProjectWorkspaceReadAccess(request);
+        const project = await store.getProject(requestParams.boardId);
+        const workspace = project.board.defaultWorkspace;
+        const repoRoot = workspace?.sourcePath ?? workspace?.path;
+        if (!workspace || !repoRoot) {
+          respond(true, {
+            report: { repoRoot: null, base: null, reason: "not-a-repository", results: [], computedAt: Date.now() }
+          });
+          return;
+        }
+        await assertTaskfoldWorkspaceSourceAccess(workspace, access);
+        const registry = await store.statusRegistryFor(project.board.id);
+        respond(true, {
+          report: await deliveryCache.verify({ repoRoot, cards: deliveryTargetCards(project.cards, registry) })
+        });
+      } catch (error) {
+        respondError(respond, error);
+      }
+    },
+    { scope: READ_SCOPE }
+  );
   api.registerGatewayMethod(
     "taskfold.projects.documents.list",
     async (request) => {
@@ -13454,6 +13902,39 @@ function registerTaskfoldProjectGatewayMethods(params) {
       try {
         respond(true, {
           card: redactCard(await store.reorderSourceReferences(readId(requestParams), requestParams))
+        });
+      } catch (error) {
+        respondError(respond, error);
+      }
+    },
+    { scope: WRITE_SCOPE2 }
+  );
+  api.registerGatewayMethod(
+    "taskfold.cards.questions.answer",
+    async ({ params: requestParams, respond }) => {
+      try {
+        respond(true, {
+          card: redactCard(
+            await store.answerQuestions(readId(requestParams), {
+              answers: requestParams.answers,
+              answeredBy: requestParams.answeredBy ?? "board"
+            })
+          )
+        });
+      } catch (error) {
+        respondError(respond, error);
+      }
+    },
+    { scope: WRITE_SCOPE2 }
+  );
+  api.registerGatewayMethod(
+    "taskfold.cards.questions.withdraw",
+    async ({ params: requestParams, respond }) => {
+      try {
+        respond(true, {
+          card: redactCard(
+            await store.withdrawQuestion(readId(requestParams), { questionId: requestParams.questionId })
+          )
         });
       } catch (error) {
         respondError(respond, error);
@@ -14953,9 +15434,10 @@ init_store_normalizers();
 
 // ../core/src/store-workflow.ts
 init_card_phase();
-init_sdk_utils();
+init_card_questions();
 import { randomUUID as randomUUID11 } from "node:crypto";
 import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
+init_sdk_utils();
 init_store_card_helpers();
 init_store_constants();
 init_store_normalizers();
@@ -14967,6 +15449,7 @@ init_store_constants();
 import { randomUUID as randomUUID10 } from "node:crypto";
 
 // ../core/src/store-enrichment.ts
+init_card_questions();
 init_file_store_card_images();
 init_card_phase();
 init_store_card_helpers();
@@ -15232,6 +15715,122 @@ var TaskfoldEnrichmentStore = class extends TaskfoldCoreStore {
       }, { expectedRevision: card.revision });
     }));
   }
+  /**
+   * 在卡上记一条未答问题（card-88）。未答问题最多 {@link MAX_OPEN_CARD_QUESTIONS} 条、合计不超过
+   * {@link MAX_OPEN_QUESTION_BYTES}：未答问题不参与 metadata 预算裁剪，所以单独封顶。
+   * 问题不受 claim 约束：提问 / 回答不改变谁在干这张卡。
+   */
+  async askQuestion(id, input) {
+    const text2 = normalizeBoundedString(input.text, void 0, MAX_QUESTION_TEXT_LENGTH, "question text");
+    if (!text2) {
+      throw new Error("question text is required.");
+    }
+    const askedBy = normalizeBoundedString(input.askedBy, void 0, MAX_QUESTION_ACTOR_LENGTH, "askedBy");
+    const question = {
+      id: randomUUID9(),
+      text: text2,
+      status: "open",
+      askedAt: Date.now(),
+      ...askedBy ? { askedBy } : {}
+    };
+    const card = await this.updateMetadata(
+      id,
+      (existing) => {
+        const questions = [...cardQuestions(existing), question];
+        if (questions.filter((question2) => question2.status === "open").length > MAX_OPEN_CARD_QUESTIONS) {
+          throw new Error(
+            `card already has ${MAX_OPEN_CARD_QUESTIONS} unanswered questions; wait for answers before asking more.`
+          );
+        }
+        if (openQuestionBytes(questions) > MAX_OPEN_QUESTION_BYTES) {
+          throw new Error("unanswered questions on this card are too long; shorten the question.");
+        }
+        return { ...existing.metadata, questions };
+      },
+      { allowQuestionWrites: true }
+    );
+    return { card, question };
+  }
+  /** 一次回答多条未答问题；任何一条不是未答状态就整体拒绝，一条都不写。 */
+  async answerQuestions(id, input) {
+    if (!Array.isArray(input.answers) || input.answers.length === 0) {
+      throw new Error("answers must be a non-empty array of { questionId, answer }.");
+    }
+    const answers = /* @__PURE__ */ new Map();
+    for (const entry of input.answers) {
+      const record = entry && typeof entry === "object" ? entry : {};
+      const questionId = normalizeBoundedString(record.questionId, void 0, 200, "questionId");
+      const answer = normalizeBoundedString(record.answer, void 0, MAX_QUESTION_ANSWER_LENGTH, "answer");
+      if (!questionId || !answer) {
+        throw new Error("each answer needs a questionId and a non-empty answer.");
+      }
+      answers.set(questionId, answer);
+    }
+    const answeredBy = normalizeBoundedString(
+      input.answeredBy,
+      void 0,
+      MAX_QUESTION_ACTOR_LENGTH,
+      "answeredBy"
+    );
+    return await this.updateMetadata(
+      id,
+      (existing) => {
+        const now = Date.now();
+        const questions = cardQuestions(existing);
+        for (const questionId of answers.keys()) {
+          const target = questions.find((question) => question.id === questionId);
+          if (!target) {
+            throw new Error(`question not found on this card: ${questionId}`);
+          }
+          if (target.status !== "open") {
+            throw new Error(`question is already ${target.status}: ${questionId}`);
+          }
+        }
+        return {
+          ...existing.metadata,
+          questions: questions.map((question) => {
+            const answer = answers.get(question.id);
+            return answer === void 0 ? question : {
+              ...question,
+              status: "answered",
+              answer,
+              answeredAt: now,
+              ...answeredBy ? { answeredBy } : {}
+            };
+          })
+        };
+      },
+      { allowQuestionWrites: true }
+    );
+  }
+  /** 撤回一条未答问题（提问方不再需要回答）。 */
+  async withdrawQuestion(id, input) {
+    const questionId = normalizeBoundedString(input.questionId, void 0, 200, "questionId");
+    if (!questionId) {
+      throw new Error("questionId is required.");
+    }
+    return await this.updateMetadata(
+      id,
+      (existing) => {
+        const questions = cardQuestions(existing);
+        const target = questions.find((question) => question.id === questionId);
+        if (!target) {
+          throw new Error(`question not found on this card: ${questionId}`);
+        }
+        if (target.status !== "open") {
+          throw new Error(`question is already ${target.status}: ${questionId}`);
+        }
+        const withdrawnAt = Date.now();
+        return {
+          ...existing.metadata,
+          questions: questions.map(
+            (question) => question.id === questionId ? { ...question, status: "withdrawn", withdrawnAt } : question
+          )
+        };
+      },
+      { allowQuestionWrites: true }
+    );
+  }
 };
 
 // ../core/src/store-promote.ts
@@ -15356,6 +15955,7 @@ function executionAssociationPatch(card, input) {
     ...metadata ? { metadata } : {}
   };
 }
+var UNANSWERED_QUESTIONS_MESSAGE = "card has unanswered questions; answer them on the board first.";
 var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
   /**
    * 拆解 / 规格化之后这张卡该落在哪个状态：停在 intake 状态（原 triage）或"想法类"未开始状态
@@ -15395,6 +15995,9 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
       }
       if (existing.execution?.status === "running" || existing.metadata?.attempts?.some((attempt) => attempt.status === "running")) {
         throw new Error("card already has an active execution.");
+      }
+      if (hasOpenQuestions(existing)) {
+        throw new Error(UNANSWERED_QUESTIONS_MESSAGE);
       }
       const now = Date.now();
       const existingClaim = existing.metadata?.claim;
@@ -15776,6 +16379,9 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
       if (retryBudgetExhausted(guarded)) {
         throw new Error("card exhausted its retry budget.");
       }
+      if (hasOpenQuestions(guarded) && !activeClaim) {
+        throw new Error(UNANSWERED_QUESTIONS_MESSAGE);
+      }
       if (activeClaim) {
         throw new Error(`card already claimed by ${activeClaim.ownerId}.`);
       }
@@ -15946,6 +16552,62 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
         ...proof ? { preserveProofId: proofId ?? proof.id } : {}
       }
     );
+  }
+  /**
+   * agent 申请完成（card-89）：带上证据（commit / 文件 / 链接，见 card-evidence.ts），项目有 review
+   * 状态就把卡移到 review 等人批准，没有就直接完成。证据追加为 proof，摘要记为评论。有未答问题、
+   * 已结束、依赖未完成时拒绝。人在看板上完成卡片不经过这里。
+   */
+  async requestCompletion(id, input) {
+    const evidence = Array.isArray(input.evidence) ? input.evidence.map(normalizeEvidence).filter((entry) => entry !== void 0) : [];
+    if (!Array.isArray(input.evidence) || evidence.length === 0 || evidence.length !== input.evidence.length) {
+      throw new Error("evidence is required: one or more commits, ./paths or URLs.");
+    }
+    if (evidence.length > MAX_SUBMIT_EVIDENCE) {
+      throw new Error(`at most ${MAX_SUBMIT_EVIDENCE} pieces of evidence per submission.`);
+    }
+    const summary = normalizeBoundedString(input.summary, void 0, 2e3, "summary");
+    return await this.retryOnRevisionConflict(async () => await this.enqueueMutation(async () => {
+      const existing = await this.get(id);
+      if (!existing) {
+        throw new Error(`card not found: ${id}`);
+      }
+      if (existing.metadata?.archivedAt) {
+        throw new Error("card is archived.");
+      }
+      const registry = await this.statusRegistryFor(cardBoardId(existing));
+      if (registry.isTerminal(existing.status)) {
+        throw new Error("card is already done or cancelled.");
+      }
+      if (hasOpenQuestions(existing)) {
+        throw new Error(UNANSWERED_QUESTIONS_MESSAGE);
+      }
+      const now = Date.now();
+      const target = registry.withRole("review") === void 0 ? "done" : "review";
+      const patch = phasePatch(existing, target, registry, { now });
+      const metadata = clearDiagnostics(existing.metadata, ["missing_proof"]);
+      const recorded = new Set(
+        (metadata.proof ?? []).map((proof) => JSON.stringify(parseEvidenceProof(proof) ?? null))
+      );
+      const proofs = evidence.filter((entry) => !recorded.has(JSON.stringify(entry))).map((entry) => normalizeProofInput(evidenceToProofInput(entry), now));
+      const card = await this.updateCard(
+        id,
+        {
+          status: patch.status,
+          metadata: {
+            ...metadata,
+            ...patch.flags,
+            proof: [...metadata.proof ?? [], ...proofs].slice(-MAX_CARD_PROOF),
+            // 同一摘要重复提交不再记一条。
+            comments: summary && metadata.comments?.at(-1)?.body !== summary ? [...metadata.comments ?? [], { id: randomUUID11(), body: summary, createdAt: now }].slice(
+              -MAX_CARD_COMMENTS
+            ) : metadata.comments
+          }
+        },
+        { enforceStatusHolds: true, expectedRevision: existing.revision }
+      );
+      return { card, target };
+    }));
   }
   async block(id, input = {}, scope = input) {
     return await this.retryOnRevisionConflict(async () => await this.enqueueMutation(async () => {
@@ -18408,7 +19070,7 @@ var Bytes = Array.from({ length: 256 }).map((_, i) => BigInt(i));
 var F64 = new Float64Array(1);
 var F64In = new DataView(F64.buffer);
 var F64Out = new Uint8Array(F64.buffer);
-var encoder = new TextEncoder();
+var encoder2 = new TextEncoder();
 
 // ../../node_modules/typebox/build/type/types/_codec.mjs
 var EncodeBuilder = class {

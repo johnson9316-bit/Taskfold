@@ -3,7 +3,7 @@
  * （`<!-- TASKFOLD GUIDELINES START v<版本> -->`）都用它，三者始终一致。
  * 必须与 packages/cli/package.json 的 `version` 相同（test/cli-guidelines.test.ts 校验）。
  */
-export const TASKFOLD_CLI_VERSION = "0.2.0";
+export const TASKFOLD_CLI_VERSION = "0.3.0";
 
 /**
  * `--json` 输出契约的版本，即每个 JSON 对象里的 `schemaVersion`。只描述 CLI 输出的形状，
