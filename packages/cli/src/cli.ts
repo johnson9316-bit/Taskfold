@@ -1,6 +1,7 @@
 // `taskfold` CLI 的命令定义（需求/18 §4）。只暴露卡片的增删改查与状态流转，不暴露执行
 // （claim / dispatch / launch 等）。`runCli` 不碰 process 全局（cwd、流、环境都由调用方给），
 // 便于进程内测试；bin.ts 负责接上真实进程。
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Command, CommanderError, InvalidArgumentError } from "commander";
@@ -49,7 +50,7 @@ import {
 } from "./cards.js";
 import { renderBriefLines, toBriefView } from "./brief.js";
 import { EVIDENCE_FORMS, parseEvidenceArguments } from "./evidence.js";
-import { TASKFOLD_CLI_EXIT_CODES, TaskfoldCliError, toCliError } from "./errors.js";
+import { TASKFOLD_CLI_EXIT_CODES, TaskfoldCliError, TaskfoldCliExit, toCliError } from "./errors.js";
 import {
   DEFAULT_GUIDELINE_FILES,
   renderInstructions,
@@ -65,7 +66,19 @@ import {
   type QuestionWaitResult,
   type TaskfoldCliQuestion,
 } from "./questions.js";
-import { gitTopLevel, initTaskfoldProject, openTaskfoldProject } from "./project.js";
+import { findTaskfoldDataDir, gitTopLevel, initTaskfoldProject, openTaskfoldProject } from "./project.js";
+import {
+  checkTaskfoldWrite,
+  installedTaskfoldHooks,
+  mergeTaskfoldHooks,
+  readSessionRecord,
+  removeTaskfoldHooks,
+  startSession,
+  stopReminder,
+  TASKFOLD_HOOK_EVENTS,
+  taskfoldHookCommands,
+  taskfoldOnPath,
+} from "./hooks.js";
 import {
   resolveDocument,
   resolveMilestone,
@@ -85,6 +98,8 @@ export type RunCliOptions = {
   stderr: CliWritable;
   /** `--notes-file -` 等读 stdin 时用。 */
   stdin?: AsyncIterable<string | Buffer>;
+  /** 正在运行的 CLI 脚本的绝对路径（bin.ts 给出）；`hooks install` 把它写进 hook 命令。 */
+  entryScript?: string;
 };
 
 const UNSUPPORTED_PATHS_NOTE =
@@ -2166,6 +2181,240 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
       run.stdout.write(text);
     });
 
+  // Claude Code hook（card-86）：`hooks` 装 / 卸 / 查，`hook <事件>` 是 Claude Code 回调的入口。
+
+  const claudeSettingsPath = (): string => {
+    const dataDir = findTaskfoldDataDir(run.cwd);
+    if (!dataDir) {
+      throw new TaskfoldCliError("NOT_INITIALIZED", "no .taskfold/ in this repository; run `taskfold init` first.");
+    }
+    return path.join(path.dirname(dataDir), ".claude", "settings.local.json");
+  };
+
+  const readClaudeSettings = (file: string): Record<string, unknown> => {
+    if (!fs.existsSync(file)) {
+      return {};
+    }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // 落到下面的报错
+    }
+    throw new TaskfoldCliError("REJECTED", `${file} is not a JSON object; fix it by hand first (nothing was changed).`, { path: file });
+  };
+
+  const writeClaudeSettings = (file: string, settings: Record<string, unknown>): void => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const temp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`);
+    fs.renameSync(temp, file);
+  };
+
+  const hooksReport = (file: string, action: string) => {
+    const installed = installedTaskfoldHooks(readClaudeSettings(file));
+    const ignored = spawnSync("git", ["check-ignore", "-q", file], { cwd: path.dirname(file), stdio: "ignore" }).status === 0;
+    return {
+      path: file,
+      action,
+      hooks: Object.fromEntries(TASKFOLD_HOOK_EVENTS.map((event) => [event, installed[event] ?? null])),
+      gitIgnored: ignored,
+    };
+  };
+
+  const printHooksReport = (report: ReturnType<typeof hooksReport>, options: JsonFlag) => {
+    if (options.json) {
+      out.json("hooks", report);
+      return;
+    }
+    out.line(
+      report.action === "removed"
+        ? `removed   Taskfold hooks from ${report.path}`
+        : `${report.action.padEnd(9)} ${report.path}`,
+    );
+    for (const event of TASKFOLD_HOOK_EVENTS) {
+      out.line(`  ${event.padEnd(14)} ${report.hooks[event] ? "installed" : "-"}`);
+    }
+    if (!report.gitIgnored && Object.values(report.hooks).some(Boolean)) {
+      out.line("Note: this file holds machine-specific paths; add .claude/settings.local.json to .gitignore.");
+    }
+  };
+
+  const hooksCommand = program
+    .command("hooks")
+    .description(
+      "install Claude Code hooks that keep agents on the CLI: block direct edits of .taskfold/ files, " +
+        "print `taskfold brief` at session start, remind once to record progress",
+    );
+
+  hooksCommand
+    .command("install")
+    .description("add (or refresh) the Taskfold hooks in the main checkout's .claude/settings.local.json")
+    .option("--agent <id>", "agent id passed to the session-start brief (adds 'Assigned to you')")
+    .option("--json", "print one JSON object (kind: hooks)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "<repo>/.claude/settings.local.json",
+        writes:
+          "<repo>/.claude/settings.local.json: merges three hook entries (PreToolUse, SessionStart, Stop) that run\n" +
+          "          this CLI by absolute path; other settings and hooks are kept. Rerunning updates them in place.",
+        examples: ["taskfold hooks install", "taskfold hooks install --agent claude --json"],
+      }),
+    )
+    .action((options: JsonFlag & { agent?: string }) => {
+      if (!run.entryScript) {
+        throw new TaskfoldCliError("REJECTED", "hooks install must run from the taskfold executable (no script path known).");
+      }
+      const file = claudeSettingsPath();
+      const settings = readClaudeSettings(file);
+      const commands = taskfoldHookCommands({ node: process.execPath, script: fs.realpathSync(run.entryScript) }, { agent: options.agent });
+      const merged = mergeTaskfoldHooks(settings, commands);
+      const existed = fs.existsSync(file);
+      if (merged.changed) {
+        writeClaudeSettings(file, merged.settings);
+      }
+      printHooksReport(hooksReport(file, merged.changed ? (existed ? "updated" : "created") : "unchanged"), options);
+    });
+
+  hooksCommand
+    .command("uninstall")
+    .description("remove the Taskfold hooks from .claude/settings.local.json (other hooks and settings are kept)")
+    .option("--json", "print one JSON object (kind: hooks)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "<repo>/.claude/settings.local.json",
+        writes: "<repo>/.claude/settings.local.json, only if it has Taskfold hooks",
+        examples: ["taskfold hooks uninstall", "taskfold hooks uninstall --json"],
+      }),
+    )
+    .action((options: JsonFlag) => {
+      const file = claudeSettingsPath();
+      const removed = removeTaskfoldHooks(readClaudeSettings(file));
+      if (removed.changed) {
+        writeClaudeSettings(file, removed.settings);
+      }
+      printHooksReport(hooksReport(file, removed.changed ? "removed" : "unchanged"), options);
+    });
+
+  hooksCommand
+    .command("status")
+    .description("show which Taskfold hooks are installed in .claude/settings.local.json")
+    .option("--json", "print one JSON object (kind: hooks)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "<repo>/.claude/settings.local.json",
+        examples: ["taskfold hooks status", "taskfold hooks status --json"],
+      }),
+    )
+    .action((options: JsonFlag) => {
+      printHooksReport(hooksReport(claudeSettingsPath(), "status"), options);
+    });
+
+  // Claude Code 回调入口：stdin 是事件 JSON。自己出错一律放行（退出 1，非阻塞），参数也宽松接收，
+  // 免得 commander 的参数错误（退出 2）被 Claude Code 当成「拦下」。
+  const hookCommand = program
+    .command("hook", { hidden: true })
+    .description("Claude Code hook entry point (installed by `taskfold hooks install`)");
+
+  const runHook = async (body: (input: Record<string, unknown>, cwd: string) => Promise<void>) => {
+    let input: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(await readAll(run.stdin)) as unknown;
+      input = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+    } catch {
+      return;
+    }
+    const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : run.cwd;
+    try {
+      await body(input, cwd);
+    } catch (error) {
+      if (error instanceof TaskfoldCliExit) {
+        throw error;
+      }
+      run.stderr.write(`taskfold hook: ${(error as Error).message}\n`);
+      throw new TaskfoldCliExit(1);
+    }
+  };
+
+  // hook 文案里的命令写 `taskfold`；它不在 PATH 上时（例如直接用仓库里构建的 bundle）补一句真实的调用方式。
+  const cliInvocation = () => (taskfoldOnPath(run.env) || !run.entryScript ? "taskfold" : `node ${run.entryScript}`);
+  const cliNote = () => {
+    const cli = cliInvocation();
+    return cli === "taskfold" ? "" : ` (\`taskfold\` is not on PATH here: run it as \`${cli}\`.)`;
+  };
+
+  const hookSubcommand = (name: string, description: string) =>
+    hookCommand
+      .command(name)
+      .description(description)
+      .allowUnknownOption()
+      .allowExcessArguments()
+      .addHelpText("after", helpText({ reads: "the hook event JSON on stdin", examples: [`taskfold hook ${name} < event.json`] }));
+
+  hookSubcommand("pre-tool-use", "block Edit / Write / MultiEdit / NotebookEdit on Taskfold-managed files (exit 2)").action(async () => {
+    await runHook(async (input, cwd) => {
+      const toolInput = input.tool_input && typeof input.tool_input === "object" ? (input.tool_input as Record<string, unknown>) : {};
+      const target = typeof toolInput.file_path === "string" ? toolInput.file_path : toolInput.notebook_path;
+      if (typeof target !== "string" || !target) {
+        return;
+      }
+      const verdict = checkTaskfoldWrite(target, cwd);
+      if (verdict.block) {
+        run.stderr.write(`${verdict.reason}${cliNote()}\n`);
+        throw new TaskfoldCliExit(2);
+      }
+    });
+  });
+
+  hookSubcommand("session-start", "record the session start and print `taskfold brief`")
+    .option("--agent <id>", "agent id for the brief")
+    .action(async (options: { agent?: string }) => {
+      await runHook(async (input, cwd) => {
+        const dataDir = findTaskfoldDataDir(cwd);
+        if (!dataDir) {
+          return;
+        }
+        // 同一会话 resume / compact / clear 会再次触发：保留最初的起点与「已提醒」标记。
+        const sessionId = typeof input.session_id === "string" ? input.session_id : "unknown";
+        if (!readSessionRecord(dataDir, sessionId)) {
+          startSession(dataDir, sessionId, cwd);
+        }
+        const cli = cliInvocation();
+        const { store } = openTaskfoldProject(cwd);
+        const registry = await store.statusRegistryFor(undefined);
+        const brief = buildTaskfoldBrief(await store.list(), registry, { agentId: options.agent });
+        out.line(
+          `This repository tracks its tasks with Taskfold (.taskfold/). Read and write cards only through the CLI ` +
+            `(\`${cli}\`; \`${cli} instructions\` has the full guide). Direct edits of the files Taskfold manages ` +
+            "(cards, milestones, config.yml, the document registry) are blocked; document bodies under " +
+            ".taskfold/documents/ stay editable.",
+        );
+        for (const line of renderBriefLines(brief, readCardDisplayIds(dataDir))) {
+          out.line(line);
+        }
+      });
+    });
+
+  hookSubcommand("stop", "remind once per session to record progress on a card").action(async () => {
+    await runHook(async (input, cwd) => {
+      const dataDir = findTaskfoldDataDir(cwd);
+      if (!dataDir) {
+        return;
+      }
+      const reason = stopReminder(dataDir, typeof input.session_id === "string" ? input.session_id : "unknown", cwd, {
+        stopHookActive: input.stop_hook_active === true,
+      });
+      if (reason) {
+        run.stdout.write(`${JSON.stringify({ decision: "block", reason: `${reason}${cliNote()}` })}\n`);
+      }
+    });
+  });
+
   program
     .command("guidelines")
     .argument("[files...]", `files to update (default: ${DEFAULT_GUIDELINE_FILES.join(" and ")} at the repository root)`)
@@ -2197,6 +2446,7 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
       for (const result of results) {
         out.line(`${result.action.padEnd(9)} ${result.path}`);
       }
+      out.line("Using Claude Code? `taskfold hooks install` makes agents stick to the CLI (see `taskfold hooks --help`).");
     });
 
   return program;
@@ -2210,6 +2460,9 @@ export async function runCli(run: RunCliOptions): Promise<number> {
     await program.parseAsync(run.argv.length === 0 ? ["--help"] : [...run.argv], { from: "user" });
     return 0;
   } catch (error) {
+    if (error instanceof TaskfoldCliExit) {
+      return error.exitCode;
+    }
     if (error instanceof CommanderError) {
       if (error.exitCode === 0) {
         return 0;

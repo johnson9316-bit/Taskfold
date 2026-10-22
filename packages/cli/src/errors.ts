@@ -34,6 +34,17 @@ export const TASKFOLD_CLI_EXIT_CODES = {
 
 export type TaskfoldCliErrorCode = keyof typeof TASKFOLD_CLI_EXIT_CODES;
 
+/**
+ * 以给定退出码结束、不打印 JSON 错误：`taskfold hook ...` 用它回应 Claude Code（退出 2 = 拦下这次工具
+ * 调用，stderr 交给 agent）。hook 的输出协议是 Claude Code 的，不是 CLI 的错误契约。
+ */
+export class TaskfoldCliExit extends Error {
+  constructor(readonly exitCode: number) {
+    super(`exit ${exitCode}`);
+    this.name = "TaskfoldCliExit";
+  }
+}
+
 export class TaskfoldCliError extends Error {
   readonly code: TaskfoldCliErrorCode;
   readonly details?: Record<string, unknown>;

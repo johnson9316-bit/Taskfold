@@ -69,6 +69,7 @@ and `.gitignore`; the rest is created on demand.
 | `taskfold migrate [--dry-run]` | moves a project to the status model (writes its statuses, rewrites legacy `ready` / `scheduled` / `blocked` cards; backs up first) |
 | `taskfold instructions` | prints the detailed guide for AI agents |
 | `taskfold guidelines [file...]` | writes the Taskfold block into AGENTS.md / CLAUDE.md |
+| `taskfold hooks [install \| uninstall \| status]` | Claude Code hooks in `.claude/settings.local.json` (see below) |
 
 Every command's `--help` lists its flags, what it reads and writes, and examples.
 
@@ -195,6 +196,7 @@ These keep the split between agents (who use this CLI) and humans (who use the b
 | `question` | ask, answer, questions withdraw | `question`: id, shortId, cardId, displayId, text, status, askedAt, askedBy, answer, answeredAt, answeredBy, withdrawnAt |
 | `question-list` | questions list | `questions`: the same fields |
 | `question-wait` | wait, ask --wait | `card` (card-list fields), `questions`, `waitedMs` |
+| `hooks` | hooks install, uninstall, status | `path`, `action`, `hooks` (pre-tool-use, session-start, stop: command or null), `gitIgnored` |
 
 Absent values are `null`, `[]`, `""` or `false`; keys are never omitted.
 
@@ -232,6 +234,21 @@ The block tells agents never to edit files under `.taskfold/` directly and to ru
 `taskfold instructions` for the full usage. Rerunning replaces the block in place (a
 symlinked `CLAUDE.md` is followed, not replaced); nothing else in the file changes. The
 block version, the `instructions` header and `taskfold --version` are all the CLI version.
+
+`taskfold hooks install` (Claude Code) turns the written rule into an enforced one. It merges
+three hooks into `.claude/settings.local.json` at the main checkout's root, each running this CLI
+by absolute path (machine-specific, so keep that file out of Git):
+
+- **PreToolUse**: an agent's Edit / Write / MultiEdit / NotebookEdit on a Taskfold-managed file
+  (`cards/`, `milestones/`, `config.yml`, `documents/*.json`, `.runtime/`, `.locks/`,
+  `attachments/`) is blocked with the CLI command to use instead. Document bodies under
+  `documents/` stay editable. Writes through the shell (`sed -i`, redirects) are not caught.
+- **SessionStart**: prints `taskfold brief` at the start of every session.
+- **Stop**: once per session, if the agent changed files outside `.taskfold/` but wrote no card,
+  reminds it to record progress (`update --append-notes`, `submit`).
+
+Rerunning `install` refreshes the commands in place; `uninstall` removes only Taskfold's entries;
+`status` shows what is installed. If the CLI bundle or Node moves, rerun `install`.
 
 ## Not supported
 

@@ -183,6 +183,7 @@ user and do not rename existing items unless asked.
 | \`taskfold migrate [--dry-run]\` | moves a project to the status model: writes its statuses, rewrites legacy ready / scheduled / blocked cards (backs up first) |
 | \`taskfold instructions\` | prints this text |
 | \`taskfold guidelines [file...]\` | writes the short Taskfold block into AGENTS.md / CLAUDE.md |
+| \`taskfold hooks [install \\| uninstall \\| status]\` | Claude Code hooks in \`.claude/settings.local.json\`: block direct edits of \`.taskfold/\` files, print \`brief\` at session start, remind once to record progress |
 
 Run \`taskfold <command> --help\` for every flag and more examples.
 
@@ -266,6 +267,7 @@ Run \`taskfold <command> --help\` for every flag and more examples.
 | \`init\` | init | \`dataDir\`, \`created\`, \`formatVersion\` |
 | \`guidelines\` | guidelines | \`version\`, \`files\`: path, action (created / inserted / updated / unchanged) |
 | \`instructions\` | instructions | \`version\`, \`text\` |
+| \`hooks\` | hooks install, uninstall, status | \`path\`, \`action\` (created / updated / removed / unchanged / status), \`hooks\`: pre-tool-use, session-start, stop (the installed command or null), \`gitIgnored\` |
 | \`error\` | any failure, on stderr | \`error\`: code, message, details |
 
 ## Error codes
