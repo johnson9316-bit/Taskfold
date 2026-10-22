@@ -1,10 +1,10 @@
 ---
 id: CARD-70
 title: 归档需求的看板列策略（灰显列 vs 子项移入未归属）
-status: backlog
+status: triage
 assignee: []
 created_date: '2026-10-14 10:50'
-updated_date: '2026-10-14 10:50'
+updated_date: '2026-10-22 03:28'
 labels:
   - 子需求
 milestone: 1e0b1780-39bc-4df1-b921-aba2c71b28c9

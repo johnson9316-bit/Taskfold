@@ -1,10 +1,10 @@
 ---
 id: CARD-4
 title: 旧 Git 仓库安装复验
-status: backlog
+status: cancelled
 assignee: []
 created_date: '2026-07-29 03:46'
-updated_date: '2026-10-08 10:21'
+updated_date: '2026-10-22 03:28'
 labels:
   - 方案作废
 milestone: 715bbd46-bfe0-448f-be4a-370388287883

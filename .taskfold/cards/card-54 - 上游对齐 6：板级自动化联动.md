@@ -1,10 +1,10 @@
 ---
 id: CARD-54
 title: 上游对齐 6：板级自动化联动
-status: running
+status: cancelled
 assignee: []
 created_date: '2026-10-08 09:34'
-updated_date: '2026-10-08 10:16'
+updated_date: '2026-10-22 03:28'
 labels:
   - 上游对齐
 milestone: dc058a67-122f-4981-908e-188e515837a8
@@ -29,9 +29,6 @@ ordinal: 24000
   "metadata": {
     "automation": {
       "boardId": "flowboard"
-    },
-    "blocked": {
-      "at": 1791454590518
     }
   }
 }
