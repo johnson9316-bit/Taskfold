@@ -13,6 +13,13 @@ import type {
 } from "./contract/index.js";
 import { cardPhase, isStartablePhase, phasePatch } from "./card-phase.js";
 import { hasOpenQuestions } from "./card-questions.js";
+import {
+  evidenceToProofInput,
+  MAX_SUBMIT_EVIDENCE,
+  normalizeEvidence,
+  parseEvidenceProof,
+  type TaskfoldEvidence,
+} from "./card-evidence.js";
 import { isFutureDateTimestampMs, resolveGlobalSingleton, safeEqualSecret } from "./sdk-utils.js";
 import { taskfoldCardMatchesLifecycleLink } from "./session-link.js";
 import { invertTaskfoldCardMutation } from "./store-compensation.js";
@@ -34,6 +41,7 @@ import {
   isTaskfoldClaimReclaimable,
   MAX_CARD_ARTIFACTS,
   MAX_CARD_COMMENTS,
+  MAX_CARD_PROOF,
   MAX_CARD_NOTIFICATIONS,
   secondsToDurationMs,
 } from "./store-constants.js";
@@ -43,6 +51,7 @@ import type {
   TaskfoldClaimInput,
   TaskfoldClaimOptions,
   TaskfoldCompleteInput,
+  TaskfoldCompletionRequestInput,
   TaskfoldDecomposeChildInput,
   TaskfoldDecomposeInput,
   TaskfoldHeartbeatInput,
@@ -958,6 +967,74 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
         ...(proof ? { preserveProofId: proofId ?? proof.id } : {}),
       },
     );
+  }
+
+  /**
+   * agent 申请完成（card-89）：带上证据（commit / 文件 / 链接，见 card-evidence.ts），项目有 review
+   * 状态就把卡移到 review 等人批准，没有就直接完成。证据追加为 proof，摘要记为评论。有未答问题、
+   * 已结束、依赖未完成时拒绝。人在看板上完成卡片不经过这里。
+   */
+  async requestCompletion(
+    id: string,
+    input: TaskfoldCompletionRequestInput,
+  ): Promise<{ card: TaskfoldCard; target: "review" | "done" }> {
+    const evidence = Array.isArray(input.evidence)
+      ? input.evidence.map(normalizeEvidence).filter((entry): entry is TaskfoldEvidence => entry !== undefined)
+      : [];
+    if (!Array.isArray(input.evidence) || evidence.length === 0 || evidence.length !== input.evidence.length) {
+      throw new Error("evidence is required: one or more commits, ./paths or URLs.");
+    }
+    if (evidence.length > MAX_SUBMIT_EVIDENCE) {
+      throw new Error(`at most ${MAX_SUBMIT_EVIDENCE} pieces of evidence per submission.`);
+    }
+    const summary = normalizeBoundedString(input.summary, undefined, 2000, "summary");
+    return await this.retryOnRevisionConflict(async () => await this.enqueueMutation(async () => {
+      const existing = await this.get(id);
+      if (!existing) {
+        throw new Error(`card not found: ${id}`);
+      }
+      if (existing.metadata?.archivedAt) {
+        throw new Error("card is archived.");
+      }
+      const registry = await this.statusRegistryFor(cardBoardId(existing));
+      if (registry.isTerminal(existing.status)) {
+        throw new Error("card is already done or cancelled.");
+      }
+      if (hasOpenQuestions(existing)) {
+        throw new Error(UNANSWERED_QUESTIONS_MESSAGE);
+      }
+      const now = Date.now();
+      const target = registry.withRole("review") === undefined ? "done" : "review";
+      const patch = phasePatch(existing, target, registry, { now });
+      const metadata = clearDiagnostics(existing.metadata, ["missing_proof"]);
+      // 重复提交（例如已在 review 时补证据）不重复记同一条证据。
+      const recorded = new Set(
+        (metadata.proof ?? []).map((proof) => JSON.stringify(parseEvidenceProof(proof) ?? null)),
+      );
+      const proofs = evidence
+        .filter((entry) => !recorded.has(JSON.stringify(entry)))
+        .map((entry) => normalizeProofInput(evidenceToProofInput(entry), now));
+      const card = await this.updateCard(
+        id,
+        {
+          status: patch.status,
+          metadata: {
+            ...metadata,
+            ...patch.flags,
+            proof: [...(metadata.proof ?? []), ...proofs].slice(-MAX_CARD_PROOF),
+            // 同一摘要重复提交不再记一条。
+            comments:
+              summary && metadata.comments?.at(-1)?.body !== summary
+                ? [...(metadata.comments ?? []), { id: randomUUID(), body: summary, createdAt: now }].slice(
+                    -MAX_CARD_COMMENTS,
+                  )
+                : metadata.comments,
+          },
+        },
+        { enforceStatusHolds: true, expectedRevision: existing.revision },
+      );
+      return { card, target };
+    }));
   }
 
   async block(

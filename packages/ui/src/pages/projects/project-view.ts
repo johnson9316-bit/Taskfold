@@ -85,6 +85,7 @@ import { activeTaskfoldBoardView } from "@taskfold/core/board-view.js";
 import { styleProperties } from "../../lib/style-properties.ts";
 import { hasOpenQuestions } from "@taskfold/core/card-questions.js";
 import {
+  renderApproveCompletion,
   renderQuestionBadge,
   renderQuestionFilter,
   renderQuestionsSection,
@@ -3033,6 +3034,7 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
               ${renderStatusOptions(card.status, statusRegistryOf(controller.state.project))}
             </select>
           </label>
+          ${renderApproveCompletion(controller, card, statusRegistryOf(controller.state.project))}
           ${renderCardFlow(controller, card)}
           <label>
             ${t("taskfoldProject.priority")}

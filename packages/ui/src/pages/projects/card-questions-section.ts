@@ -1,9 +1,13 @@
-// 卡片上的结构化问题（card-88）在看板里的样子：卡片上的「? N」徽标、详情里的问题区（多题一次提交、
-// 可撤回）。不放进 renderCardFlow：VS Code 的 cardFlow 能力是关的，问题在两个宿主上都要能用。
+// 卡片上的结构化问题（card-88）与 agent 申请完成后的批准（card-89）在看板里的样子：卡片上的
+// 「? N」徽标、详情里的问题区（多题一次提交、可撤回）、review 阶段的「批准完成」按钮。
+// 都不放进 renderCardFlow：VS Code 的 cardFlow 能力是关的，问题与批准在两个宿主上都要能用。
 import { html, nothing } from "lit";
+import { cardPhase } from "@taskfold/core/card-phase.js";
 import { cardQuestions, openQuestions } from "@taskfold/core/card-questions.js";
 import type { TaskfoldCard, TaskfoldQuestion } from "@taskfold/core/contract/index.js";
+import type { TaskfoldStatusRegistry } from "@taskfold/core/status-registry.js";
 import { t } from "../../i18n/index.ts";
+import { statusLabel } from "../../lib/statuses.ts";
 import type { TaskfoldProjectViewController } from "./project-view.ts";
 
 export function renderQuestionBadge(card: TaskfoldCard) {
@@ -118,5 +122,30 @@ export function renderQuestionsSection(controller: TaskfoldProjectViewController
           `
         : nothing}
     </details>
+  `;
+}
+
+/** review 阶段的卡：agent 已经 `taskfold submit` 附证据申请完成，人在这里批准。 */
+export function renderApproveCompletion(
+  controller: TaskfoldProjectViewController,
+  card: TaskfoldCard,
+  registry: TaskfoldStatusRegistry,
+) {
+  const done = registry.firstOf("completed");
+  if (!done || cardPhase(card, registry) !== "review") {
+    return nothing;
+  }
+  const status = statusLabel(done, registry, t);
+  return html`
+    <div class="taskfold-project__approve">
+      <button
+        class="tf-btn tf-btn--primary"
+        type="button"
+        data-taskfold-action="approve-completion"
+        ?disabled=${controller.state.busy || !controller.connected}
+        @click=${() => controller.updateCardStatus(card.id, done)}
+      >${t("taskfoldProject.approveCompletion")}</button>
+      <small>${t("taskfoldProject.approveCompletionHelp", { status })}</small>
+    </div>
   `;
 }

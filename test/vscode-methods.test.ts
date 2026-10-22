@@ -669,3 +669,42 @@ describe("card questions (card-88)", () => {
   });
 });
 
+describe("completing a card on the board is not gated by evidence (card-89)", () => {
+  it("cards.move to a completed status works without evidence, with unanswered questions, and from review", async () => {
+    const repo = initRepo();
+    const { methods, registry } = setup([{ name: "alpha", path: repo }]);
+    const project = await firstProject(methods);
+
+    // 没有任何证据：直接移到完成。
+    const bare = await createCard(methods, project.id, { title: "没有证据" });
+    const bareDone = (await methods.call("taskfold.cards.move", { id: bare.id, status: "done" })) as any;
+    expect(bareDone.conflict).toBeUndefined();
+    expect(bareDone.card.status).toBe("done");
+
+    // 有未答问题：agent 的 requestCompletion 被拒，人在看板上完成不拦。
+    const asked = await createCard(methods, project.id, { title: "还有问题没答" });
+    const { project: vscodeProject } = await registry.byCardId(asked.id);
+    await vscodeProject.store.askQuestion(asked.id, { text: "先问一句" });
+    await expect(
+      vscodeProject.store.requestCompletion(asked.id, { evidence: [{ kind: "url", url: "https://example.com/pr/1" }] }),
+    ).rejects.toThrow("unanswered questions");
+    const askedDone = (await methods.call("taskfold.cards.move", { id: asked.id, status: "done" })) as any;
+    expect(askedDone.card.status).toBe("done");
+
+    // agent 提交证据进了 review：看板上批准（移到完成）照常。
+    const reviewed = await createCard(methods, project.id, { title: "待验收" });
+    const submitted = await vscodeProject.store.requestCompletion(reviewed.id, {
+      evidence: [{ kind: "url", url: "https://example.com/pr/2" }],
+    });
+    expect(submitted.target).toBe("review");
+    expect(submitted.card.status).toBe("review");
+    const approved = (await methods.call("taskfold.cards.move", {
+      id: reviewed.id,
+      status: "done",
+      expectedRevision: submitted.card.revision,
+    })) as any;
+    expect(approved.conflict).toBeUndefined();
+    expect(approved.card.status).toBe("done");
+    expect((await vscodeProject.store.get(reviewed.id))?.status).toBe("done");
+  });
+});

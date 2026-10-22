@@ -53,6 +53,7 @@ and `.gitignore`; the rest is created on demand.
 | `taskfold create <title...> [--notes t \| --notes-file f] [--status s] [--priority p] [--labels a,b] [--agent id] [--board id] [--milestone id]` | writes a new card |
 | `taskfold update <id> [--title t] [--status s] [--priority p] [--add-label l] [--remove-label l] [--agent id] [--milestone id] [--append-notes t \| --append-notes-file f]` | writes the fields you pass |
 | `taskfold update <id> --notes t --expect-revision N` (or `--notes-file f`) | replaces the whole body |
+| `taskfold submit <id> --evidence <commit-sha\|./path\|https://url> [--summary t]` | asks for completion: records the evidence and moves the card to review (done if the project has no review status) |
 | `taskfold ask <id> <question...> [--from name] [--wait]` | records a question on a card for a human to answer |
 | `taskfold wait <id> [--question q] [--timeout s]` | waits (polling, no lock) until the card's questions are answered |
 | `taskfold answer <id> [answer...] [--question q] [--text-file f]` | answers a question |
@@ -129,7 +130,7 @@ the built-in five: `todo`, `running` (shown as "In progress"), `review`, `done`,
   the whole move in one go and backs up `cards/`, `milestones/` and `config.yml` to
   `.taskfold/.runtime/backup-<time>/` first. It is safe to rerun.
 
-## Questions
+## Questions and completion
 
 These keep the split between agents (who use this CLI) and humans (who use the board) explicit.
 
@@ -138,6 +139,11 @@ These keep the split between agents (who use this CLI) and humans (who use the b
   `taskfold wait <card>` polls the file until it is answered (default timeout 100 s, then
   `TIMEOUT`, exit 9; it never takes a lock). A card with an unanswered question cannot be claimed
   or dispatched. The first question upgrades the project to `format_version: 5`.
+- **Completion needs evidence**: `update` / `create` refuse done-type and review statuses
+  (`REJECTED`, with the exact `taskfold submit` command in `details.fix`). `taskfold submit <card>
+  --evidence <commit|./path|url>` checks the evidence (commits with git, paths must exist in the
+  repository), records it as proof and moves the card to review for a human to approve on the
+  board. Humans completing cards on the board are not affected.
 
 ## Editing rules
 
@@ -179,6 +185,7 @@ These keep the split between agents (who use this CLI) and humans (who use the b
 | `guidelines` | guidelines | `version`, `files`: path, action |
 | `instructions` | instructions | `version`, `text` |
 | `brief` | brief | `agentId`, `total`, `sections`: waiting, inProgress, blocked, mine, next (each `total`, `cards`: card-list fields plus `detail`) |
+| `submission` | submit | `target` (review / done), `evidence` (kind, value), `card` |
 | `question` | ask, answer, questions withdraw | `question`: id, shortId, cardId, displayId, text, status, askedAt, askedBy, answer, answeredAt, answeredBy, withdrawnAt |
 | `question-list` | questions list | `questions`: the same fields |
 | `question-wait` | wait, ask --wait | `card` (card-list fields), `questions`, `waitedMs` |
@@ -200,7 +207,7 @@ Absent values are `null`, `[]`, `""` or `false`; keys are never omitted.
 | `CONFLICT` | 5 | the card changed since the revision you used |
 | `LOCKED` | 6 | another process held the lock for about 2 seconds; nothing was written, retry |
 | `FORMAT_TOO_NEW` | 7 | `.taskfold/` was written by a newer Taskfold; this CLI is read-only there |
-| `REJECTED` | 8 | core refused the change (field limits, status rules); see `message` |
+| `REJECTED` | 8 | core refused the change (field limits, status rules, completing without `submit`); see `message` and `details.fix` |
 | `TIMEOUT` | 9 | `wait` saw no answer before `--timeout`; rerun later |
 
 `LOCKED` and `CONFLICT` are told apart by the failure reason core reports for the

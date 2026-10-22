@@ -2533,3 +2533,13 @@ details.taskfold-project__detail-section[open] {
   justify-self: start;
 }
 
+/* agent 申请完成（card-89）后，详情侧栏里的「批准完成」。 */
+.taskfold-project__approve {
+  display: grid;
+  gap: 4px;
+}
+
+.taskfold-project__approve small {
+  color: var(--muted);
+}
+

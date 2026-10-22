@@ -53,7 +53,7 @@ describe("taskfold 锁冲突与 revision 冲突", () => {
     const holder = await holdCardLock(repo, card.id);
     let result;
     try {
-      result = await runCliProcess(bundle, ["update", card.id, "--status", "done", "--json"], { cwd: repo });
+      result = await runCliProcess(bundle, ["update", card.id, "--status", "running", "--json"], { cwd: repo });
     } finally {
       await holder.release();
     }
@@ -67,8 +67,8 @@ describe("taskfold 锁冲突与 revision 冲突", () => {
       status: "todo",
       revision: card.revision,
     });
-    const retried = await runJson(bundle, ["update", card.id, "--status", "done"], { cwd: repo });
-    expect(retried.card).toMatchObject({ status: "done", revision: card.revision + 1 });
+    const retried = await runJson(bundle, ["update", card.id, "--status", "running"], { cwd: repo });
+    expect(retried.card).toMatchObject({ status: "running", revision: card.revision + 1 });
   }, 30_000);
 
   it("revision 正确、只是锁被占着：整体替换正文报 LOCKED，不是 CONFLICT", async () => {

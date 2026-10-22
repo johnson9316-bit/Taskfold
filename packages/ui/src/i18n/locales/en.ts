@@ -5479,6 +5479,8 @@ export const en: TranslationMap = {
       withdrawn: "Withdrawn",
       answeredBy: "answered by {name}",
     },
+    approveCompletion: "Approve completion",
+    approveCompletionHelp: "The agent submitted this card with evidence. Approving moves it to {status}.",
     emptyWorkspace: "No folder in this workspace has a .taskfold/ directory. Run `taskfold init` in a repository to start.",
   },
 };

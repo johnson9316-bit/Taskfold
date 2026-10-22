@@ -5219,6 +5219,8 @@ export const zh_CN: TranslationMap = {
       withdrawn: "已撤回",
       answeredBy: "{name} 回答",
     },
+    approveCompletion: "批准完成",
+    approveCompletionHelp: "agent 已附证据申请完成。批准后移到「{status}」。",
     emptyWorkspace: "当前工作区没有含 .taskfold/ 的文件夹。请先在仓库里运行 `taskfold init`。",
   },
 };

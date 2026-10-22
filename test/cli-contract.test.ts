@@ -74,7 +74,7 @@ const DOCUMENT_KEYS = [
   "updatedAt",
 ].toSorted();
 
-const COMMANDS = ["init", "list", "show", "brief", "create", "update", "delete", "attach", "boards", "ask", "answer", "wait", "migrate", "instructions", "guidelines"];
+const COMMANDS = ["init", "list", "show", "brief", "create", "update", "delete", "attach", "boards", "ask", "answer", "wait", "submit", "migrate", "instructions", "guidelines"];
 const COMMAND_GROUPS = ["milestone", "source", "docs", "questions"];
 /** 命令组里的叶子命令：各自的 --help 也要带读写对象与示例。 */
 const SUBCOMMANDS = [
@@ -423,7 +423,8 @@ describe("taskfold milestone / source / docs：里程碑、来源资料、资料
 
     // complete：里程碑里还有没办完的卡 → REJECTED；办完后成功；已完成的不再收卡。
     await expectError(["milestone", "complete", beta.shortId], repo, "REJECTED");
-    await runJson(bundle, ["update", inGa.card.displayId, "--status", "done"], { cwd: repo });
+    // CLI 不能直接改成完成（card-89，需 submit）；取消同样算办完，milestone complete 接受。
+    await runJson(bundle, ["update", inGa.card.displayId, "--status", "cancelled"], { cwd: repo });
     const completed = await runJson(bundle, ["milestone", "complete", beta.id], { cwd: repo });
     expect(completed.kind).toBe("milestone");
     expect(completed.milestone).toMatchObject({ id: beta.id, state: "completed" });

@@ -156,6 +156,11 @@ export type TaskfoldCompleteInput = {
   artifacts?: unknown;
   createdCardIds?: unknown;
 };
+/** `requestCompletion`（card-89）的参数：`evidence` 是已在本机核实过的 {@link TaskfoldEvidence} 列表。 */
+export type TaskfoldCompletionRequestInput = {
+  evidence?: unknown;
+  summary?: unknown;
+};
 export type TaskfoldBlockInput = {
   ownerId?: unknown;
   token?: unknown;

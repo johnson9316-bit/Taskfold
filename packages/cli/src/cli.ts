@@ -32,6 +32,7 @@ import type { TaskfoldProjectStore } from "@taskfold/core/store-projects.js";
 import {
   boardsInUse,
   defaultBoardFor,
+  projectRootOf,
   pickById,
   readCardDisplayIds,
   resolveCard,
@@ -46,6 +47,7 @@ import {
   type TaskfoldCliSourceReference,
 } from "./cards.js";
 import { renderBriefLines, toBriefView } from "./brief.js";
+import { EVIDENCE_FORMS, parseEvidenceArguments } from "./evidence.js";
 import { TASKFOLD_CLI_EXIT_CODES, TaskfoldCliError, toCliError } from "./errors.js";
 import {
   DEFAULT_GUIDELINE_FILES,
@@ -319,6 +321,24 @@ function assertKnownStatuses(registry: TaskfoldStatusRegistry, statuses: readonl
   }
 }
 
+/**
+ * CLI 是 AI 写卡片的通道（card-89）：agent 不能用 `--status` 直接把卡改成完成类状态或 review，
+ * 只能 `taskfold submit` 附证据申请完成，由人在看板上批准。`card` 为 `undefined` 时是新建卡片。
+ */
+function assertNotCompletingDirectly(registry: TaskfoldStatusRegistry, status: string, card: string | undefined): void {
+  const isReview = registry.has(status) && registry.get(status)?.role === "review";
+  if (!registry.isCompleted(status) && !isReview) {
+    return;
+  }
+  const fix = `taskfold submit ${card ?? "<card>"} --evidence ${EVIDENCE_FORMS} --summary "<what changed>"`;
+  throw new TaskfoldCliError(
+    "REJECTED",
+    `--status ${status}: agents cannot complete a card or move it to review directly. ` +
+      `${card ? "Submit it with evidence" : "Create the card, do the work, then submit it with evidence"}: ${fix}`,
+    { status, fix },
+  );
+}
+
 /** 把卡片挂到 `milestone` 下（`undefined` = 移出所有里程碑）。已经在那里就不动，免得白白把卡挤到列尾。 */
 async function moveCardToMilestone(
   store: TaskfoldProjectStore,
@@ -560,6 +580,7 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
           async (store, displayIds, dataDir, registry) => {
             if (options.status !== undefined) {
               assertKnownStatuses(registry, [options.status]);
+              assertNotCompletingDirectly(registry, options.status, undefined);
             }
             // 挂需求时默认落在需求卡所在的 board（避免“repo 里有多个 board”的误报 AMBIGUOUS）。
             const requirement = options.requirement
@@ -649,7 +670,7 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
         examples: [
           "taskfold update 1a2b3c4d --status running",
           'taskfold update 1a2b3c4d --append-notes "Root cause: stale cache key." --add-label bug',
-          "taskfold update 1a2b3c4d --status done --json",
+          "taskfold update 1a2b3c4d --status cancelled --json",
           "taskfold update 1a2b3c4d --notes-file body.md --expect-revision 7 --json",
           "taskfold update 1a2b3c4d --requirement card-12",
           'taskfold update 1a2b3c4d --requirement ""',
@@ -722,6 +743,7 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
           async (store, displayIds, dataDir, registry) => {
             if (options.status !== undefined) {
               assertKnownStatuses(registry, [options.status]);
+              assertNotCompletingDirectly(registry, options.status, id);
             }
             const target = await resolveCard(store, id, displayIds);
             const requirement = hasRequirementChange && options.requirement
@@ -783,6 +805,61 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
         );
       },
     );
+
+  program
+    .command("submit")
+    .argument("<card>", "card UUID, unique UUID prefix, or card-N display number")
+    .description(
+      "ask for a card to be completed: attach evidence and move it to review (a human approves it on the board); " +
+        "in a project without a review status the card is completed directly",
+    )
+    .requiredOption(
+      "--evidence <ref>",
+      `what proves the work, repeatable: a commit SHA (or HEAD), a ./path in the repository, or an http(s) URL`,
+      collect,
+    )
+    .option("--summary <text>", "what changed, recorded as a comment on the card")
+    .option("--summary-file <path>", "read the summary from a file (- for stdin)")
+    .option("--json", "print one JSON object (kind: submission)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "the card's file under .taskfold/cards/; git, to check commits",
+        writes: "that card's file (status, proof, a comment) and its state under .taskfold/.runtime/",
+        examples: [
+          'taskfold submit card-12 --evidence HEAD --summary "Redirect /login to /signin; tests added."',
+          "taskfold submit card-12 --evidence 1a2b3c4 --evidence ./docs/login.md --evidence https://example.com/pr/7 --json",
+        ],
+      }),
+    )
+    .action(async (id: string, options: JsonFlag & { evidence: string[]; summary?: string; summaryFile?: string }) => {
+      exclusive(options, "summary", "summaryFile", "--summary", "--summary-file");
+      const summary =
+        options.summaryFile !== undefined ? await readTextSource(options.summaryFile, run, "--summary-file") : options.summary;
+      await withProject(run, async (store, displayIds, dataDir, registry) => {
+        const evidence = parseEvidenceArguments(options.evidence, { cwd: run.cwd, projectRoot: projectRootOf(dataDir) });
+        const card = await resolveCard(store, id, displayIds);
+        const result = await store.requestCompletion(card.id, { evidence, summary });
+        const evidenceViews = evidence.map((entry) => ({
+          kind: entry.kind,
+          value: entry.kind === "commit" ? entry.sha : entry.kind === "path" ? entry.path : entry.url,
+        }));
+        if (options.json) {
+          out.json("submission", {
+            target: result.target,
+            evidence: evidenceViews,
+            card: toCardDetail(result.card, displayIds, registry, dataDir),
+          });
+          return;
+        }
+        const ref = displayIds.get(card.id) ?? card.id.slice(0, SHORT_ID_LENGTH);
+        out.line(
+          result.target === "review"
+            ? `Submitted ${ref} for review with ${evidence.length} piece(s) of evidence; a human approves it on the board.`
+            : `Completed ${ref} with ${evidence.length} piece(s) of evidence (this project has no review status).`,
+        );
+      });
+    });
 
   program
     .command("delete")

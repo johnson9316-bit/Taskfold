@@ -28,8 +28,8 @@ export function renderGuidelinesBlock(version: string = TASKFOLD_CLI_VERSION): s
     "  `TASKFOLD` marker blocks intact and don't edit while a board or an agent is writing.",
     "- Run `taskfold instructions` for the full usage before you first work with cards, or",
     "  whenever you are unsure how a command behaves.",
-    '- Quick reference: `taskfold list`, `taskfold show <id>`, `taskfold create "<title>"`,',
-    "  `taskfold update <id> --status done`. Add `--json` for machine-readable output.",
+    '- Quick reference: `taskfold brief`, `taskfold show <id>`, `taskfold create "<title>"`; finish',
+    "  with `taskfold submit <id> --evidence <commit|./path|url>`. Add `--json` to parse output.",
     "- Name projects/boards by purpose and milestones/phases by concrete goals or deliverables.",
     "  Avoid numbered names or prefixes (M1, M2, Phase 1, 阶段一); preserve user-specified names.",
     END_MARKER,
@@ -115,7 +115,7 @@ function errorCodeRows(): string {
     CONFLICT: "The card changed since the revision you used. Run `show --json`, redo your change on the new text, retry.",
     LOCKED: "Another process holds the lock. Wait a second and rerun the same command.",
     FORMAT_TOO_NEW: "The data was written by a newer Taskfold. Upgrade the CLI; do not edit files by hand.",
-    REJECTED: "Taskfold refused the change (limits, status rules). Read `message`.",
+    REJECTED: "Taskfold refused the change (limits, status rules; finishing a card needs `submit`). Read `message` and `details.fix`.",
     TIMEOUT: "`wait` saw no answer before --timeout. Rerun `taskfold wait` later, or work on something else meanwhile.",
     INTERNAL: "Unexpected failure. Read `message`.",
   };
@@ -167,6 +167,7 @@ user and do not rename existing items unless asked.
 | \`taskfold create <title...> [--notes t \\| --notes-file f] [--status s] [--priority p] [--labels a,b] [--agent id] [--board id] [--kind requirement] [--requirement <id>] [--milestone <id>]\` | creates a card |
 | \`taskfold update <id> [--title t] [--status s] [--priority p] [--add-label l] [--remove-label l] [--agent id] [--requirement <id>] [--milestone <id>] [--append-notes t \\| --append-notes-file f]\` | changes only the fields you pass |
 | \`taskfold update <id> --notes t --expect-revision N\` (or \`--notes-file f\`) | replaces the whole notes body |
+| \`taskfold submit <id> --evidence <commit-sha\\|./path\\|https://url> [--summary t]\` | asks for completion: records the evidence and moves the card to review for a human to approve |
 | \`taskfold delete <id>\` | deletes a card permanently (and its images) |
 | \`taskfold attach <id> <file...> [--append-notes]\` | stores image(s) in the card's folder and prints the Markdown to reference them |
 | \`taskfold boards\` | reads boards and card counts |
@@ -220,7 +221,8 @@ Run \`taskfold <command> --help\` for every flag and more examples.
 
 1. **Field flags are incremental.** \`update\` changes only the fields you pass and applies
    them to the latest version of the card. No revision is needed; concurrent edits to other
-   fields are kept. Change status with \`--status\`.
+   fields are kept. Change status with \`--status\` -- except done-type and review statuses,
+   which are REJECTED: use \`submit\` (rule 5).
 2. **\`notes\` is the card body.** Prefer \`--append-notes\` to add progress, findings or
    results: it adds a new paragraph at the end.
 3. **Replacing the whole body needs the revision you read.** \`--notes\` / \`--notes-file\`
@@ -229,6 +231,10 @@ Run \`taskfold <command> --help\` for every flag and more examples.
    card changed in the meantime it fails with CONFLICT: show it again, redo your edit on the
    new body, and retry with the new revision.
 4. On LOCKED, wait about a second and rerun the same command. Nothing was written.
+5. **Finishing a card needs evidence.** Run \`taskfold submit <id> --evidence <commit-sha|./path|https://url>
+   --summary "<what changed>"\` (repeat \`--evidence\`; \`HEAD\` works). The card moves to review and a human
+   approves it on the board; in a project without a review status it is completed directly. Commits are
+   checked with git, paths must exist in the repository.
 
 ## JSON output kinds
 
@@ -237,6 +243,7 @@ Run \`taskfold <command> --help\` for every flag and more examples.
 | \`card\` | show, create, update, milestone move-card | \`card\`: id, shortId, displayId, title, status, phase, priority, labels, agentId, boardId, milestoneId, archived, revision, createdAt, updatedAt, notes, sourceReferences (id, shortId, label, target, note, position, createdAt, updatedAt), questions (the \`question\` fields below) |
 | \`card-list\` | list | \`boardId\` (null = all boards), \`cards\`: the same fields as \`card\` without notes |
 | \`card-deleted\` | delete | \`id\` |
+| \`submission\` | submit | \`target\` (review / done), \`evidence\`: kind (commit / path / url), value; \`card\` (the \`card\` fields) |
 | \`card-images\` | attach | \`cardId\`, \`images\`: file, name, ref, markdown, mimeType, byteSize; \`card\` (the updated card with \`--append-notes\`, otherwise null) |
 | \`brief\` | brief | \`agentId\`, \`total\`, \`sections\`: waiting, inProgress, blocked, mine, next -- each \`total\` and \`cards\` (the \`card-list\` fields plus \`detail\`) |
 | \`board-list\` | boards | \`defaultBoardId\` (null if ambiguous), \`boards\`: id, total, active, archived, byStatus |
@@ -273,7 +280,8 @@ taskfold update 1a2b3c4d --status running --json
 taskfold update 1a2b3c4d --append-notes "Drafted the summary section." --json
 taskfold show 1a2b3c4d --json                                         # note card.revision, e.g. 4
 taskfold update 1a2b3c4d --notes-file notes.md --expect-revision 4 --json
-taskfold update 1a2b3c4d --status done --json
+git commit -am "card-12: release notes"
+taskfold submit 1a2b3c4d --evidence HEAD --summary "Release notes drafted and reviewed." --json
 \`\`\`
 `;
 }
