@@ -94,6 +94,29 @@ async function expectError(
   return payload.error;
 }
 
+/** 读卡片文件里的 TASKFOLD JSON，返回它的需求链接（contains / contained_by）指向。 */
+function requirementsOf(repo: string, cardId: string): { contains: string[]; containedBy?: string } {
+  const dir = path.join(repo, ".taskfold", "cards");
+  for (const name of fs.readdirSync(dir)) {
+    const block = /TASKFOLD:BEGIN -->\s*([\s\S]*?)\s*<!-- SECTION:TASKFOLD:END/.exec(
+      fs.readFileSync(path.join(dir, name), "utf8"),
+    );
+    if (!block) continue;
+    const parsed = JSON.parse(block[1]!) as {
+      uuid?: string;
+      metadata?: { links?: Array<{ type?: string; targetCardId?: string }> };
+    };
+    if (parsed.uuid !== cardId) continue;
+    const links = (parsed.metadata?.links ?? []).filter((link) => link.targetCardId);
+    const containedBy = links.find((link) => link.type === "contained_by")?.targetCardId;
+    return {
+      contains: links.filter((link) => link.type === "contains").map((link) => link.targetCardId!),
+      ...(containedBy ? { containedBy } : {}),
+    };
+  }
+  throw new Error(`card file for ${cardId} not found`);
+}
+
 describe("taskfold --json：每个 kind 的形状", () => {
   it("init：建出 config.yml（带 format_version）与 .gitignore，重跑幂等", async () => {
     const repo = makeTempGitRepo();
@@ -155,6 +178,65 @@ describe("taskfold --json：每个 kind 的形状", () => {
     const deleted = await runJson(bundle, ["delete", created.card.displayId], { cwd: repo });
     expect(deleted).toEqual({ schemaVersion: 1, kind: "card-deleted", id: created.card.id });
     expect((await runJson(bundle, ["list"], { cwd: repo })).cards).toEqual([]);
+  });
+
+  it("create --kind requirement / --requirement：需求卡与子需求走 CLI 通道，挂载 / 换父 / 摘出都在卡片文件里", async () => {
+    const repo = await initializedRepo();
+    const root = await runJson(bundle, ["create", "Billing", "--kind", "requirement"], { cwd: repo });
+    expect(root.card.title).toBe("Billing");
+    const sub = await runJson(
+      bundle,
+      ["create", "Invoices", "--kind", "requirement", "--requirement", root.card.displayId],
+      { cwd: repo },
+    );
+    const task = await runJson(bundle, ["create", "Print invoice", "--requirement", sub.card.displayId], {
+      cwd: repo,
+    });
+    // 挂载是 `contains` / `contained_by` 成对链接，写进卡片的 TASKFOLD JSON。
+    expect(requirementsOf(repo, root.card.id)).toEqual({ contains: [sub.card.id] });
+    expect(requirementsOf(repo, sub.card.id)).toEqual({
+      contains: [task.card.id],
+      containedBy: root.card.id,
+    });
+    expect(requirementsOf(repo, task.card.id)).toEqual({ contains: [], containedBy: sub.card.id });
+
+    // 换父：把任务从子需求下移到顶层需求下。
+    await runJson(bundle, ["update", task.card.displayId, "--requirement", root.card.id], { cwd: repo });
+    expect(requirementsOf(repo, task.card.id)).toEqual({ contains: [], containedBy: root.card.id });
+    expect(requirementsOf(repo, sub.card.id)).toEqual({ contains: [], containedBy: root.card.id });
+
+    // 字段与挂载一起给：两个都生效。
+    const both = await runJson(
+      bundle,
+      ["update", task.card.displayId, "--status", "running", "--requirement", sub.card.id],
+      { cwd: repo },
+    );
+    expect(both.card.status).toBe("running");
+    expect(requirementsOf(repo, task.card.id).containedBy).toBe(sub.card.id);
+
+    // 摘出：`--requirement ""` 移回未归属（只给这一个 flag 也算改动）。
+    const detached = await runJson(bundle, ["update", task.card.displayId, "--requirement", ""], { cwd: repo });
+    expect(detached.card.id).toBe(task.card.id);
+    expect(requirementsOf(repo, task.card.id)).toEqual({ contains: [] });
+    expect(requirementsOf(repo, root.card.id)).toEqual({ contains: [sub.card.id] });
+
+    // 错误面：不存在的 id、任务卡当父、自挂、8 层硬限、成环。
+    await expectError(["create", "x", "--requirement", "card-999"], repo, "NOT_FOUND");
+    await expectError(["update", root.card.displayId, "--requirement", task.card.id], repo, "REJECTED");
+    await expectError(["update", root.card.displayId, "--requirement", root.card.displayId], repo, "REJECTED");
+    await expectError(["create", "bad kind", "--kind", "epic"], repo, "INVALID_ARGUMENT");
+    let deepest = root.card.displayId;
+    for (let level = 2; level <= 8; level += 1) {
+      deepest = (
+        await runJson(
+          bundle,
+          ["create", `L${level}`, "--kind", "requirement", "--requirement", deepest],
+          { cwd: repo },
+        )
+      ).card.displayId;
+    }
+    await expectError(["create", "L9", "--kind", "requirement", "--requirement", deepest], repo, "REJECTED");
+    await expectError(["update", root.card.displayId, "--requirement", deepest], repo, "REJECTED");
   });
 
   it("card-images（attach）：图片落到卡片文件夹，可选追加到 notes；非图片 / 缺文件报 INVALID_ARGUMENT", async () => {

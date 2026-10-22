@@ -7,13 +7,15 @@ import type {
   PersistedTaskfoldNotificationSubscription,
   PersistedTaskfoldProjectDocument,
 } from "@taskfold/core/persistence-types.js";
+import type { TaskfoldCard } from "@taskfold/core/contract/index.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { TaskfoldStore } from "../packages/openclaw/src/backend/src/store.js";
+import { cardRequirementChildIds, cardRequirementId } from "@taskfold/core/store-card-helpers.js";
 import { keyedStore } from "./helpers/memory-keyed-store.js";
 import { phaseOf } from "./helpers/phase.js";
-import { defaultTaskfoldBoardView } from "../packages/core/src/store-normalizers.js";
+import { defaultTaskfoldBoardView, activeTaskfoldBoardView } from "../packages/core/src/store-normalizers.js";
 
 function createStore() {
   const cards = keyedStore<PersistedTaskfoldCard>();
@@ -248,29 +250,140 @@ describe("Taskfold M2 project store", () => {
     // `ready` 不再是状态：旧值被翻译成"待办 + 派发标记"。
     expect(readied.status).toBe("todo");
     expect(phaseOf(readied)).toBe("ready");
+    // 需求/24 R2：嵌套放开——子需求与普通子卡走同一套 `contains` / `contained_by` 成对链接。
+    const nested = await store.create({
+      boardId: "alpha",
+      title: "Nested requirement",
+      kind: "requirement",
+      requirementId: requirement.id,
+    });
+    expect(nested.kind).toBe("requirement");
+    expect(cardRequirementId(nested)).toBe(requirement.id);
+    expect((await store.get(requirement.id))?.metadata?.links).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "contains", targetCardId: nested.id }),
+      ]),
+    );
+  });
+
+  it("nests requirements up to 8 levels and rejects the 9th", async () => {
+    const { store } = createStore();
+    await store.createProject({ id: "alpha", name: "Alpha" });
+    // 第 1 层是顶层需求，第 8 层是允许的最深层。
+    let parent = await store.create({ boardId: "alpha", title: "L1", kind: "requirement" });
+    for (let level = 2; level <= 8; level += 1) {
+      const child = await store.create({
+        boardId: "alpha",
+        title: `L${level}`,
+        kind: "requirement",
+        requirementId: parent.id,
+      });
+      expect(cardRequirementId(child)).toBe(parent.id);
+      parent = child;
+    }
+    // 第 9 层（子需求）拒绝，报错指明深度限制。
     await expect(
       store.create({
         boardId: "alpha",
-        title: "Nested requirement",
+        title: "L9",
         kind: "requirement",
-        requirementId: requirement.id,
+        requirementId: parent.id,
       }),
-    ).rejects.toThrow("requirement cards cannot be assigned");
+    ).rejects.toThrow("cannot exceed 8 levels");
+    // 叶子任务卡同样占一层。
+    await expect(
+      store.create({ boardId: "alpha", title: "too deep task", requirementId: parent.id }),
+    ).rejects.toThrow("cannot exceed 8 levels");
+    // 拒绝的两次都没留下半截链接：第 8 层那张卡下面仍旧没有子卡。
+    expect(cardRequirementChildIds((await store.get(parent.id))!)).toEqual([]);
   });
 
-  it("persists the current board grouping and automatic sort settings", async () => {
+  it("counts the whole mounted subtree against the 8-level limit", async () => {
+    const { store } = createStore();
+    await store.createProject({ id: "alpha", name: "Alpha" });
+    // 独立的四层子树：Deep1 → Deep2 → Deep3 → Deep4。
+    const deepRoot = await store.create({ boardId: "alpha", title: "Deep1", kind: "requirement" });
+    let deep = deepRoot;
+    for (const title of ["Deep2", "Deep3", "Deep4"]) {
+      deep = await store.create({ boardId: "alpha", title, kind: "requirement", requirementId: deep.id });
+    }
+    // 五层目标：T1（第 1 层）→ … → T5（第 5 层）。
+    const tops: TaskfoldCard[] = [];
+    let target = await store.create({ boardId: "alpha", title: "T1", kind: "requirement" });
+    tops.push(target);
+    for (const title of ["T2", "T3", "T4", "T5"]) {
+      target = await store.create({ boardId: "alpha", title, kind: "requirement", requirementId: target.id });
+      tops.push(target);
+    }
+    // 挂到第 5 层下会到第 9 层：整棵子树一起算，拒绝（只算被挂卡自己会漏过）。
+    await expect(store.setCardRequirement(deepRoot.id, tops[4]!.id)).rejects.toThrow(
+      "cannot exceed 8 levels",
+    );
+    // 挂到第 4 层下：4 + 4 = 8，正好通过，子树跟着一起走。
+    const mounted = await store.setCardRequirement(deepRoot.id, tops[3]!.id);
+    expect(cardRequirementId(mounted)).toBe(tops[3]!.id);
+    expect(cardRequirementChildIds((await store.get(deep.id))!)).toEqual([]);
+    // 换父回顶层（detach），子树本身不受影响。
+    await store.setCardRequirement(deepRoot.id, undefined);
+    expect(cardRequirementId((await store.get(deepRoot.id))!)).toBeUndefined();
+  });
+
+  it("rejects requirement links that would create a cycle and re-parents cleanly", async () => {
+    const { store } = createStore();
+    await store.createProject({ id: "alpha", name: "Alpha" });
+    const first = await store.create({ boardId: "alpha", title: "First", kind: "requirement" });
+    const second = await store.create({ boardId: "alpha", title: "Second", kind: "requirement" });
+    const branch = await store.create({
+      boardId: "alpha",
+      title: "Branch",
+      kind: "requirement",
+      requirementId: first.id,
+    });
+    const sub = await store.create({
+      boardId: "alpha",
+      title: "Sub branch",
+      kind: "requirement",
+      requirementId: branch.id,
+    });
+    const leaf = await store.create({ boardId: "alpha", title: "Leaf", requirementId: sub.id });
+
+    // 直接环：First 挂到自己的后代 Branch 下。
+    await expect(store.setCardRequirement(first.id, branch.id)).rejects.toThrow("cycle");
+    // 深层环：First 挂到 Branch 的子孙 Sub branch 下也拒绝。
+    await expect(store.setCardRequirement(first.id, sub.id)).rejects.toThrow("cycle");
+    // 自己挂自己（另有更明确的报错）；任务卡不能当父（本来就不是需求卡）。
+    await expect(store.setCardRequirement(first.id, first.id)).rejects.toThrow("own requirement");
+    await expect(store.setCardRequirement(first.id, leaf.id)).rejects.toThrow("not a requirement");
+    // 拒绝后层级原样：First 仍是顶层，Branch 仍挂在 First 下。
+    expect(cardRequirementId((await store.get(first.id))!)).toBeUndefined();
+    expect(cardRequirementId((await store.get(branch.id))!)).toBe(first.id);
+
+    // 换父：Branch 移到 Second 下，旧父的 contains 清掉、新父挂上，子树不动。
+    const moved = await store.setCardRequirement(branch.id, second.id);
+    expect(cardRequirementId(moved)).toBe(second.id);
+    expect(cardRequirementId((await store.get(leaf.id))!)).toBe(sub.id);
+    expect(cardRequirementChildIds((await store.get(first.id))!)).toEqual([]);
+    expect(cardRequirementChildIds((await store.get(second.id))!)).toEqual([branch.id]);
+
+    // 换父回顶层：detach，两张父卡都不再引用它。
+    await store.setCardRequirement(branch.id, undefined);
+    expect(cardRequirementId((await store.get(branch.id))!)).toBeUndefined();
+    expect(cardRequirementChildIds((await store.get(second.id))!)).toEqual([]);
+  });
+
+  it("persists the current board grouping and automatic sort settings (old single-view shape)", async () => {
     const { store } = createStore();
     await store.createProject({ id: "alpha", name: "Alpha" });
 
+    // 旧形状（单份设置）仍然接受：读旧写新，规范化成一个默认视图。
     const board = await store.updateProject({
       id: "alpha",
       boardView: { groupBy: "status", sortBy: "updatedAt", sortDirection: "desc" },
     });
 
     expect(board.boardView).toEqual({
-      groupBy: "status",
-      sortBy: "updatedAt",
-      sortDirection: "desc",
+      views: [{ id: "view-1", groupBy: "status", sortBy: "updatedAt", sortDirection: "desc" }],
+      activeViewId: "view-1",
     });
     await expect(
       store.updateProject({
@@ -278,6 +391,130 @@ describe("Taskfold M2 project store", () => {
         boardView: { groupBy: "requirement", sortBy: "manual", sortDirection: "asc" },
       }),
     ).rejects.toThrow("manual sorting");
+  });
+
+  it("keeps every named view and switches the active one", async () => {
+    const { store } = createStore();
+    await store.createProject({ id: "alpha", name: "Alpha" });
+    const requirement = await store.create({
+      boardId: "alpha",
+      title: "Billing",
+      kind: "requirement",
+    });
+
+    const created = await store.updateProject({
+      id: "alpha",
+      boardView: {
+        views: [{ id: "view-1", groupBy: "status", sortBy: "priority", sortDirection: "asc" }],
+        activeViewId: "view-1",
+      },
+    });
+    expect(created.boardView?.views).toHaveLength(1);
+
+    // 新增第二个视图（只看需求子树）并切过去。
+    const withSecond = await store.updateProject({
+      id: "alpha",
+      boardView: {
+        views: [
+          { id: "view-1", groupBy: "status", sortBy: "priority", sortDirection: "asc" },
+          {
+            id: "billing",
+            name: "Billing",
+            filter: { requirementId: requirement.id },
+            groupBy: "requirement",
+            sortBy: "updatedAt",
+            sortDirection: "desc",
+            layout: "list",
+          },
+        ],
+        activeViewId: "billing",
+      },
+    });
+    expect(withSecond.boardView).toEqual({
+      views: [
+        { id: "view-1", groupBy: "status", sortBy: "priority", sortDirection: "asc" },
+        {
+          id: "billing",
+          name: "Billing",
+          filter: { requirementId: requirement.id },
+          groupBy: "requirement",
+          sortBy: "updatedAt",
+          sortDirection: "desc",
+          layout: "list",
+        },
+      ],
+      activeViewId: "billing",
+    });
+
+    // 旧形状的增量改动只动当前视图，其它视图原样保留。
+    const patched = await store.updateProject({
+      id: "alpha",
+      boardView: { groupBy: "milestone", sortBy: "manual", sortDirection: "asc" },
+    });
+    expect(patched.boardView?.views).toHaveLength(2);
+    expect(patched.boardView?.views[0]).toEqual({
+      id: "view-1",
+      groupBy: "status",
+      sortBy: "priority",
+      sortDirection: "asc",
+    });
+    expect(patched.boardView?.views[1]).toMatchObject({
+      id: "billing",
+      filter: { requirementId: requirement.id },
+      groupBy: "milestone",
+      sortBy: "manual",
+      sortDirection: "asc",
+    });
+
+    // 整份提交时可选字段是绝对的：删掉的过滤不会被 fallback 填回来。
+    const cleared = await store.updateProject({
+      id: "alpha",
+      boardView: {
+        views: [{ id: "billing", groupBy: "milestone", sortBy: "manual", sortDirection: "asc" }],
+        activeViewId: "billing",
+      },
+    });
+    expect(cleared.boardView?.views).toEqual([
+      { id: "billing", groupBy: "milestone", sortBy: "manual", sortDirection: "asc" },
+    ]);
+  });
+
+  it("repairs broken view settings instead of failing (id, activeViewId, unknown fields)", async () => {
+    const { store } = createStore();
+    await store.createProject({ id: "alpha", name: "Alpha" });
+
+    // id 非法 / 重复 → 换成确定的 `view-N`；activeViewId 指不到 → 取第一个。
+    const repaired = await store.updateProject({
+      id: "alpha",
+      boardView: {
+        views: [
+          { id: "BAD ID", groupBy: "status", sortBy: "priority", sortDirection: "asc" },
+          { id: "BAD ID", groupBy: "assignee", sortBy: "priority", sortDirection: "asc" },
+        ],
+        activeViewId: "missing",
+      },
+    });
+    expect(repaired.boardView?.views.map((view) => view.id)).toEqual(["view-1", "view-2"]);
+    expect(repaired.boardView?.activeViewId).toBe("view-1");
+
+    // 空 views / 超过上限：拒绝，不写坏偏好。
+    await expect(
+      store.updateProject({ id: "alpha", boardView: { views: [], activeViewId: "view-1" } }),
+    ).rejects.toThrow("at least one view");
+    await expect(
+      store.updateProject({
+        id: "alpha",
+        boardView: {
+          views: Array.from({ length: 21 }, (_, index) => ({
+            id: `view-${index + 1}`,
+            groupBy: "status",
+            sortBy: "priority",
+            sortDirection: "asc",
+          })),
+          activeViewId: "view-1",
+        },
+      }),
+    ).rejects.toThrow("at most 20 views");
   });
 
   it("accepts assignee grouping and defaults new views to status columns", async () => {
@@ -289,12 +526,17 @@ describe("Taskfold M2 project store", () => {
       boardView: { groupBy: "assignee", sortBy: "priority", sortDirection: "asc" },
     });
 
-    expect(board.boardView).toEqual({ groupBy: "assignee", sortBy: "priority", sortDirection: "asc" });
-    expect(defaultTaskfoldBoardView()).toEqual({
-      groupBy: "status",
+    expect(board.boardView?.views[0]).toEqual({
+      id: "view-1",
+      groupBy: "assignee",
       sortBy: "priority",
       sortDirection: "asc",
     });
+    expect(defaultTaskfoldBoardView()).toEqual({
+      views: [{ id: "view-1", groupBy: "status", sortBy: "priority", sortDirection: "asc" }],
+      activeViewId: "view-1",
+    });
+    expect(activeTaskfoldBoardView(board.boardView)).toMatchObject({ groupBy: "assignee" });
   });
 
   it("persists the list layout and ignores unknown layout values", async () => {
@@ -306,7 +548,7 @@ describe("Taskfold M2 project store", () => {
       id: "alpha",
       boardView: { groupBy: "status", sortBy: "priority", sortDirection: "asc", layout: "list" },
     });
-    expect(board.boardView).toEqual({
+    expect(activeTaskfoldBoardView(board.boardView)).toMatchObject({
       groupBy: "status",
       sortBy: "priority",
       sortDirection: "asc",
@@ -318,14 +560,19 @@ describe("Taskfold M2 project store", () => {
       id: "alpha",
       boardView: { groupBy: "status", sortBy: "priority", sortDirection: "asc", layout: "grid" },
     });
-    expect(kept.boardView?.layout).toBe("list");
+    expect(activeTaskfoldBoardView(kept.boardView).layout).toBe("list");
 
     // 首次写入就是非法值：按缺失处理，不落字段（缺省即 "board"）。
     const first = await store.updateProject({
       id: "beta",
       boardView: { groupBy: "status", sortBy: "priority", sortDirection: "asc", layout: "grid" },
     });
-    expect(first.boardView).toEqual({ groupBy: "status", sortBy: "priority", sortDirection: "asc" });
+    expect(activeTaskfoldBoardView(first.boardView)).toEqual({
+      id: "view-1",
+      groupBy: "status",
+      sortBy: "priority",
+      sortDirection: "asc",
+    });
   });
 
   it("protects placement fields and archived project entry points", async () => {

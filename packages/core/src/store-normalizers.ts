@@ -2,10 +2,6 @@ import { randomUUID } from "node:crypto";
 import {
   isValidTaskfoldBoardId,
   TASKFOLD_ATTEMPT_STATUSES,
-  TASKFOLD_BOARD_GROUP_BY,
-  TASKFOLD_BOARD_SORT_BY,
-  TASKFOLD_BOARD_SORT_DIRECTIONS,
-  TASKFOLD_BOARD_VIEW_LAYOUTS,
   TASKFOLD_CARD_KINDS,
   TASKFOLD_DIAGNOSTIC_KINDS,
   TASKFOLD_DIAGNOSTIC_SEVERITIES,
@@ -24,12 +20,7 @@ import {
   type TaskfoldAttachment,
   type TaskfoldAttemptStatus,
   type TaskfoldAutomation,
-  type TaskfoldBoardGroupBy,
   type TaskfoldBoardMetadata,
-  type TaskfoldBoardSortBy,
-  type TaskfoldBoardSortDirection,
-  type TaskfoldBoardViewLayout,
-  type TaskfoldBoardViewSettings,
   type TaskfoldCardKind,
   type TaskfoldClaim,
   type TaskfoldComment,
@@ -191,51 +182,20 @@ export function normalizeBoardMetadata(
   };
 }
 
-export function defaultTaskfoldBoardView(): TaskfoldBoardViewSettings {
-  return { groupBy: "status", sortBy: "priority", sortDirection: "asc" };
-}
+// 看板偏好的形状与规范化搬到了 `board-view.ts`：那份实现保持无 Node 依赖，Control UI 的
+// 浏览器 bundle 直接 import 它（`store-normalizers.ts` 这条链会带进 proper-lockfile）。这里
+// 转出，core 内部与既有调用方照旧。
+import { normalizeBoardView } from "./board-view.js";
 
-export function normalizeBoardView(
-  value: unknown,
-  fallback?: TaskfoldBoardViewSettings,
-): TaskfoldBoardViewSettings {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    if (value === undefined) {
-      return fallback ?? defaultTaskfoldBoardView();
-    }
-    throw new Error("board view must be an object.");
-  }
-  const record = value as Record<string, unknown>;
-  const groupBy =
-    typeof record.groupBy === "string" &&
-    (TASKFOLD_BOARD_GROUP_BY as readonly string[]).includes(record.groupBy)
-      ? (record.groupBy as TaskfoldBoardGroupBy)
-      : fallback?.groupBy ?? "status";
-  const defaultSortBy: TaskfoldBoardSortBy =
-    groupBy === "milestone" ? "manual" : "priority";
-  const sortBy =
-    typeof record.sortBy === "string" &&
-    (TASKFOLD_BOARD_SORT_BY as readonly string[]).includes(record.sortBy)
-      ? (record.sortBy as TaskfoldBoardSortBy)
-      : fallback?.groupBy === groupBy
-        ? fallback.sortBy
-        : defaultSortBy;
-  if (groupBy !== "milestone" && sortBy === "manual") {
-    throw new Error("manual sorting is available only when grouping by milestone.");
-  }
-  const sortDirection =
-    typeof record.sortDirection === "string" &&
-    (TASKFOLD_BOARD_SORT_DIRECTIONS as readonly string[]).includes(record.sortDirection)
-      ? (record.sortDirection as TaskfoldBoardSortDirection)
-      : fallback?.sortDirection ?? "asc";
-  // layout 是后加的可选字段：非法/缺失一律回退（缺省 undefined，语义上就是 "board"）。
-  const layout =
-    typeof record.layout === "string" &&
-    (TASKFOLD_BOARD_VIEW_LAYOUTS as readonly string[]).includes(record.layout)
-      ? (record.layout as TaskfoldBoardViewLayout)
-      : fallback?.layout;
-  return { groupBy, sortBy, sortDirection, ...(layout ? { layout } : {}) };
-}
+export {
+  MAX_TASKFOLD_BOARD_VIEWS,
+  TASKFOLD_BOARD_VIEW_ID_PATTERN,
+  TASKFOLD_DEFAULT_BOARD_VIEW_ID,
+  activeTaskfoldBoardView,
+  defaultTaskfoldBoardView,
+  nextTaskfoldBoardViewId,
+  normalizeBoardView,
+} from "./board-view.js";
 
 function normalizeOrchestration(
   value: unknown,

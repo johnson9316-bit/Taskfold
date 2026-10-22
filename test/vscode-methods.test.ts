@@ -328,17 +328,47 @@ describe("projects", () => {
     const repo = initRepo();
     const first = setup([{ name: "alpha", path: repo }]);
     const project = await firstProject(first.methods);
-    const boardView = { groupBy: "status", sortBy: "priority", sortDirection: "desc" };
+    const boardView = {
+      views: [
+        { id: "view-1", groupBy: "status", sortBy: "priority", sortDirection: "desc" },
+        {
+          id: "focus-billing",
+          name: "Billing",
+          filter: { requirementId: "card-uuid" },
+          groupBy: "requirement",
+          sortBy: "updatedAt",
+          sortDirection: "asc",
+          layout: "list",
+        },
+      ],
+      activeViewId: "focus-billing",
+    };
     await first.methods.call("taskfold.projects.boardView.update", { id: project.id, boardView });
     const [stored] = [...first.viewState.values.values()];
+    // 存的是 core 规范化之后的样子：多视图原样保留（旧形状的单份设置则由 core 迁移）。
     expect(stored).toEqual(boardView);
+
+    // 旧形状（VS Code 里存量的单份设置）照样能读：core 就地迁移成多视图。
+    await first.viewState.update(boardViewStateKey((await first.registry.list())[0]!), {
+      groupBy: "status",
+      sortBy: "priority",
+      sortDirection: "asc",
+    });
+    const migrated = await first.methods.call("taskfold.projects.get", { id: project.id });
+    expect((migrated as { project: any }).project.board.boardView).toEqual({
+      views: [{ id: "view-1", groupBy: "status", sortBy: "priority", sortDirection: "asc" }],
+      activeViewId: "view-1",
+    });
 
     // 重开 VS Code：新的 registry（core 的项目注册表是进程内存，已经没了），同一份 workspaceState。
     const registry = new TaskfoldProjectRegistry(() => [{ name: "alpha", path: repo }]);
     const methods = createTaskfoldVscodeMethods({ registry, ui: fakeUi(), viewState: first.viewState, strings });
     await methods.call("taskfold.projects.list");
     const { project: view } = (await methods.call("taskfold.projects.get", { id: project.id })) as { project: any };
-    expect(view.board.boardView).toEqual(boardView);
+    expect(view.board.boardView).toEqual({
+      views: [{ id: "view-1", groupBy: "status", sortBy: "priority", sortDirection: "asc" }],
+      activeViewId: "view-1",
+    });
     expect(boardViewStateKey((await registry.list())[0]!)).toContain(fs.realpathSync(repo));
   });
 

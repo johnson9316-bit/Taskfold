@@ -1,0 +1,15 @@
+{
+  "id": "5d846fb4-006c-427d-8533-ea6a8e95da36",
+  "boardId": "flowboard",
+  "key": "ai.claude",
+  "section": "project",
+  "source": "ai_system",
+  "type": "path",
+  "title": "CLAUDE",
+  "summary": "AI instruction file.",
+  "target": "./CLAUDE.md",
+  "position": 15000,
+  "system": true,
+  "createdAt": 1792029930012,
+  "updatedAt": 1792029930012
+}

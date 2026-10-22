@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { TaskfoldCard, TaskfoldProjectView } from "@taskfold/core/contract/index.js";
 import { buildGraphModel, type GraphFilter } from "../packages/ui/src/pages/projects/graph-model.ts";
-import { buildMindTree, MIND_GROUP_CAP, resolveMindCreate } from "../packages/ui/src/pages/projects/graph-mind-tree.ts";
+import { buildMindTree, MIND_GROUP_CAP, resolveMindCreate, type MindTreeOptions } from "../packages/ui/src/pages/projects/graph-mind-tree.ts";
 
 const filter: GraphFilter = { query: "", milestoneId: "", status: "", tag: "", relation: "all", focusCardId: "" };
 const labels = { requirements: "Requirements", noMilestone: "Unassigned", status: (value: string) => value };
-const options = { expandedMore: new Set<string>(), toggled: new Set<string>(), isDone: (status: string) => status === "done", moreLabel: (count: number) => `+${count}` };
+const options: MindTreeOptions = { expandedMore: new Set<string>(), toggled: new Set<string>(), isDone: (status: string) => status === "done", moreLabel: (count: number) => `+${count}` };
 function card(id: string, extra: Partial<TaskfoldCard> = {}): TaskfoldCard {
   return { id, title: id, status: "todo", priority: "normal", labels: [], position: 1, createdAt: 1, updatedAt: 1, revision: 1, ...extra };
 }
@@ -16,7 +16,7 @@ function project(cards: TaskfoldCard[]): TaskfoldProjectView {
     cards, statuses: [], statusesConfigured: false,
   } as unknown as TaskfoldProjectView;
 }
-const tree = (cards: TaskfoldCard[], overrides: Partial<typeof options> = {}) =>
+const tree = (cards: TaskfoldCard[], overrides: Partial<MindTreeOptions> = {}) =>
   buildMindTree(buildGraphModel(project(cards), "mindmap", filter, labels), { ...options, ...overrides });
 const under = (requirementId: string): TaskfoldCard["metadata"] =>
   ({ links: [{ id: `l-${requirementId}`, type: "contained_by", targetCardId: requirementId, createdAt: 1 }] }) as TaskfoldCard["metadata"];
@@ -54,6 +54,21 @@ describe("mind tree", () => {
     const opened = tree(cards, { toggled: new Set(["req"]) });
     expect(opened.nodes.find((entry) => entry.id === "req")?.collapsed).toBe(false);
     expect(opened.nodes.map((entry) => entry.id)).toEqual(expect.arrayContaining(["a", "b"]));
+  });
+
+  it("expands to the requested level and numbers the branches", () => {
+    const requirement = card("req", { kind: "requirement", milestoneId: "m1" });
+    const cards = [requirement, card("a", { milestoneId: "m1", metadata: under("req") }), card("b", { milestoneId: "m1" })];
+    const ids = (limit?: number) => tree(cards, { levelLimit: limit }).nodes.map((node) => node.id);
+    expect(ids(1)).toEqual(["project", "milestone:m1"]);
+    expect(ids(2)).toContain("req");
+    expect(ids(2)).not.toContain("a");
+    expect(ids(3)).toContain("a");
+    expect(ids(Infinity)).toContain("a");
+    const full = tree(cards, { levelLimit: Infinity });
+    expect(full.nodes.find((node) => node.id === "project")).toMatchObject({ depth: 0, branch: -1 });
+    expect(full.nodes.find((node) => node.id === "milestone:m1")).toMatchObject({ depth: 1, branch: 0 });
+    expect(full.nodes.find((node) => node.id === "a")).toMatchObject({ depth: 3, branch: 0 });
   });
 
   it("gives every node exactly one parent edge", () => {

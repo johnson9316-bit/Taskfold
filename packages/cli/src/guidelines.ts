@@ -162,8 +162,8 @@ user and do not rename existing items unless asked.
 | \`taskfold init\` | creates \`.taskfold/\` (once per repository) |
 | \`taskfold list [--status s1,s2] [--label l] [--board id] [--include-archived]\` | reads cards |
 | \`taskfold show <id>\` | reads one card, including its notes |
-| \`taskfold create <title...> [--notes t \\| --notes-file f] [--status s] [--priority p] [--labels a,b] [--agent id] [--board id]\` | creates a card |
-| \`taskfold update <id> [--title t] [--status s] [--priority p] [--add-label l] [--remove-label l] [--agent id] [--append-notes t \\| --append-notes-file f]\` | changes only the fields you pass |
+| \`taskfold create <title...> [--notes t \\| --notes-file f] [--status s] [--priority p] [--labels a,b] [--agent id] [--board id] [--kind requirement] [--requirement <id>]\` | creates a card |
+| \`taskfold update <id> [--title t] [--status s] [--priority p] [--add-label l] [--remove-label l] [--agent id] [--requirement <id>] [--append-notes t \\| --append-notes-file f]\` | changes only the fields you pass |
 | \`taskfold update <id> --notes t --expect-revision N\` (or \`--notes-file f\`) | replaces the whole notes body |
 | \`taskfold delete <id>\` | deletes a card permanently (and its images) |
 | \`taskfold attach <id> <file...> [--append-notes]\` | stores image(s) in the card's folder and prints the Markdown to reference them |
@@ -184,13 +184,15 @@ Run \`taskfold <command> --help\` for every flag and more examples.
   \`--status ready\` / \`blocked\` / \`scheduled\` still work: \`update --status ready\` queues a card for dispatch,
   and \`list --status blocked\` lists blocked cards.
 - Priorities: ${TASKFOLD_PRIORITIES.join(", ")}.
-- \`--notes-file -\` / \`--append-notes-file -\` read the text from stdin.
 - Images: \`taskfold attach <id> shot.png\` copies the file to \`.taskfold/attachments/<card uuid>/\`
   and prints \`![shot](../attachments/<card uuid>/<name>.png)\`; paste that line into the notes
   (or pass \`--append-notes\`). The first image upgrades the project to format_version 3 (older
   Taskfold clients then become read-only for it). Only png, jpg, gif, webp, avif and bmp.
-
-## Editing rules
+- Requirements nest: \`--kind requirement\` creates a requirement card, and \`--requirement <id>\`
+  on create / update puts a card under one (\`--requirement ""\` detaches it back to unassigned).
+  The tree stops at 8 levels from the top requirement, and a move that would create a loop is
+  refused. Requirement cards aggregate work: start execution from a leaf task instead.
+- \`--notes-file -\` / \`--append-notes-file -\` read the text from stdin.
 
 1. **Field flags are incremental.** \`update\` changes only the fields you pass and applies
    them to the latest version of the card. No revision is needed; concurrent edits to other

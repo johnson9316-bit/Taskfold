@@ -5,6 +5,7 @@ import type {
   TaskfoldBoardGroupBy,
   TaskfoldBoardSortBy,
   TaskfoldBoardSortDirection,
+  TaskfoldBoardView,
   TaskfoldBoardViewLayout,
   TaskfoldBoardViewSettings,
   TaskfoldBoardSummary,
@@ -34,6 +35,23 @@ import "./graph-canvas.ts";
 import "./graph-mind-canvas.ts";
 import { buildGraphModel, resolveGraphDrop, type GraphFilter, type GraphRelation } from "./graph-model.ts";
 import { resolveMindCreate } from "./graph-mind-tree.ts";
+import {
+  buildRequirementTreeIndex,
+  cardRequirementParentId,
+  flattenRequirementRows,
+  isRequirementCard,
+  requirementProgress,
+  type TaskfoldRequirementTreeIndex,
+} from "./requirement-tree.ts";
+import {
+  clearBoardViewFilter,
+  createBoardView,
+  patchBoardViewEntry,
+  projectBoardViewSettings,
+  removeBoardView,
+  switchBoardView,
+  updateBoardViewEntry,
+} from "./board-views.ts";
 import { t, type TaskfoldLocale } from "../../i18n/index.ts";
 import {
   hydrateMarkdownImages,
@@ -63,6 +81,7 @@ import {
   type TaskfoldCardMark,
 } from "../../lib/statuses.ts";
 import type { TaskfoldStatusRegistry } from "@taskfold/core/status-registry.js";
+import { activeTaskfoldBoardView } from "@taskfold/core/board-view.js";
 import { styleProperties } from "../../lib/style-properties.ts";
 import "../../styles/taskfold-project.css";
 
@@ -120,6 +139,8 @@ export type TaskfoldProjectModal =
       relatedCardId?: string;
     }
   | { kind: "milestone"; milestone?: TaskfoldMilestone }
+  /** 多命名视图（需求/24 §四 P5）：`viewId` 缺省 = 新建视图（带上可选的初始过滤）。 */
+  | { kind: "board-view"; viewId?: string; requirementId?: string }
   | { kind: "document"; document?: TaskfoldProjectDocument }
   | { kind: "card-detail"; cardId: string }
   /** 删除一个状态：用这个状态的卡要先选个去处。 */
@@ -197,6 +218,16 @@ export type TaskfoldProjectUiState = {
   cardMenuOpen: boolean;
   /** 展开了「⋮」菜单的看板列（列 id）。 */
   columnMenuId: string | null;
+  /**
+   * 折叠起来的需求卡（卡片 id）。会话级 UI 状态：不落盘、不写 `boardView`（需求/24 §四 P2/P3），
+   * 看板列内树与列表树共用一份。
+   */
+  collapsedCardIds: Set<string>;
+  /**
+   * 会话级「聚焦某需求子树」（需求/24 §四 P4：「子看板」的轻形态）。即用即走，不保存成视图；
+   * 目标卡被删 / 归档时自动退回不聚焦。null = 没有聚焦。
+   */
+  focusRequirementId: string | null;
   /** 顶栏「全部项目」下拉是否展开。 */
   projectMenuOpen: boolean;
   /** 状态设置页的草稿（改名 / 改类别 / 排序…尚未保存）；null 表示没改过，直接显示项目的状态。 */
@@ -206,6 +237,8 @@ export type TaskfoldProjectUiState = {
   /** 迁移预览（dry-run）的结果；null 表示还没预览。 */
   statusMigration: TaskfoldStatusMigrationReport | null;
   graphMode: "mindmap" | "flow";
+  /** 导图「展开到几级」：0 = 默认规则，1～3，Infinity = 全部。 */
+  graphLevel: number;
   graphZoom: number;
   graphFilter: GraphFilter;
   graphSelectedId: string;
@@ -277,6 +310,8 @@ export type TaskfoldProjectViewController = {
   updateCardStatus: (id: string, status: TaskfoldStatus) => void;
   updateCardAgent: (id: string, agentId: string) => void;
   updateCardPriority: (id: string, priority: TaskfoldPriority) => void;
+  /** 就地改卡片标题（导图 F2）。 */
+  updateCardTitle: (id: string, title: string) => void;
   updateCardLabels: (id: string, labels: string[]) => void;
   addCardComment: (id: string, body: string) => void;
   /** 卡片流转（能力开关 `cardFlow`）：打阻塞标记 / 解除阻塞 / 加入派发队列。 */
@@ -293,6 +328,13 @@ export type TaskfoldProjectViewController = {
   archiveCard: (id: string, archived: boolean) => void;
   moveCardMilestone: (id: string, milestoneId?: string, position?: number) => void;
   moveCardRequirement: (id: string, requirementId?: string) => void;
+  /** 聚焦某个需求子树 / 退出聚焦（传空）——会话态，不落盘。 */
+  focusRequirement: (requirementId?: string) => void;
+  /** 「显示全部」：撤掉会话聚焦，并把当前视图的过滤也清掉（否则视图过滤还在，看着像没生效）。 */
+  clearRequirementFocus: () => void;
+  /** 多命名视图（需求/24 §四 P5）：保存视图表单（新建或改当前视图）、删除一个视图。 */
+  saveBoardView: (data: Record<string, string>) => void;
+  deleteBoardView: (viewId: string) => void;
   moveCardProject: (id: string, boardId: string, milestoneId: string) => void;
   updateBoardView: (boardView: TaskfoldBoardViewSettings) => void;
   setGraphMode: (mode: TaskfoldProjectUiState["graphMode"]) => void;
@@ -381,11 +423,14 @@ export function createTaskfoldProjectUiState(): TaskfoldProjectUiState {
     cardActivityTab: "comments",
     cardMenuOpen: false,
     columnMenuId: null,
+    collapsedCardIds: new Set(),
+    focusRequirementId: null,
     projectMenuOpen: false,
     statusDraft: null,
     statusError: null,
     statusMigration: null,
     graphMode: "mindmap",
+    graphLevel: 0,
     graphZoom: 1,
     graphFilter: { query: "", milestoneId: "", status: "", tag: "", relation: "all", focusCardId: "" },
     graphSelectedId: "",
@@ -405,24 +450,17 @@ function boardName(board: Pick<TaskfoldBoardSummary | TaskfoldBoardMetadata, "id
 }
 
 function boardView(board: TaskfoldBoardMetadata): TaskfoldBoardViewSettings {
-  return board.boardView ?? { groupBy: "status", sortBy: "priority", sortDirection: "asc" };
+  return projectBoardViewSettings(board);
 }
 
-function cardRequirementId(card: TaskfoldCard): string | undefined {
-  return card.metadata?.links?.find(
-    (link) => link.type === "contained_by" && link.targetCardId,
-  )?.targetCardId;
-}
-
-function isRequirementCard(card: TaskfoldCard): boolean {
-  return card.kind === "requirement" || Boolean(
-    card.metadata?.links?.some((link) => link.type === "contains" && link.targetCardId),
-  );
+/** 项目当前生效的视图（需求/24 §四 P5）。 */
+function activeBoardView(board: TaskfoldBoardMetadata): TaskfoldBoardView {
+  return activeTaskfoldBoardView(boardView(board));
 }
 
 function sortBoardCards(
   cards: readonly TaskfoldCard[],
-  view: TaskfoldBoardViewSettings,
+  view: TaskfoldBoardView,
 ): TaskfoldCard[] {
   const multiplier = view.sortDirection === "asc" ? 1 : -1;
   const priorityRank = new Map<TaskfoldPriority, number>([
@@ -908,6 +946,13 @@ type TaskfoldBoardColumn = {
   title: string;
   subtitle?: string;
   cards: TaskfoldCard[];
+  /** 列头徽标的数字；缺省用渲染的行数（需求分组给的是整个子树的大小，不随折叠变化）。 */
+  count?: number;
+  /**
+   * 需求分组下的列内树：卡片 id → 缩进层号 / 子项数 / 是否折叠（需求/24 §四 P2）。
+   * 其他分组不传，列内与以前一样平铺。
+   */
+  tree?: ReadonlyMap<string, { depth: number; childCount: number; collapsed: boolean }>;
   milestone?: TaskfoldMilestone;
   requirement?: TaskfoldCard;
   manualOrder?: { milestoneId?: string; cards: TaskfoldCard[] };
@@ -915,6 +960,10 @@ type TaskfoldBoardColumn = {
   accent?: string;
   onDrop: (cardId: string) => void;
   onCreate: () => void;
+  /** 需求列菜单里的「新建子需求」（需求/24 §四 P2）。 */
+  onCreateChildRequirement?: () => void;
+  /** 需求列菜单里的「聚焦此需求」（需求/24 §四 P4）。 */
+  onFocusRequirement?: () => void;
   /** 列底就地新建时附带的字段（状态 / 里程碑 / 需求 / 负责人）。 */
   quickCreate: Record<string, string>;
 };
@@ -949,10 +998,166 @@ function renderCardLabels(labels: readonly string[]) {
   `;
 }
 
+/**
+ * 当前渲染范围里的顶层需求（会变成看板列）：本身没有父需求，或者父需求还在项目里、只是被聚焦
+ * 滤出了本次渲染（需求/24 §四 P4：聚焦到子需求时它就是范围里的顶层）。父需求已归档 / 已不在项目
+ * 里的情况不算顶层——那属于既有边界（归档需求下子项不可见，需求/24 §六 R4），留给 card-70 决定。
+ */
+function isRequirementScopeRoot(
+  card: TaskfoldCard,
+  tree: TaskfoldRequirementTreeIndex,
+  renderedIds: ReadonlySet<string>,
+): boolean {
+  if (!isRequirementCard(card)) {
+    return false;
+  }
+  const parentId = cardRequirementParentId(card);
+  return !parentId || (tree.cardsById.has(parentId) && !renderedIds.has(parentId));
+}
+
+/** 折叠 / 展开一张需求卡（会话级状态，看板列内树与列表树共用）。 */
+function toggleRequirementCollapsed(controller: TaskfoldProjectViewController, cardId: string) {
+  const { collapsedCardIds } = controller.state;
+  if (collapsedCardIds.has(cardId)) {
+    collapsedCardIds.delete(cardId);
+  } else {
+    collapsedCardIds.add(cardId);
+  }
+  controller.requestUpdate();
+}
+
+/**
+ * 会话级聚焦（需求/24 §四 P4）真正生效的目标：目标卡被删 / 归档 / 根本不是需求卡时返回
+ * `undefined`，退回不聚焦——宁可按完整板渲染，也不要甩给用户一块空板。
+ */
+export function resolveRequirementFocus(
+  focusId: string | null,
+  tree: TaskfoldRequirementTreeIndex,
+): string | undefined {
+  if (!focusId) {
+    return undefined;
+  }
+  const card = tree.cardsById.get(focusId);
+  return card && isRequirementCard(card) ? card.id : undefined;
+}
+
+/** 只留下聚焦需求的子树（它自己 + 全部后代）；没聚焦时原样返回。 */
+export function applyRequirementFocus(
+  cards: readonly TaskfoldCard[],
+  tree: TaskfoldRequirementTreeIndex,
+  focusId: string | undefined,
+): TaskfoldCard[] {
+  if (!focusId) {
+    return [...cards];
+  }
+  const keep = new Set<string>([focusId, ...tree.descendantsOf(focusId).map((card) => card.id)]);
+  return cards.filter((card) => keep.has(card.id));
+}
+
+/**
+ * 聚焦条：祖先链（可点着往上退层）+ 当前需求 + x/y + 退出。会话级聚焦（P4）旁边还给一个
+ * 「保存为视图」，把它固化成一个命名视图（P5 的过渡）。
+ */
+function renderRequirementFocusBar(
+  controller: TaskfoldProjectViewController,
+  tree: TaskfoldRequirementTreeIndex,
+  focusId: string,
+  source: "session" | "view",
+) {
+  const project = controller.state.project;
+  const focusCard = tree.cardsById.get(focusId);
+  if (!project || !focusCard) {
+    return nothing;
+  }
+  const registry = statusRegistryOf(project);
+  const progress = requirementProgress(tree, focusId, registry);
+  return html`
+    <div class="taskfold-project__focus-bar" role="status">
+      <span class="taskfold-project__focus-label">${t("taskfoldProject.focusedRequirement")}</span>
+      ${tree.ancestorsOf(focusId).map(
+        (ancestor) => html`
+          <span class="taskfold-project__breadcrumb-entry">
+            <button
+              type="button"
+              title=${ancestor.title}
+              @click=${() => controller.focusRequirement(ancestor.id)}
+            >${ancestor.title}</button>
+            <span class="taskfold-project__breadcrumb-separator" aria-hidden="true">/</span>
+          </span>
+        `,
+      )}
+      <strong>${focusCard.title}</strong>
+      ${progress.total > 0
+        ? html`<small class="taskfold-project__progress">${t("taskfoldProject.requirementProgress", {
+            done: String(progress.done),
+            total: String(progress.total),
+          })}</small>`
+        : nothing}
+      ${source === "session"
+        ? html`
+            <button
+              class="tf-btn"
+              type="button"
+              @click=${() =>
+                controller.openModal({ kind: "board-view", requirementId: focusId })}
+            >${t("taskfoldProject.saveFocusAsView")}</button>
+          `
+        : nothing}
+      <button class="tf-btn" type="button" @click=${() => controller.clearRequirementFocus()}>
+        ${t("taskfoldProject.exitFocus")}
+      </button>
+    </div>
+  `;
+}
+
+/** 视图切换器（需求/24 §四 P5，TAPD 式多命名视图）：选择、新建、设置（改名 / 过滤 / 删除）。 */
+function renderBoardViewSwitcher(
+  controller: TaskfoldProjectViewController,
+  settings: TaskfoldBoardViewSettings,
+  view: TaskfoldBoardView,
+) {
+  return html`
+    <div class="taskfold-project__view-switcher">
+      <label>
+        ${t("taskfoldProject.view")}
+        <select
+          @change=${(event: Event) =>
+            controller.updateBoardView(
+              switchBoardView(settings, (event.currentTarget as HTMLSelectElement).value),
+            )}
+        >
+          ${settings.views.map(
+            (entry, index) => html`
+              <option value=${entry.id} .selected=${entry.id === view.id}>
+                ${entry.name?.trim() || t("taskfoldProject.viewDefault", { index: String(index + 1) })}
+              </option>
+            `,
+          )}
+        </select>
+      </label>
+      <button
+        class="tf-btn"
+        type="button"
+        title=${t("taskfoldProject.newView")}
+        @click=${() => controller.openModal({ kind: "board-view" })}
+      >${t("taskfoldProject.newView")}</button>
+      <button
+        class="tf-btn"
+        type="button"
+        @click=${() => controller.openModal({ kind: "board-view", viewId: view.id })}
+      >${t("taskfoldProject.viewSettings")}</button>
+    </div>
+  `;
+}
+
 function renderCard(
   controller: TaskfoldProjectViewController,
   card: TaskfoldCard,
-  options: { manualOrder?: { milestoneId?: string; cards: TaskfoldCard[] } } = {},
+  options: {
+    manualOrder?: { milestoneId?: string; cards: TaskfoldCard[] };
+    /** 需求分组下的列内树位置（缩进层号、子项数、折叠态）；其他分组不传。 */
+    tree?: { depth: number; childCount: number; collapsed: boolean };
+  } = {},
 ) {
   const { state } = controller;
   const project = state.project;
@@ -971,7 +1176,8 @@ function renderCard(
   const nextCard = orderedCards[cardIndex + 1];
   return html`
     <article
-      class="taskfold-project__card ${archived ? "tf-is-archived" : ""} ${isRequirementCard(card) ? "tf-is-requirement" : ""} ${finished ? "tf-is-done" : ""} ${state.draggedCardId === card.id ? "tf-is-dragging" : ""}"
+      class="taskfold-project__card ${archived ? "tf-is-archived" : ""} ${isRequirementCard(card) ? "tf-is-requirement" : ""} ${finished ? "tf-is-done" : ""} ${options.tree && options.tree.depth > 0 ? "tf-is-nested" : ""} ${state.draggedCardId === card.id ? "tf-is-dragging" : ""}"
+      style=${options.tree ? `--tf-depth: ${options.tree.depth}` : nothing}
       draggable=${!archived && !isProjectArchived}
       @dragstart=${(event: DragEvent) => {
         state.draggedCardId = card.id;
@@ -986,23 +1192,53 @@ function renderCard(
       }}
       @dragover=${(event: DragEvent) => event.preventDefault()}
       @drop=${(event: DragEvent) => {
-        // 只有手动排序（里程碑分组）才在卡片上处理落点；其余情况让事件冒泡到列，由列处理跨列移动。
-        if (!options.manualOrder) {
+        // 手动排序（里程碑分组）在卡片上处理落点：落到某张卡前面。
+        if (options.manualOrder) {
+          event.preventDefault();
+          event.stopPropagation();
+          state.dragOverColumnId = null;
+          const id = event.dataTransfer?.getData("text/plain") || state.draggedCardId;
+          if (id && id !== card.id) {
+            controller.moveCardMilestone(
+              id,
+              options.manualOrder.milestoneId,
+              Math.max(0, card.position - 1),
+            );
+          }
           return;
         }
-        event.preventDefault();
-        event.stopPropagation();
-        state.dragOverColumnId = null;
-        const id = event.dataTransfer?.getData("text/plain") || state.draggedCardId;
-        if (id && id !== card.id) {
-          controller.moveCardMilestone(
-            id,
-            options.manualOrder.milestoneId,
-            Math.max(0, card.position - 1),
-          );
+        // 需求分组：落到某张需求卡上 = 挂到它下面（只移这一张，不做整捆拖拽，需求/24 R3）。
+        // 落在普通任务卡上不处理，冒泡到列（= 挂到该列顶层需求）。
+        if (options.tree && isRequirementCard(card)) {
+          event.preventDefault();
+          event.stopPropagation();
+          state.dragOverColumnId = null;
+          const id = event.dataTransfer?.getData("text/plain") || state.draggedCardId;
+          if (id && id !== card.id) {
+            // 落进折叠起来的卡里会让卡片"消失"：落点先自动展开。
+            state.collapsedCardIds.delete(card.id);
+            controller.moveCardRequirement(id, card.id);
+            controller.requestUpdate();
+          }
         }
       }}
     >
+      ${options.tree && options.tree.childCount > 0
+        ? html`
+            <button
+              class="taskfold-project__card-collapse"
+              type="button"
+              aria-expanded=${!options.tree.collapsed}
+              aria-label=${t(
+                options.tree.collapsed ? "taskfoldProject.expand" : "taskfoldProject.collapse",
+              )}
+              title=${t(
+                options.tree.collapsed ? "taskfoldProject.expand" : "taskfoldProject.collapse",
+              )}
+              @click=${() => toggleRequirementCollapsed(controller, card.id)}
+            >${options.tree.collapsed ? "▸" : "▾"}</button>
+          `
+        : nothing}
       <input
         class="taskfold-project__card-check"
         type="checkbox"
@@ -1241,7 +1477,7 @@ function renderColumn(controller: TaskfoldProjectViewController, params: Taskfol
               >${params.title}</button>
             `
           : html`<h2>${params.title}</h2>`}
-        <span class="taskfold-project__column-count">${params.cards.length}</span>
+        <span class="taskfold-project__column-count">${params.count ?? params.cards.length}</span>
         ${milestone && milestone.state !== "active" && params.subtitle
           ? html`<span class="taskfold-project__column-state">${params.subtitle}</span>`
           : nothing}
@@ -1277,6 +1513,31 @@ function renderColumn(controller: TaskfoldProjectViewController, params: Taskfol
                       params.onCreate();
                     }}
                   >${t("taskfoldProject.newCard")}</button>
+                  ${params.onCreateChildRequirement
+                    ? html`
+                        <button
+                          type="button"
+                          role="menuitem"
+                          ?disabled=${!controller.connected || projectArchived || (milestone && milestone.state !== "active")}
+                          @click=${() => {
+                            closeMenu();
+                            params.onCreateChildRequirement?.();
+                          }}
+                        >${t("taskfoldProject.newSubRequirement")}</button>
+                      `
+                    : nothing}
+                  ${params.onFocusRequirement
+                    ? html`
+                        <button
+                          type="button"
+                          role="menuitem"
+                          @click=${() => {
+                            closeMenu();
+                            params.onFocusRequirement?.();
+                          }}
+                        >${t("taskfoldProject.focusRequirement")}</button>
+                      `
+                    : nothing}
                   ${milestone
                     ? html`
                         <button
@@ -1343,7 +1604,12 @@ function renderColumn(controller: TaskfoldProjectViewController, params: Taskfol
       </header>
       <div class="taskfold-project__card-list">
         ${params.cards.length
-          ? params.cards.map((card) => renderCard(controller, card, { manualOrder: params.manualOrder }))
+          ? params.cards.map((card) =>
+              renderCard(controller, card, {
+                manualOrder: params.manualOrder,
+                tree: params.tree?.get(card.id),
+              }),
+            )
           : html`<p class="taskfold-project__empty-column">${t("taskfoldProject.emptyColumn")}</p>`}
         ${renderQuickAdd(
           controller,
@@ -1355,17 +1621,38 @@ function renderColumn(controller: TaskfoldProjectViewController, params: Taskfol
   `;
 }
 
-/** 列表视图：与看板同一份卡片（同一个 `project.cards`），换成表格渲染；排序与看板控件共用。 */
-function renderCardList(controller: TaskfoldProjectViewController, cards: readonly TaskfoldCard[]) {
+/**
+ * 列表视图：与看板同一份卡片（同一个 `project.cards`），换成表格渲染；排序与看板控件共用。
+ * 行按需求子树缩进嵌套（需求/24 §四 P3），折叠状态与看板列内树共用一份会话级状态。
+ */
+function renderCardList(
+  controller: TaskfoldProjectViewController,
+  cards: readonly TaskfoldCard[],
+  sort: (cards: readonly TaskfoldCard[]) => TaskfoldCard[],
+) {
   const project = controller.state.project;
   if (!project) {
     return nothing;
   }
   const registry = statusRegistryOf(project);
   const milestones = new Map(project.milestones.map((milestone) => [milestone.id, milestone]));
+  const tree = buildRequirementTreeIndex(cards);
+  const renderedIds = new Set(cards.map((card) => card.id));
+  // 顶层行 = 父需求不在本次渲染里的卡（含无父、以及被聚焦滤掉祖先的）；父需求悬空或已归档的
+  // 也当顶层，列表视图不藏卡。
+  const roots = cards.filter((card) => {
+    const parentId = cardRequirementParentId(card);
+    return !parentId || !renderedIds.has(parentId);
+  });
+  const rows = flattenRequirementRows({
+    index: tree,
+    roots,
+    sort,
+    collapsed: controller.state.collapsedCardIds,
+  });
   return html`
     <section class="taskfold-project__list" aria-label=${t("taskfoldProject.list")}>
-      ${cards.length === 0
+      ${rows.length === 0
         ? html`<p class="taskfold-project__empty-column">${t("taskfoldProject.emptyColumn")}</p>`
         : html`
             <table>
@@ -1384,7 +1671,13 @@ function renderCardList(controller: TaskfoldProjectViewController, cards: readon
                 </tr>
               </thead>
               <tbody>
-                ${cards.map((card) => renderCardListRow(controller, card, registry, milestones))}
+                ${rows.map((row) =>
+                  renderCardListRow(controller, row.card, registry, milestones, {
+                    depth: row.depth,
+                    childCount: row.childCount,
+                    collapsed: row.collapsed,
+                  }),
+                )}
               </tbody>
             </table>
           `}
@@ -1397,6 +1690,7 @@ function renderCardListRow(
   card: TaskfoldCard,
   registry: TaskfoldStatusRegistry,
   milestones: ReadonlyMap<string, TaskfoldMilestone>,
+  tree: { depth: number; childCount: number; collapsed: boolean },
 ) {
   const archived = isArchivedCard(card);
   const isProjectArchived = Boolean(controller.state.project?.board.archivedAt);
@@ -1422,7 +1716,19 @@ function renderCardListRow(
         />
       </td>
       <td class="taskfold-project__list-number">${card.displayId ?? "—"}</td>
-      <td class="taskfold-project__list-title">
+      <td class="taskfold-project__list-title" style=${`--tf-depth: ${tree.depth}`}>
+        ${tree.childCount > 0
+          ? html`
+              <button
+                class="taskfold-project__card-collapse"
+                type="button"
+                aria-expanded=${!tree.collapsed}
+                aria-label=${t(tree.collapsed ? "taskfoldProject.expand" : "taskfoldProject.collapse")}
+                title=${t(tree.collapsed ? "taskfoldProject.expand" : "taskfoldProject.collapse")}
+                @click=${() => toggleRequirementCollapsed(controller, card.id)}
+              >${tree.collapsed ? "▸" : "▾"}</button>
+            `
+          : nothing}
         <button
           type="button"
           @click=${() => controller.openModal({ kind: "card-detail", cardId: card.id })}
@@ -1447,10 +1753,18 @@ function renderBoard(controller: TaskfoldProjectViewController) {
   if (!project) {
     return nothing;
   }
-  const view = boardView(project.board);
+  const settings = boardView(project.board);
+  const view = activeTaskfoldBoardView(settings);
   // 列表视图缺省关：旧数据没有 layout 字段，缺省语义就是 "board"。
   const layout = view.layout ?? "board";
-  const cards = project.cards.filter((card) => !isArchivedCard(card));
+  const visible = project.cards.filter((card) => !isArchivedCard(card));
+  // 需求树用完整可见集建：聚焦只影响渲染哪些卡，不影响祖先链 / 子项的解析。
+  const tree = buildRequirementTreeIndex(visible);
+  // 会话级聚焦（P4）优先于视图过滤（P5）：一个"即用即走"，一个是存下来的视图。
+  const sessionFocusId = resolveRequirementFocus(state.focusRequirementId, tree);
+  const focusId =
+    sessionFocusId ?? resolveRequirementFocus(view.filter?.requirementId ?? null, tree);
+  const cards = applyRequirementFocus(visible, tree, focusId);
   const columns: TaskfoldBoardColumn[] = [];
   const sorted = (items: readonly TaskfoldCard[]) => sortBoardCards(items, view);
   if (view.groupBy === "milestone") {
@@ -1488,36 +1802,49 @@ function renderBoard(controller: TaskfoldProjectViewController) {
       });
     }
   } else if (view.groupBy === "requirement") {
-    const requirements = cards.filter(
-      (card) => isRequirementCard(card) && !cardRequirementId(card),
+    // 列 = 顶层需求；列内按子树缩进嵌套渲染（需求/24 §四 P2，R3 树形缩进）。
+    const renderedIds = new Set(cards.map((card) => card.id));
+    const requirements = cards.filter((card) => isRequirementScopeRoot(card, tree, renderedIds));
+    // 未归属 = 没挂父需求的执行卡；挂在归档需求下的子项维持既有行为：不出现（需求/24 §六 R4）。
+    const unassigned = cards.filter(
+      (card) => !isRequirementCard(card) && !cardRequirementParentId(card),
     );
-    const byRequirement = new Map<string | undefined, TaskfoldCard[]>();
-    for (const card of cards) {
-      if (isRequirementCard(card)) {
-        continue;
-      }
-      const requirementId = cardRequirementId(card);
-      const current = byRequirement.get(requirementId) ?? [];
-      current.push(card);
-      byRequirement.set(requirementId, current);
-    }
     columns.push({
       id: "unassigned",
       title: t("taskfoldProject.unassigned"),
       subtitle: t("taskfoldProject.unassignedRequirementHelp"),
-      cards: sorted(byRequirement.get(undefined) ?? []),
+      cards: sorted(unassigned),
       onDrop: (id) => controller.moveCardRequirement(id),
       onCreate: () => controller.openModal({ kind: "card" }),
       quickCreate: {},
     });
     for (const requirement of requirements) {
+      const rows = flattenRequirementRows({
+        index: tree,
+        roots: tree.childrenOf(requirement.id),
+        sort: sorted,
+        collapsed: state.collapsedCardIds,
+      });
+      const progress = requirementProgress(tree, requirement.id, statusRegistryOf(project));
       columns.push({
         id: requirement.id,
         title: requirement.title,
-        subtitle: t("taskfoldProject.cards", {
-          count: String((byRequirement.get(requirement.id) ?? []).length),
-        }),
-        cards: sorted(byRequirement.get(requirement.id) ?? []),
+        subtitle:
+          progress.total > 0
+            ? t("taskfoldProject.requirementProgress", {
+                done: String(progress.done),
+                total: String(progress.total),
+              })
+            : undefined,
+        cards: rows.map((row) => row.card),
+        // 徽标显示整个子树的大小（含折叠起来的），不随折叠变化；进度副标题再给 x/y。
+        count: progress.total,
+        tree: new Map(
+          rows.map((row) => [
+            row.card.id,
+            { depth: row.depth, childCount: row.childCount, collapsed: row.collapsed },
+          ]),
+        ),
         requirement,
         onDrop: (id) => controller.moveCardRequirement(id, requirement.id),
         onCreate: () =>
@@ -1526,6 +1853,14 @@ function renderBoard(controller: TaskfoldProjectViewController) {
             requirementId: requirement.id,
             milestoneId: requirement.milestoneId,
           }),
+        onCreateChildRequirement: () =>
+          controller.openModal({
+            kind: "card",
+            cardKind: "requirement",
+            requirementId: requirement.id,
+            milestoneId: requirement.milestoneId,
+          }),
+        onFocusRequirement: () => controller.focusRequirement(requirement.id),
         quickCreate: {
           requirementId: requirement.id,
           ...(requirement.milestoneId ? { milestoneId: requirement.milestoneId } : {}),
@@ -1582,6 +1917,7 @@ function renderBoard(controller: TaskfoldProjectViewController) {
           <p>${project.board.currentObjective || project.board.description || project.board.id}</p>
         </div>
         <div class="taskfold-project__board-controls">
+          ${renderBoardViewSwitcher(controller, settings, view)}
           <div class="taskfold-project__segmented" role="group" aria-label=${t("taskfoldProject.viewMode")}>
             ${BOARD_LAYOUTS.map(
               (mode) => html`
@@ -1589,7 +1925,9 @@ function renderBoard(controller: TaskfoldProjectViewController) {
                   type="button"
                   class=${mode === layout ? "tf-is-active" : ""}
                   aria-pressed=${mode === layout ? "true" : "false"}
-                  @click=${() => mode !== layout && controller.updateBoardView({ ...view, layout: mode })}
+                  @click=${() =>
+                    mode !== layout &&
+                    controller.updateBoardView(patchBoardViewEntry(settings, view.id, { layout: mode }))}
                 >${t(mode === "board" ? "taskfoldProject.board" : "taskfoldProject.list")}</button>
               `,
             )}
@@ -1605,11 +1943,18 @@ function renderBoard(controller: TaskfoldProjectViewController) {
                         aria-pressed=${groupBy === view.groupBy ? "true" : "false"}
                         @click=${() =>
                           groupBy !== view.groupBy &&
-                          controller.updateBoardView({
-                            groupBy,
-                            sortBy: groupBy === "milestone" ? view.sortBy : view.sortBy === "manual" ? "priority" : view.sortBy,
-                            sortDirection: view.sortDirection,
-                          })}
+                          controller.updateBoardView(
+                            patchBoardViewEntry(settings, view.id, {
+                              groupBy,
+                              // 手动排序只在里程碑分组下有意义（core 同样校验）：切走时换成优先级。
+                              sortBy:
+                                groupBy === "milestone"
+                                  ? view.sortBy
+                                  : view.sortBy === "manual"
+                                    ? "priority"
+                                    : view.sortBy,
+                            }),
+                          )}
                       >${t(`taskfoldProject.groupBy${groupBy[0].toUpperCase()}${groupBy.slice(1)}`)}</button>
                     `,
                   )}
@@ -1620,10 +1965,11 @@ function renderBoard(controller: TaskfoldProjectViewController) {
             ${t("taskfoldProject.sortBy")}
             <select
               @change=${(event: Event) =>
-                controller.updateBoardView({
-                  ...view,
-                  sortBy: (event.currentTarget as HTMLSelectElement).value as TaskfoldBoardSortBy,
-                })}
+                controller.updateBoardView(
+                  patchBoardViewEntry(settings, view.id, {
+                    sortBy: (event.currentTarget as HTMLSelectElement).value as TaskfoldBoardSortBy,
+                  }),
+                )}
             >
               ${BOARD_SORTS.filter((sortBy) => view.groupBy === "milestone" || sortBy !== "manual").map(
                 (sortBy) =>
@@ -1635,10 +1981,12 @@ function renderBoard(controller: TaskfoldProjectViewController) {
             ${t("taskfoldProject.sortDirection")}
             <select
               @change=${(event: Event) =>
-                controller.updateBoardView({
-                  ...view,
-                  sortDirection: (event.currentTarget as HTMLSelectElement).value as TaskfoldBoardSortDirection,
-                })}
+                controller.updateBoardView(
+                  patchBoardViewEntry(settings, view.id, {
+                    sortDirection: (event.currentTarget as HTMLSelectElement)
+                      .value as TaskfoldBoardSortDirection,
+                  }),
+                )}
             >
               ${BOARD_SORT_DIRECTIONS.map(
                 (direction) =>
@@ -1696,8 +2044,11 @@ function renderBoard(controller: TaskfoldProjectViewController) {
       ${project.board.archivedAt
         ? html`<div class="tf-callout">${t("taskfoldProject.projectArchived")}</div>`
         : nothing}
+      ${focusId
+        ? renderRequirementFocusBar(controller, tree, focusId, sessionFocusId ? "session" : "view")
+        : nothing}
       ${layout === "list"
-        ? renderCardList(controller, sorted(cards))
+        ? renderCardList(controller, cards, sorted)
         : html`
             <div class="taskfold-project__kanban" aria-label=${t("taskfoldProject.board")} ${ref(fitToViewport)}>
               ${columns.map((column) => renderColumn(controller, column))}
@@ -1737,7 +2088,7 @@ function renderGraph(controller: TaskfoldProjectViewController) {
       controller.openModal({
         kind: "card",
         milestoneId: selectedCard.milestoneId,
-        requirementId: cardRequirementId(selectedCard),
+        requirementId: cardRequirementParentId(selectedCard),
         relatedCardId: selectedCard.id,
       });
     } else if (selected?.id.startsWith("milestone:") && selected.id !== "milestone:none") {
@@ -1775,6 +2126,12 @@ function renderGraph(controller: TaskfoldProjectViewController) {
             <button class=${state.graphMode === "flow" ? "tf-is-active" : ""} type="button"
               @click=${() => controller.setGraphMode("flow")}>${t("taskfoldProject.flowChart")}</button>
           </div>
+          ${state.graphMode === "mindmap" ? html`
+            <div class="taskfold-project__graph-mode" role="group" aria-label=${t("taskfoldProject.graphLevel")}>
+              ${[[0, t("taskfoldProject.graphLevelDefault")], [1, t("taskfoldProject.graphLevelN", { n: "1" })], [2, t("taskfoldProject.graphLevelN", { n: "2" })], [3, t("taskfoldProject.graphLevelN", { n: "3" })], [Infinity, t("taskfoldProject.graphLevelAll")]].map(([level, label]) => html`
+                <button class=${state.graphLevel === level ? "tf-is-active" : ""} type="button" aria-pressed=${state.graphLevel === level ? "true" : "false"} title=${t("taskfoldProject.graphLevel")}
+                  @click=${() => { state.graphLevel = level as number; controller.requestUpdate(); }}>${label}</button>`)}
+            </div>` : nothing}
           <button class="taskfold-project__icon-button" type="button" title=${t("taskfoldProject.zoomOut")} aria-label=${t("taskfoldProject.zoomOut")}
             @click=${(event: Event) => canvas(event)?.zoomBy(0.8)}>−</button>
           <button class="taskfold-project__icon-button" type="button" title=${t("taskfoldProject.fitGraph")} aria-label=${t("taskfoldProject.fitGraph")}
@@ -1818,11 +2175,13 @@ function renderGraph(controller: TaskfoldProjectViewController) {
       ${model.truncated ? html`<div class="tf-callout">${t("taskfoldProject.graphLimitReached")}</div>` : nothing}
       ${state.graphMode === "flow" && model.nodes.length > 0 && currentEdges.length === 0
         ? html`<div class="tf-callout">${t("taskfoldProject.graphNoRelations")}</div>` : nothing}
-      <div class="taskfold-project__graph-workspace">
+      <div class="taskfold-project__graph-workspace ${state.graphMode === "mindmap" ? "tf-mind-mode" : ""}">
         <div class="taskfold-project__graph-viewport">
           ${state.graphMode === "mindmap" ? html`
             <taskfold-graph-mind-canvas
-              .model=${model} .editable=${editable} .categoryOf=${(status: string) => statusRegistryOf(project).category(status) ?? ""}
+              .model=${model} .editable=${editable} .level=${state.graphLevel} .categoryOf=${(status: string) => statusRegistryOf(project).category(status) ?? ""}
+              @graph-rename=${(event: CustomEvent<{ id: string; title: string }>) => controller.updateCardTitle(event.detail.id, event.detail.title)}
+              @graph-level=${(event: CustomEvent<{ level: number }>) => { state.graphLevel = event.detail.level; controller.requestUpdate(); }}
               @graph-select=${onSelect} @graph-error=${onError} @graph-open=${onOpen} @graph-drop=${onDrop}
               @graph-create=${(event: CustomEvent<{ parentId: string; title: string }>) => {
                 const owner = resolveMindCreate(project, event.detail.parentId);
@@ -1837,6 +2196,7 @@ function renderGraph(controller: TaskfoldProjectViewController) {
               @graph-select=${onSelect} @graph-error=${onError} @graph-open=${onOpen} @graph-drop=${onDrop}
             ></taskfold-graph-canvas>`}
         </div>
+        ${state.graphMode === "mindmap" ? nothing : html`
         <aside class="taskfold-project__graph-inspector">
           <strong>${selected?.title ?? t("taskfoldProject.graphSelectNode")}</strong>
           ${selectedCard ? html`<small>${statusLabel(selectedCard.status, statusRegistryOf(project), t)} · ${selectedCard.priority} · ${selected?.childCount ?? 0}</small>` : nothing}
@@ -1873,6 +2233,7 @@ function renderGraph(controller: TaskfoldProjectViewController) {
               </div>
             </div>` : nothing}
         </aside>
+        `}
       </div>
       <p class="taskfold-project__graph-legend">${t("taskfoldProject.graphLegend")}</p>
     </section>
@@ -2588,6 +2949,7 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
       ${state.error ? html`<div class="tf-callout tf-danger" role="alert">${state.error}</div>` : nothing}
       <div class="taskfold-project__detail-body taskfold-project__detail-layout">
         <div class="taskfold-project__detail-main">
+          ${renderRequirementBreadcrumb(controller, card)}
           ${controller.cardEditingEnabled && state.cardDraft?.cardId === card.id
             ? renderCardEditForm(controller, state.cardDraft)
             : html`
@@ -2595,7 +2957,7 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
                 ${card.notes
                   ? html`<article class="taskfold-markdown taskfold-project__detail-notes" ${hydrateMarkdownImages(controller.cardImages.resolve)}>${renderTaskfoldMarkdown(card.notes)}</article>`
                   : html`<p class="taskfold-project__detail-empty">${t("taskfoldProject.noNotes")}</p>`}
-                ${controller.cardEditingEnabled || controller.openCardFileEnabled
+                ${controller.cardEditingEnabled || controller.openCardFileEnabled || isRequirementCard(card)
                   ? html`
                       <div class="taskfold-project__inline-actions">
                         ${controller.cardEditingEnabled
@@ -2619,10 +2981,21 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
                               >${t("taskfoldProject.openCardFile")}</button>
                             `
                           : nothing}
+                        ${isRequirementCard(card)
+                          ? html`
+                              <button
+                                class="tf-btn"
+                                type="button"
+                                data-taskfold-action="focus-requirement"
+                                @click=${() => controller.focusRequirement(card.id)}
+                              >${t("taskfoldProject.focusRequirement")}</button>
+                            `
+                          : nothing}
                       </div>
                     `
                   : nothing}
               `}
+          ${renderSubRequirements(controller, card)}
           ${renderExecutionSection(controller, card)}
           ${renderDeliverySection(controller, card)}
           ${renderSourceReferenceSection(controller, card)}
@@ -2741,6 +3114,87 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
         </button>
       </footer>
     </div>
+  `;
+}
+
+/**
+ * 需求面包屑：沿 `contained_by` 链的祖先链（可点击跳到那一张）+ 当前卡。祖先链是前端现算的
+ * （需求/24 §四 P3），没有父需求时整块不渲染。
+ */
+function renderRequirementBreadcrumb(controller: TaskfoldProjectViewController, card: TaskfoldCard) {
+  const project = controller.state.project;
+  if (!project) {
+    return nothing;
+  }
+  const ancestors = buildRequirementTreeIndex(project.cards).ancestorsOf(card.id);
+  if (ancestors.length === 0) {
+    return nothing;
+  }
+  return html`
+    <nav class="taskfold-project__breadcrumb" aria-label=${t("taskfoldProject.parentRequirement")}>
+      ${ancestors.map(
+        (ancestor) => html`
+          <span class="taskfold-project__breadcrumb-entry">
+            <button
+              type="button"
+              title=${ancestor.title}
+              @click=${() => controller.openModal({ kind: "card-detail", cardId: ancestor.id })}
+            >${ancestor.title}</button>
+            <span class="taskfold-project__breadcrumb-separator" aria-hidden="true">/</span>
+          </span>
+        `,
+      )}
+      <span class="taskfold-project__breadcrumb-current">${card.title}</span>
+    </nav>
+  `;
+}
+
+/**
+ * 「子需求」区（需求/24 §四 P3）：直接子项列表 + 每项自己的 x/y，点进去看那一张；标题上给这张
+ * 卡的总进度（含全部后代，不含自己）。只在需求卡上渲染。
+ */
+function renderSubRequirements(controller: TaskfoldProjectViewController, card: TaskfoldCard) {
+  const project = controller.state.project;
+  if (!project || !isRequirementCard(card)) {
+    return nothing;
+  }
+  const registry = statusRegistryOf(project);
+  const tree = buildRequirementTreeIndex(project.cards);
+  const progress = requirementProgress(tree, card.id, registry);
+  const children = tree.childrenOf(card.id);
+  return html`
+    <section class="taskfold-project__detail-section taskfold-project__sub-requirements">
+      <h3>
+        ${t("taskfoldProject.subRequirements")}
+        ${progress.total > 0
+          ? html`<small class="taskfold-project__progress">${t("taskfoldProject.requirementProgress", {
+              done: String(progress.done),
+              total: String(progress.total),
+            })}</small>`
+          : nothing}
+      </h3>
+      ${children.length
+        ? html`
+            <ul>
+              ${children.map((child) => {
+                const childProgress = requirementProgress(tree, child.id, registry);
+                return html`
+                  <li>
+                    <button
+                      type="button"
+                      @click=${() => controller.openModal({ kind: "card-detail", cardId: child.id })}
+                    >${child.title}</button>
+                    <small>${statusLabel(displayStatusId(child, registry), registry, t)}</small>
+                    ${isRequirementCard(child) && childProgress.total > 0
+                      ? html`<small class="taskfold-project__progress">${childProgress.done}/${childProgress.total}</small>`
+                      : nothing}
+                  </li>
+                `;
+              })}
+            </ul>
+          `
+        : html`<p class="taskfold-project__detail-empty">${t("taskfoldProject.noSubRequirements")}</p>`}
+    </section>
   `;
 }
 
@@ -3340,6 +3794,82 @@ function renderExecutionStartModal(
   `;
 }
 
+/**
+ * 视图表单（需求/24 §四 P5）：新建或改当前视图——名字 + 「只看某需求子树」。
+ * 分组 / 排序 / 布局不在表单里：它们在看板控件上改，直接落在当前视图。
+ */
+function renderBoardViewModal(
+  controller: TaskfoldProjectViewController,
+  modal: Extract<TaskfoldProjectModal, { kind: "board-view" }>,
+) {
+  const project = controller.state.project;
+  if (!project) {
+    return nothing;
+  }
+  const settings = boardView(project.board);
+  const view = modal.viewId ? settings.views.find((entry) => entry.id === modal.viewId) : undefined;
+  const tree = buildRequirementTreeIndex(project.cards.filter((card) => !isArchivedCard(card)));
+  const requirements = project.cards
+    .filter((card) => !isArchivedCard(card) && isRequirementCard(card))
+    .map((card) => ({
+      id: card.id,
+      label: [...tree.ancestorsOf(card.id).map((ancestor) => ancestor.title), card.title].join(" / "),
+    }))
+    .toSorted((left, right) => left.label.localeCompare(right.label));
+  const selectedRequirementId =
+    modal.requirementId ?? view?.filter?.requirementId ?? "";
+  return html`
+    <form
+      class="taskfold-project__modal-panel"
+      @submit=${(event: SubmitEvent) => {
+        event.preventDefault();
+        controller.saveBoardView(readForm(event));
+      }}
+    >
+      <header>
+        <h2>${view ? t("taskfoldProject.viewSettings") : t("taskfoldProject.newView")}</h2>
+      </header>
+      <input type="hidden" name="viewId" value=${view?.id ?? ""} />
+      <label>
+        ${t("taskfoldProject.viewName")}
+        <input name="name" maxlength="60" .value=${view?.name ?? ""} />
+      </label>
+      <label>
+        ${t("taskfoldProject.viewFilter")}
+        <select name="requirementId">
+          <option value="" ?selected=${!selectedRequirementId}>
+            ${t("taskfoldProject.viewFilterAll")}
+          </option>
+          ${requirements.map(
+            (requirement) => html`
+              <option value=${requirement.id} ?selected=${requirement.id === selectedRequirementId}>
+                ${requirement.label}
+              </option>
+            `,
+          )}
+        </select>
+      </label>
+      <footer>
+        ${view && settings.views.length > 1
+          ? html`
+              <button
+                class="tf-btn"
+                type="button"
+                @click=${() => controller.deleteBoardView(view.id)}
+              >${t("taskfoldProject.deleteView")}</button>
+            `
+          : nothing}
+        <button class="tf-btn" type="button" @click=${controller.closeModal}>
+          ${t("common.cancel")}
+        </button>
+        <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${controller.state.busy}>
+          ${t("taskfoldProject.saveView")}
+        </button>
+      </footer>
+    </form>
+  `;
+}
+
 function renderModal(controller: TaskfoldProjectViewController) {
   const { modal, project } = controller.state;
   if (!modal) {
@@ -3357,6 +3887,13 @@ function renderModal(controller: TaskfoldProjectViewController) {
           ${renderCardDetail(controller, card)}
         </openclaw-modal-dialog>`
       : nothing;
+  }
+  if (modal.kind === "board-view") {
+    return html`
+      <openclaw-modal-dialog @click=${closeOnBackdrop} @modal-cancel=${controller.closeModal}>
+        ${renderBoardViewModal(controller, modal)}
+      </openclaw-modal-dialog>
+    `;
   }
   if (modal.kind === "status-delete") {
     return html`
@@ -3892,7 +4429,7 @@ export function renderTaskfoldProjects(controller: TaskfoldProjectViewController
                   ? renderTrash(controller)
                   : renderDocuments(controller);
   return html`
-    <section class="taskfold-project">
+    <section class="taskfold-project" translate="no" lang=${controller.locale}>
       <div class="taskfold-project__topbar">
         <div class="taskfold-project__brand">
           <strong>taskfold</strong>

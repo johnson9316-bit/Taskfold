@@ -4,6 +4,7 @@ import type {
   TaskfoldProjectView,
   TaskfoldStatus,
 } from "@taskfold/core/contract/index.js";
+import { activeTaskfoldBoardView } from "@taskfold/core/board-view.js";
 
 export type GraphMode = "mindmap" | "flow";
 export type GraphRelation = "contains" | "parent" | "blocks" | "relates_to";
@@ -83,7 +84,7 @@ export function buildGraphModel(
     : [];
   const edges: GraphEdge[] = [];
   const groups = new Map<string, string>();
-  const groupBy = project.board.boardView?.groupBy ?? "milestone";
+  const groupBy = activeTaskfoldBoardView(project.board.boardView).groupBy;
   const groupFor = (card: TaskfoldCard): { id: string; title: string } => {
     if (groupBy === "status") return { id: `status:${card.status}`, title: labels.status(card.status) };
     if (groupBy === "requirement") return { id: "group:requirements", title: labels.requirements };
@@ -157,7 +158,7 @@ export function resolveGraphDrop(
 ): GraphDropAction | null {
   const source = project.cards.find((card) => card.id === sourceId);
   if (!source || isRequirement(source)) return null;
-  const groupBy = project.board.boardView?.groupBy ?? "milestone";
+  const groupBy = activeTaskfoldBoardView(project.board.boardView).groupBy;
   const target = project.cards.find((card) => card.id === targetId);
   let action: GraphDropAction | null = null;
   if (target) {

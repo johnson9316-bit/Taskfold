@@ -18,6 +18,14 @@ import {
 } from "./host.ts";
 import { i18n, type TaskfoldLocale } from "./i18n/index.ts";
 import { createCardImageClient, createDocumentImageClient, isPendingImageRef } from "./lib/card-images.ts";
+import { activeTaskfoldBoardView } from "@taskfold/core/board-view.js";
+import {
+  clearBoardViewFilter,
+  createBoardView,
+  projectBoardViewSettings,
+  removeBoardView,
+  updateBoardViewEntry,
+} from "./pages/projects/board-views.ts";
 import {
   createTaskfoldProjectUiState,
   renderTaskfoldProjects,
@@ -312,6 +320,8 @@ class TaskfoldProjectHost extends LitElement {
   private selectProject(id: string, options: { syncRoute?: boolean } = {}) {
     this.state.selectedProjectId = id;
     this.state.screen = "board";
+    // 聚焦是上一个项目的会话态，切项目就撤掉（目标卡在这个项目里可能根本不存在）。
+    this.state.focusRequirementId = null;
     this.state.documents = [];
     this.state.selectedDocumentId = null;
     this.state.documentPreview = null;
@@ -625,6 +635,11 @@ class TaskfoldProjectHost extends LitElement {
     }, { closeModal: false });
   }
 
+  private updateCardTitle(id: string, title: string) {
+    const next = title.trim();
+    if (next) this.patchCard(id, { title: next });
+  }
+
   private updateCardPriority(id: string, priority: TaskfoldPriority) {
     this.patchCard(id, { priority });
   }
@@ -840,6 +855,63 @@ class TaskfoldProjectHost extends LitElement {
         ...(requirementId ? { requirementId } : {}),
       });
     }, { closeModal: false });
+  }
+
+  /**
+   * 聚焦某个需求子树 / 退出聚焦（需求/24 §四 P4，「子看板」的轻形态）：纯会话态，不写 `boardView`、
+   * 不发给宿主；从详情或列菜单里点，顺手关掉弹窗并切到看板。
+   */
+  private focusRequirement(requirementId?: string) {
+    this.closeModal();
+    this.state.focusRequirementId = requirementId ?? null;
+    if (requirementId) {
+      this.state.screen = "board";
+    }
+    this.requestUpdate();
+  }
+
+  /**
+   * 「显示全部」：撤掉会话聚焦，并把当前视图的过滤也清掉。只清会话态的话，视图自身的过滤还在，
+   * 用户会觉得按钮没生效。过滤是偏好数据（不动卡片），改了随视图一起存。
+   */
+  private clearRequirementFocus() {
+    this.state.focusRequirementId = null;
+    const project = this.state.project;
+    if (project) {
+      const settings = projectBoardViewSettings(project.board);
+      const active = activeTaskfoldBoardView(settings);
+      if (active.filter) {
+        this.updateBoardView(clearBoardViewFilter(settings, active.id));
+      }
+    }
+    this.requestUpdate();
+  }
+
+  /** 视图表单（新建 / 改当前视图）：名字与「只看某需求子树」整体覆盖，提交后成为当前视图。 */
+  private saveBoardView(data: Record<string, string>) {
+    const project = this.state.project;
+    if (!project) {
+      return;
+    }
+    const settings = projectBoardViewSettings(project.board);
+    const patch = { name: data.name ?? "", requirementId: data.requirementId ?? "" };
+    const viewId = data.viewId?.trim();
+    const next = viewId ? updateBoardViewEntry(settings, viewId, patch) : createBoardView(settings, patch).settings;
+    this.updateBoardView(next);
+    this.closeModal();
+  }
+
+  /** 删一个视图；只剩一个视图时不动（界面也会把删除按钮藏起来）。 */
+  private deleteBoardView(viewId: string) {
+    const project = this.state.project;
+    if (!project) {
+      return;
+    }
+    const next = removeBoardView(projectBoardViewSettings(project.board), viewId);
+    if (next) {
+      this.updateBoardView(next);
+    }
+    this.closeModal();
   }
 
   private updateBoardView(boardView: TaskfoldBoardViewSettings) {
@@ -1541,6 +1613,7 @@ class TaskfoldProjectHost extends LitElement {
       updateCardStatus: (id, status) => this.updateCardStatus(id, status),
       updateCardAgent: (id, agentId) => this.updateCardAgent(id, agentId),
       updateCardPriority: (id, priority) => this.updateCardPriority(id, priority),
+      updateCardTitle: (id, title) => this.updateCardTitle(id, title),
       updateCardLabels: (id, labels) => this.updateCardLabels(id, labels),
       addCardComment: (id, body) => this.addCardComment(id, body),
       blockCard: (id, reason) => this.blockCard(id, reason),
@@ -1556,6 +1629,10 @@ class TaskfoldProjectHost extends LitElement {
       moveCardMilestone: (id, milestoneId, position) =>
         this.moveCardMilestone(id, milestoneId, position),
       moveCardRequirement: (id, requirementId) => this.moveCardRequirement(id, requirementId),
+      focusRequirement: (requirementId) => this.focusRequirement(requirementId),
+      clearRequirementFocus: () => this.clearRequirementFocus(),
+      saveBoardView: (data) => this.saveBoardView(data),
+      deleteBoardView: (viewId) => this.deleteBoardView(viewId),
       moveCardProject: (id, boardId, milestoneId) =>
         this.moveCardProject(id, boardId, milestoneId),
       updateBoardView: (boardView) => this.updateBoardView(boardView),

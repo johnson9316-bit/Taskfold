@@ -52,6 +52,7 @@ import {
   cardBoardId,
   cardParentIds,
   cardRequirementId,
+  cardRequirementPosition,
   cardSessionKey,
   compareCards,
   isRequirementCard,
@@ -76,6 +77,7 @@ import {
 import {
   MAX_CARD_COMMENTS,
   MAX_CARD_WORKER_LOGS,
+  MAX_REQUIREMENT_DEPTH,
   nextTaskfoldCardRevision,
   POSITION_STEP,
 } from "./store-constants.js";
@@ -1647,6 +1649,39 @@ export class TaskfoldCoreStore {
     );
   }
 
+  /**
+   * 需求挂载的层级校验（需求/24 §三 R2，放在 detach 之前做，校验失败不改动任何卡）：
+   *
+   * - **防环**：沿 `contained_by` 链从目标需求上行，链中不得出现被挂卡（写法参照
+   *   {@link linkCardsDirect} 的 "dependency link would create a cycle."）。上行时按
+   *   已访问集合截断——旧数据可能带着别处写入的环，这里只保证自己不死循环。
+   * - **深度**：最顶层需求到被挂子树的最深后代不得超过 {@link MAX_REQUIREMENT_DEPTH} 层，
+   *   所以被挂的整棵子树一起算（把一棵深树挂到深处同样超限，而不是只算这一张卡）。
+   */
+  private async assertRequirementMountAllowed(
+    child: TaskfoldCard,
+    requirement: TaskfoldCard,
+  ): Promise<void> {
+    const cardsById = new Map((await this.list()).map((card) => [card.id, card]));
+    const seen = new Set<string>([requirement.id]);
+    let ancestorId = cardRequirementId(requirement);
+    while (ancestorId && !seen.has(ancestorId)) {
+      if (ancestorId === child.id) {
+        throw new Error("requirement link would create a cycle.");
+      }
+      seen.add(ancestorId);
+      const ancestor = cardsById.get(ancestorId);
+      ancestorId = ancestor ? cardRequirementId(ancestor) : undefined;
+    }
+    const target = cardRequirementPosition(requirement.id, cardsById);
+    const mounted = cardRequirementPosition(child.id, cardsById);
+    if (target.level + mounted.height > MAX_REQUIREMENT_DEPTH) {
+      throw new Error(
+        `requirement nesting cannot exceed ${MAX_REQUIREMENT_DEPTH} levels from the top requirement.`,
+      );
+    }
+  }
+
   protected async setCardRequirementDirect(
     childId: string,
     requirementId: string | undefined,
@@ -1656,9 +1691,6 @@ export class TaskfoldCoreStore {
     const child = await this.get(childId);
     if (!child) {
       throw new Error(`card not found: ${childId}`);
-    }
-    if (isRequirementCard(child)) {
-      throw new Error("requirement cards cannot be assigned to another requirement.");
     }
     const boardId = cardBoardId(child);
     if (await this.isProjectArchived(boardId)) {
@@ -1712,9 +1744,7 @@ export class TaskfoldCoreStore {
     if (cardBoardId(requirement) !== boardId) {
       throw new Error("requirement must belong to the same project.");
     }
-    if (cardRequirementId(requirement)) {
-      throw new Error("nested requirements are not supported.");
-    }
+    await this.assertRequirementMountAllowed(child, requirement);
     assertCanMutateClaimedCard(requirement, scope);
 
     if (currentRequirementId && currentRequirementId !== requirement.id) {

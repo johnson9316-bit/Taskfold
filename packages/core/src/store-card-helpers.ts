@@ -618,6 +618,46 @@ export function isRequirementCard(card: TaskfoldCard): boolean {
   return card.kind === "requirement" || cardRequirementChildIds(card).length > 0;
 }
 
+/**
+ * 一张卡在需求层级里的位置（需求/24 §三）：`level` 是层号（沿 `contained_by` 上行数祖先，
+ * 顶层需求 = 1），`height` 是它自己的子树高度（沿 `contains` 下行，只有自己 = 1）。
+ * 两者相加减一就是「这张卡挂在某层下面之后，整棵子树最深的那一层」的输入，供挂载时做
+ * 深度校验（`store-core.ts`）。链或树上已经有环（旧数据可能带着）时按已访问集合截断，
+ * 不会死循环。
+ */
+export function cardRequirementPosition(
+  cardId: string,
+  cardsById: ReadonlyMap<string, TaskfoldCard>,
+): { level: number; height: number } {
+  let level = 1;
+  const chain = new Set<string>([cardId]);
+  let currentId = cardId;
+  for (;;) {
+    const current = cardsById.get(currentId);
+    const parentId = current ? cardRequirementId(current) : undefined;
+    if (!parentId || chain.has(parentId)) {
+      break;
+    }
+    chain.add(parentId);
+    currentId = parentId;
+    level += 1;
+  }
+  const visited = new Set<string>();
+  const height = (id: string): number => {
+    if (visited.has(id)) {
+      return 0;
+    }
+    visited.add(id);
+    const card = cardsById.get(id);
+    if (!card) {
+      return 0;
+    }
+    const children = cardRequirementChildIds(card);
+    return children.length === 0 ? 1 : 1 + Math.max(...children.map(height));
+  };
+  return { level, height: height(cardId) };
+}
+
 export function latestRunningAttempt(card: TaskfoldCard): TaskfoldRunAttempt | undefined {
   return card.metadata?.attempts?.findLast((attempt) => attempt.status === "running");
 }

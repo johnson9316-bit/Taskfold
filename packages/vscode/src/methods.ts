@@ -32,6 +32,7 @@ import { splitCardRuntime } from "@taskfold/core/file-store-card-runtime.js";
 import { findCardFilePath } from "@taskfold/core/file-store-cards.js";
 import { createMarkdownCardCodec } from "@taskfold/core/file-store-codec.js";
 import { TaskfoldRevisionConflictError } from "@taskfold/core/store-core.js";
+import { defaultTaskfoldBoardView, normalizeBoardView } from "@taskfold/core/board-view.js";
 import { normalizeDelivery } from "@taskfold/core/store-normalizers.js";
 import type { TaskfoldExtensionStrings } from "./l10n.js";
 import type { TaskfoldWebviewError } from "@taskfold/ui/protocol.js";
@@ -139,17 +140,29 @@ export function createTaskfoldVscodeMethods(deps: {
   const boardView = (project: TaskfoldVscodeProject) =>
     viewState.get<TaskfoldBoardViewSettings>(boardViewStateKey(project));
 
+  /**
+   * 前端拿到的一律是多视图形状（需求/24 §四 P5）：`workspaceState` 里可能存着旧版那份单份设置，
+   * 就地迁移（读旧写新）；值坏掉时退回默认视图，而不是把整个面板拖下水。
+   */
+  function normalizedBoardView(value: TaskfoldBoardViewSettings): TaskfoldBoardViewSettings {
+    try {
+      return normalizeBoardView(value);
+    } catch {
+      return defaultTaskfoldBoardView();
+    }
+  }
+
   function presentBoard<T extends TaskfoldBoardMetadata | TaskfoldBoardSummary>(
     project: TaskfoldVscodeProject,
     board: T,
   ): T {
-    const view = boardView(project) ?? board.boardView;
+    const stored = boardView(project) ?? board.boardView;
     return {
       ...board,
       id: project.key,
       name: project.name,
       description: board.description ?? projectRootDir(project),
-      ...(view ? { boardView: view } : {}),
+      ...(stored ? { boardView: normalizedBoardView(stored) } : {}),
     };
   }
 

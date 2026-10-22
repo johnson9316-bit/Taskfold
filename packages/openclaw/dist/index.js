@@ -2458,7 +2458,7 @@ function secondsToDurationMs(seconds) {
 function addTaskfoldDurationMs(now, durationMs) {
   return resolveExpiresAtMsFromDurationMs(durationMs, { nowMs: now }) ?? MAX_DATE_TIMESTAMP_MS;
 }
-var POSITION_STEP, MAX_CARDS, MAX_CARD_EVENTS, MAX_CARD_ATTEMPTS, MAX_CARD_COMMENTS, MAX_CARD_LINKS, MAX_CARD_PROOF, MAX_CARD_ARTIFACTS, MAX_CARD_ATTACHMENTS, MAX_ATTACHMENT_ENTRIES, MAX_CARD_WORKER_LOGS, MAX_ATTACHMENT_BYTES, MAX_CARD_DIAGNOSTICS, MAX_CARD_NOTIFICATIONS, MAX_CARD_METADATA_BYTES, DEFAULT_CLAIM_TTL_MS, READY_STRANDED_MS, RUNNING_HEARTBEAT_STALE_MS, BLOCKED_TOO_LONG_MS, CLAIM_RECLAIM_MS, TASKFOLD_INITIAL_CARD_REVISION, TASKFOLD_PROMPT_VERSION;
+var POSITION_STEP, MAX_CARDS, MAX_CARD_EVENTS, MAX_CARD_ATTEMPTS, MAX_CARD_COMMENTS, MAX_CARD_LINKS, MAX_CARD_PROOF, MAX_CARD_ARTIFACTS, MAX_CARD_ATTACHMENTS, MAX_ATTACHMENT_ENTRIES, MAX_CARD_WORKER_LOGS, MAX_ATTACHMENT_BYTES, MAX_CARD_DIAGNOSTICS, MAX_CARD_NOTIFICATIONS, MAX_CARD_METADATA_BYTES, MAX_REQUIREMENT_DEPTH, DEFAULT_CLAIM_TTL_MS, READY_STRANDED_MS, RUNNING_HEARTBEAT_STALE_MS, BLOCKED_TOO_LONG_MS, CLAIM_RECLAIM_MS, TASKFOLD_INITIAL_CARD_REVISION, TASKFOLD_PROMPT_VERSION;
 var init_store_constants = __esm({
   "../core/src/store-constants.ts"() {
     "use strict";
@@ -2478,6 +2478,7 @@ var init_store_constants = __esm({
     MAX_CARD_DIAGNOSTICS = 12;
     MAX_CARD_NOTIFICATIONS = 20;
     MAX_CARD_METADATA_BYTES = 24 * 1024;
+    MAX_REQUIREMENT_DEPTH = 8;
     DEFAULT_CLAIM_TTL_MS = 30 * 60 * 1e3;
     READY_STRANDED_MS = 60 * 60 * 1e3;
     RUNNING_HEARTBEAT_STALE_MS = 20 * 60 * 1e3;
@@ -5197,6 +5198,155 @@ var init_workspace_path = __esm({
   }
 });
 
+// ../core/src/board-view.ts
+function defaultTaskfoldBoardView() {
+  return {
+    views: [
+      {
+        id: TASKFOLD_DEFAULT_BOARD_VIEW_ID,
+        groupBy: "status",
+        sortBy: "priority",
+        sortDirection: "asc"
+      }
+    ],
+    activeViewId: TASKFOLD_DEFAULT_BOARD_VIEW_ID
+  };
+}
+function activeTaskfoldBoardView(value) {
+  const settings2 = value;
+  const views = Array.isArray(settings2?.views) ? settings2.views : [];
+  const usable = views.filter(
+    (view) => Boolean(view) && typeof view === "object" && typeof view.id === "string"
+  );
+  if (usable.length === 0) {
+    return defaultTaskfoldBoardView().views[0];
+  }
+  return usable.find((view) => view.id === settings2?.activeViewId) ?? usable[0];
+}
+function taskfoldBoardViews(settings2) {
+  const views = settings2?.views;
+  return Array.isArray(views) ? views : [];
+}
+function nextTaskfoldBoardViewId(usedIds) {
+  const used = new Set(usedIds);
+  for (let index = 1; index <= MAX_TASKFOLD_BOARD_VIEWS * 10; index += 1) {
+    const candidate = `view-${index}`;
+    if (!used.has(candidate)) {
+      return candidate;
+    }
+  }
+  return `view-${MAX_TASKFOLD_BOARD_VIEWS * 10 + 1}`;
+}
+function normalizeBoardViewFilter(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return void 0;
+  }
+  const requirementId = value.requirementId;
+  if (typeof requirementId !== "string") {
+    return void 0;
+  }
+  const trimmed = requirementId.trim();
+  return trimmed ? { requirementId: trimmed.slice(0, 200) } : void 0;
+}
+function normalizeTaskfoldBoardViewEntry(value, fallback, options = {}) {
+  const keepMissingOptional = options.keepMissingOptional === true;
+  const groupBy = typeof value.groupBy === "string" && TASKFOLD_BOARD_GROUP_BY.includes(value.groupBy) ? value.groupBy : fallback.groupBy;
+  const defaultSortBy = groupBy === "milestone" ? "manual" : "priority";
+  const sortBy = typeof value.sortBy === "string" && TASKFOLD_BOARD_SORT_BY.includes(value.sortBy) ? value.sortBy : fallback.groupBy === groupBy ? fallback.sortBy : defaultSortBy;
+  if (groupBy !== "milestone" && sortBy === "manual") {
+    throw new Error("manual sorting is available only when grouping by milestone.");
+  }
+  const sortDirection = typeof value.sortDirection === "string" && TASKFOLD_BOARD_SORT_DIRECTIONS.includes(value.sortDirection) ? value.sortDirection : fallback.sortDirection;
+  const layout = typeof value.layout === "string" && TASKFOLD_BOARD_VIEW_LAYOUTS.includes(value.layout) ? value.layout : keepMissingOptional ? fallback.layout : void 0;
+  const name = typeof value.name === "string" && value.name.trim() ? value.name.trim().slice(0, MAX_BOARD_VIEW_NAME) : keepMissingOptional ? fallback.name : void 0;
+  const filter = Object.hasOwn(value, "filter") ? normalizeBoardViewFilter(value.filter) : keepMissingOptional ? fallback.filter : void 0;
+  return {
+    id: fallback.id,
+    ...name ? { name } : {},
+    ...filter ? { filter } : {},
+    groupBy,
+    sortBy,
+    sortDirection,
+    ...layout ? { layout } : {}
+  };
+}
+function normalizeBoardView(value, fallback) {
+  const existing = normalizeBoardViewSettings(fallback ?? defaultTaskfoldBoardView());
+  if (value === void 0) {
+    return existing;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("board view must be an object.");
+  }
+  const record = value;
+  if (!Object.hasOwn(record, "views")) {
+    const active = activeTaskfoldBoardView(existing);
+    const next = normalizeTaskfoldBoardViewEntry(record, active, { keepMissingOptional: true });
+    return {
+      views: existing.views.map((view) => view.id === active.id ? next : view),
+      activeViewId: existing.activeViewId
+    };
+  }
+  if (!Array.isArray(record.views) || record.views.length === 0) {
+    throw new Error("board view must have at least one view.");
+  }
+  if (record.views.length > MAX_TASKFOLD_BOARD_VIEWS) {
+    throw new Error(`board view supports at most ${MAX_TASKFOLD_BOARD_VIEWS} views.`);
+  }
+  const rawViews = record.views;
+  const seen = /* @__PURE__ */ new Set();
+  const views = rawViews.map((entry, index) => {
+    const fallbackView = existing.views[index] ?? activeTaskfoldBoardView(existing);
+    const raw = entry && typeof entry === "object" && !Array.isArray(entry) ? entry : {};
+    const requestedId = typeof raw.id === "string" && TASKFOLD_BOARD_VIEW_ID_PATTERN.test(raw.id) ? raw.id : void 0;
+    const fallbackId = existing.views[index]?.id;
+    const candidateId = requestedId && !seen.has(requestedId) ? requestedId : fallbackId && !seen.has(fallbackId) ? fallbackId : nextTaskfoldBoardViewId([...seen, ...existing.views.map((view) => view.id)]);
+    seen.add(candidateId);
+    return normalizeTaskfoldBoardViewEntry(raw, { ...fallbackView, id: candidateId });
+  });
+  const activeViewId = typeof record.activeViewId === "string" && views.some((view) => view.id === record.activeViewId) ? record.activeViewId : views[0].id;
+  return { views, activeViewId };
+}
+function normalizeBoardViewSettings(value) {
+  const views = taskfoldBoardViews(value);
+  if (views.length === 0) {
+    const legacy = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    return {
+      views: [
+        normalizeTaskfoldBoardViewEntry(legacy, defaultTaskfoldBoardView().views[0], {
+          keepMissingOptional: true
+        })
+      ],
+      activeViewId: TASKFOLD_DEFAULT_BOARD_VIEW_ID
+    };
+  }
+  const seen = /* @__PURE__ */ new Set();
+  const normalized2 = views.filter((view) => Boolean(view) && typeof view === "object").slice(0, MAX_TASKFOLD_BOARD_VIEWS).map((view) => {
+    const candidateId = typeof view.id === "string" && TASKFOLD_BOARD_VIEW_ID_PATTERN.test(view.id) && !seen.has(view.id) ? view.id : nextTaskfoldBoardViewId(seen);
+    seen.add(candidateId);
+    return normalizeTaskfoldBoardViewEntry(view, {
+      ...defaultTaskfoldBoardView().views[0],
+      id: candidateId
+    });
+  });
+  if (normalized2.length === 0) {
+    return defaultTaskfoldBoardView();
+  }
+  const activeViewId = typeof value.activeViewId === "string" && normalized2.some((view) => view.id === value.activeViewId) ? value.activeViewId : normalized2[0].id;
+  return { views: normalized2, activeViewId };
+}
+var TASKFOLD_DEFAULT_BOARD_VIEW_ID, TASKFOLD_BOARD_VIEW_ID_PATTERN, MAX_TASKFOLD_BOARD_VIEWS, MAX_BOARD_VIEW_NAME;
+var init_board_view = __esm({
+  "../core/src/board-view.ts"() {
+    "use strict";
+    init_contract();
+    TASKFOLD_DEFAULT_BOARD_VIEW_ID = "view-1";
+    TASKFOLD_BOARD_VIEW_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,39}$/;
+    MAX_TASKFOLD_BOARD_VIEWS = 20;
+    MAX_BOARD_VIEW_NAME = 60;
+  }
+});
+
 // ../core/src/store-normalizers.ts
 import { randomUUID as randomUUID3 } from "node:crypto";
 function normalizeOptionalString(value) {
@@ -5270,27 +5420,6 @@ function normalizeBoardMetadata(input, fallback, now = Date.now()) {
     updatedAt: now,
     ...archivedAt ? { archivedAt } : {}
   };
-}
-function defaultTaskfoldBoardView() {
-  return { groupBy: "status", sortBy: "priority", sortDirection: "asc" };
-}
-function normalizeBoardView(value, fallback) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    if (value === void 0) {
-      return fallback ?? defaultTaskfoldBoardView();
-    }
-    throw new Error("board view must be an object.");
-  }
-  const record = value;
-  const groupBy = typeof record.groupBy === "string" && TASKFOLD_BOARD_GROUP_BY.includes(record.groupBy) ? record.groupBy : fallback?.groupBy ?? "status";
-  const defaultSortBy = groupBy === "milestone" ? "manual" : "priority";
-  const sortBy = typeof record.sortBy === "string" && TASKFOLD_BOARD_SORT_BY.includes(record.sortBy) ? record.sortBy : fallback?.groupBy === groupBy ? fallback.sortBy : defaultSortBy;
-  if (groupBy !== "milestone" && sortBy === "manual") {
-    throw new Error("manual sorting is available only when grouping by milestone.");
-  }
-  const sortDirection = typeof record.sortDirection === "string" && TASKFOLD_BOARD_SORT_DIRECTIONS.includes(record.sortDirection) ? record.sortDirection : fallback?.sortDirection ?? "asc";
-  const layout = typeof record.layout === "string" && TASKFOLD_BOARD_VIEW_LAYOUTS.includes(record.layout) ? record.layout : fallback?.layout;
-  return { groupBy, sortBy, sortDirection, ...layout ? { layout } : {} };
 }
 function normalizeOrchestration(value, fallback) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -6441,6 +6570,8 @@ var init_store_normalizers = __esm({
     init_file_store_card_images();
     init_workspace_path();
     init_status_registry();
+    init_board_view();
+    init_board_view();
   }
 });
 
@@ -6860,6 +6991,35 @@ function cardRequirementChildIds(card) {
 }
 function isRequirementCard(card) {
   return card.kind === "requirement" || cardRequirementChildIds(card).length > 0;
+}
+function cardRequirementPosition(cardId, cardsById) {
+  let level = 1;
+  const chain = /* @__PURE__ */ new Set([cardId]);
+  let currentId = cardId;
+  for (; ; ) {
+    const current = cardsById.get(currentId);
+    const parentId = current ? cardRequirementId(current) : void 0;
+    if (!parentId || chain.has(parentId)) {
+      break;
+    }
+    chain.add(parentId);
+    currentId = parentId;
+    level += 1;
+  }
+  const visited = /* @__PURE__ */ new Set();
+  const height = (id) => {
+    if (visited.has(id)) {
+      return 0;
+    }
+    visited.add(id);
+    const card = cardsById.get(id);
+    if (!card) {
+      return 0;
+    }
+    const children = cardRequirementChildIds(card);
+    return children.length === 0 ? 1 : 1 + Math.max(...children.map(height));
+  };
+  return { level, height: height(cardId) };
 }
 function latestRunningAttempt(card) {
   return card.metadata?.attempts?.findLast((attempt) => attempt.status === "running");
@@ -12122,13 +12282,39 @@ var TaskfoldCoreStore = class {
       async () => await this.setCardRequirementDirect(childId, requirementId, Date.now(), scope)
     );
   }
+  /**
+   * 需求挂载的层级校验（需求/24 §三 R2，放在 detach 之前做，校验失败不改动任何卡）：
+   *
+   * - **防环**：沿 `contained_by` 链从目标需求上行，链中不得出现被挂卡（写法参照
+   *   {@link linkCardsDirect} 的 "dependency link would create a cycle."）。上行时按
+   *   已访问集合截断——旧数据可能带着别处写入的环，这里只保证自己不死循环。
+   * - **深度**：最顶层需求到被挂子树的最深后代不得超过 {@link MAX_REQUIREMENT_DEPTH} 层，
+   *   所以被挂的整棵子树一起算（把一棵深树挂到深处同样超限，而不是只算这一张卡）。
+   */
+  async assertRequirementMountAllowed(child, requirement) {
+    const cardsById = new Map((await this.list()).map((card) => [card.id, card]));
+    const seen = /* @__PURE__ */ new Set([requirement.id]);
+    let ancestorId = cardRequirementId(requirement);
+    while (ancestorId && !seen.has(ancestorId)) {
+      if (ancestorId === child.id) {
+        throw new Error("requirement link would create a cycle.");
+      }
+      seen.add(ancestorId);
+      const ancestor = cardsById.get(ancestorId);
+      ancestorId = ancestor ? cardRequirementId(ancestor) : void 0;
+    }
+    const target = cardRequirementPosition(requirement.id, cardsById);
+    const mounted = cardRequirementPosition(child.id, cardsById);
+    if (target.level + mounted.height > MAX_REQUIREMENT_DEPTH) {
+      throw new Error(
+        `requirement nesting cannot exceed ${MAX_REQUIREMENT_DEPTH} levels from the top requirement.`
+      );
+    }
+  }
   async setCardRequirementDirect(childId, requirementId, now = Date.now(), scope) {
     const child = await this.get(childId);
     if (!child) {
       throw new Error(`card not found: ${childId}`);
-    }
-    if (isRequirementCard(child)) {
-      throw new Error("requirement cards cannot be assigned to another requirement.");
     }
     const boardId = cardBoardId(child);
     if (await this.isProjectArchived(boardId)) {
@@ -12180,9 +12366,7 @@ var TaskfoldCoreStore = class {
     if (cardBoardId(requirement) !== boardId) {
       throw new Error("requirement must belong to the same project.");
     }
-    if (cardRequirementId(requirement)) {
-      throw new Error("nested requirements are not supported.");
-    }
+    await this.assertRequirementMountAllowed(child, requirement);
     assertCanMutateClaimedCard(requirement, scope);
     if (currentRequirementId && currentRequirementId !== requirement.id) {
       await detach(currentRequirementId);

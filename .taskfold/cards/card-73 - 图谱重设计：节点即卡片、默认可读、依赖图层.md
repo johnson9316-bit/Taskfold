@@ -4,7 +4,7 @@ title: 图谱重设计：节点即卡片、默认可读、依赖图层
 status: todo
 assignee: []
 created_date: '2026-10-16 06:16'
-updated_date: '2026-10-16 07:07'
+updated_date: '2026-10-16 11:22'
 labels:
   - 图谱
 dependencies: []
@@ -75,6 +75,30 @@ ordinal: 3000
         "type": "contains",
         "createdAt": 1792134434831,
         "targetCardId": "8fdffd09-befb-4d0a-8a41-1e8be81508c3"
+      },
+      {
+        "id": "403959f0-aaf7-4274-9959-73e09e763b18",
+        "type": "contains",
+        "createdAt": 1792149768950,
+        "targetCardId": "4c1090d9-96ce-4b35-8744-7b43e9f9f769"
+      },
+      {
+        "id": "d833b069-7388-410c-80a1-757a69790112",
+        "type": "contains",
+        "createdAt": 1792149769037,
+        "targetCardId": "2df9997a-a2e0-4305-b38d-a6f5df98d0bc"
+      },
+      {
+        "id": "2bb1fb77-dd03-42c6-9e33-df08a294562d",
+        "type": "contains",
+        "createdAt": 1792149769128,
+        "targetCardId": "73f91312-2686-4e09-abd3-dccdf483e1a2"
+      },
+      {
+        "id": "d5537e21-b6cb-48b1-86dc-4ceedd6060df",
+        "type": "contains",
+        "createdAt": 1792149769220,
+        "targetCardId": "132f3323-5786-4fa0-8bf9-c4760bf6e4e8"
       }
     ],
     "automation": {

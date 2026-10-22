@@ -374,6 +374,19 @@
   padding-block: 2px;
 }
 
+/* 视图切换器（需求/24 §四 P5，多命名视图）：选择 + 新建 + 设置。 */
+.taskfold-project__view-switcher {
+  align-items: center;
+  border-right: 1px solid var(--border);
+  display: flex;
+  gap: 6px;
+  padding-right: 10px;
+}
+
+.taskfold-project__view-switcher select {
+  max-width: 180px;
+}
+
 .taskfold-project__overview-grid {
   display: grid;
   gap: 10px;
@@ -601,6 +614,37 @@
   position: relative;
 }
 
+/* 需求分组的列内树（需求/24 §四 P2，R3 树形缩进）：缩进深度由渲染时给的 `--tf-depth`
+   决定，每层一小段内边距；非最外层的卡用一条淡竖线提示从属关系。 */
+.taskfold-project__card.tf-is-nested {
+  margin-left: calc(var(--tf-depth, 0) * 14px);
+}
+
+.taskfold-project__card.tf-is-nested::before {
+  border-left: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  content: "";
+  inset-block: 2px;
+  left: -8px;
+  position: absolute;
+}
+
+/* 折叠 / 展开按钮：只在真的有子项的卡上渲染（需求/24 §四 P2/P3）。 */
+.taskfold-project__card-collapse {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  flex: 0 0 auto;
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 0 0;
+  width: 12px;
+}
+
+.taskfold-project__card-collapse:hover {
+  color: var(--text);
+}
+
 /* 卡片文字要能选中复制。默认选不中有两层原因：
    ① Chromium 对 [draggable] 元素按 UA 规则计算 user-select: none（卡片是拖拽源）；
    ② 宿主 Control UI 的全局 `button { user-select: none }` 命中卡内主体按钮。
@@ -774,6 +818,15 @@
   color: var(--muted);
   font-weight: 400;
   text-decoration: line-through;
+}
+
+/* 列表树：行标题按子树层号缩进（需求/24 §四 P3），折叠按钮就在标题前面。 */
+.taskfold-project__list-title {
+  padding-left: calc(8px + var(--tf-depth, 0) * 14px);
+}
+
+.taskfold-project__list-title .taskfold-project__card-collapse {
+  margin-right: 2px;
 }
 
 .taskfold-project__list td.taskfold-project__list-check,
@@ -990,9 +1043,15 @@ taskfold-graph-mind-canvas,
 .taskfold-project__trash { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; }
 .taskfold-project__trash-actions { display: flex; gap: 6px; justify-content: flex-end; white-space: nowrap; }
 
-
 /* 导图画布（G6 html 节点）：节点就是卡片，远处缩成单行文字。颜色都走主题令牌，不写死 hex。 */
 .taskfold-project__mind { height: 100%; outline: 0; width: 100%; }
+/* 拖拽时不要把节点文字选成一片蓝色；节点不可被浏览器原生拖走。 */
+.taskfold-project__mind, .taskfold-project__mind * { -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
+.taskfold-project__mind-card__input { -webkit-user-select: text; user-select: text; }
+/* 导图模式：去掉右侧信息栏，画布铺满可用高度。 */
+.taskfold-project__graph-workspace.tf-mind-mode { grid-template-columns: minmax(0, 1fr); }
+.taskfold-project__graph-workspace.tf-mind-mode .taskfold-project__graph-viewport { min-height: 520px; }
+.taskfold-project__graph-workspace.tf-mind-mode taskfold-graph-mind-canvas { height: max(520px, calc(100vh - 330px)); }
 .taskfold-project__mind-card {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -1008,8 +1067,8 @@ taskfold-graph-mind-canvas,
   width: 100%;
 }
 .taskfold-project__mind-card--project { background: var(--accent); border-color: var(--accent); color: var(--bg); }
-.taskfold-project__mind-card--group { background: var(--panel-strong); font-weight: 600; }
-.taskfold-project__mind-card--requirement { border-left: 3px solid var(--accent); }
+.taskfold-project__mind-card--group { background: var(--panel-strong); border-left: 4px solid var(--tf-branch, var(--border)); font-weight: 600; }
+.taskfold-project__mind-card--requirement { border-left: 3px solid var(--tf-branch, var(--accent)); }
 .taskfold-project__mind-card--more { background: transparent; border-style: dashed; color: var(--muted); cursor: pointer; }
 .taskfold-project__mind-card--new { background: var(--bg-elevated); border-color: var(--accent); padding: 4px 6px; }
 .taskfold-project__mind-card.tf-is-selected { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent); }
@@ -1026,7 +1085,8 @@ taskfold-graph-mind-canvas,
 .taskfold-project__mind-card__bar::after { background: var(--accent); content: ""; display: block; height: 100%; width: var(--tf-progress, 0%); }
 .taskfold-project__mind-card__fold { background: var(--panel); border: 1px solid var(--border); border-radius: 4px; color: var(--text); cursor: pointer; font-size: 11px; line-height: 1; padding: 2px 5px; position: absolute; right: 4px; top: 4px; }
 .taskfold-project__mind-card__input { background: transparent; border: 0; color: var(--text); font: inherit; outline: 0; width: 100%; }
-.tf-lod-far .taskfold-project__mind-card { background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0 4px; }
+.taskfold-project__mind-card.tf-is-drop-target { background: color-mix(in srgb, var(--accent) 22%, var(--bg-elevated)); border-color: var(--accent); outline: 2px dashed var(--accent); }
+.tf-lod-far .taskfold-project__mind-card { background: transparent; border: 0; border-left: 3px solid var(--tf-branch, transparent); border-radius: 0; box-shadow: none; padding: 0 4px; }
 .tf-lod-far .taskfold-project__mind-card.tf-is-selected { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .tf-lod-far .taskfold-project__mind-card--project, .tf-lod-far .taskfold-project__mind-card--group, .tf-lod-far .taskfold-project__mind-card--requirement { color: var(--text); font-weight: 600; }
 .tf-lod-far .taskfold-project__mind-card__head, .tf-lod-far .taskfold-project__mind-card__foot, .tf-lod-far .taskfold-project__mind-card__fold { display: none; }
@@ -1554,6 +1614,123 @@ taskfold-markdown-editor {
 .taskfold-project__detail-section h3 {
   font-size: 13px;
   margin: 0;
+}
+
+/* 聚焦条（需求/24 §四 P4）：当前聚焦的需求子树 + 祖先链 + 退出。 */
+.taskfold-project__focus-bar {
+  align-items: center;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 12px;
+  gap: 6px;
+  padding: 6px 10px;
+}
+
+.taskfold-project__focus-bar strong {
+  color: var(--text);
+}
+
+.taskfold-project__focus-label {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.taskfold-project__focus-bar > button {
+  margin-left: auto;
+}
+
+/* 需求面包屑（详情页，需求/24 §四 P3）：祖先链可点，当前卡不可点。 */
+.taskfold-project__breadcrumb {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 11px;
+  gap: 4px;
+}
+
+.taskfold-project__breadcrumb-entry {
+  align-items: center;
+  display: inline-flex;
+  gap: 4px;
+}
+
+.taskfold-project__breadcrumb button {
+  background: none;
+  border: none;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 11px;
+  max-width: 220px;
+  overflow: hidden;
+  padding: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.taskfold-project__breadcrumb button:hover {
+  text-decoration: underline;
+}
+
+.taskfold-project__breadcrumb-separator {
+  color: var(--muted);
+}
+
+.taskfold-project__breadcrumb-current {
+  color: var(--text);
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 「子需求」区 + 进度汇总（x/y）。 */
+.taskfold-project__sub-requirements h3 {
+  align-items: baseline;
+  display: flex;
+  gap: 8px;
+}
+
+.taskfold-project__progress {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.taskfold-project__sub-requirements ul {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.taskfold-project__sub-requirements li {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.taskfold-project__sub-requirements li button {
+  background: none;
+  border: none;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0;
+  text-align: left;
+}
+
+.taskfold-project__sub-requirements li button:hover {
+  color: var(--accent);
+}
+
+.taskfold-project__sub-requirements li small {
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .taskfold-project__execution-section {

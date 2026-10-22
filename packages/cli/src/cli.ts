@@ -6,6 +6,7 @@ import path from "node:path";
 import { Command, CommanderError, InvalidArgumentError } from "commander";
 import {
   isValidTaskfoldBoardId,
+  TASKFOLD_CARD_KINDS,
   TASKFOLD_PRIORITIES,
   TASKFOLD_STATUS_CATEGORIES,
   TASKFOLD_STATUS_ROLES,
@@ -21,6 +22,7 @@ import {
   type TaskfoldStatusRegistry,
 } from "@taskfold/core/status-registry.js";
 import { cardPhase } from "@taskfold/core/card-phase.js";
+import { cardBoardId } from "@taskfold/core/store-card-helpers.js";
 import type { TaskfoldProjectStore } from "@taskfold/core/store-projects.js";
 import {
   boardsInUse,
@@ -98,6 +100,13 @@ function parseRevision(value: string): number {
     throw new InvalidArgumentError("revision must be a non-negative integer.");
   }
   return Number(value);
+}
+
+function parseKind(value: string): string {
+  if (!(TASKFOLD_CARD_KINDS as readonly string[]).includes(value)) {
+    throw new InvalidArgumentError(`kind must be one of: ${TASKFOLD_CARD_KINDS.join(", ")}.`);
+  }
+  return value;
 }
 
 function collect(value: string, previous: string[] | undefined): string[] {
@@ -378,6 +387,15 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
     .option("--labels <items>", "comma-separated labels")
     .option("--agent <id>", "assigned agent id")
     .option(
+      "--kind <kind>",
+      `card kind (${TASKFOLD_CARD_KINDS.join(", ")}; "requirement" makes it a requirement card)`,
+      parseKind,
+    )
+    .option(
+      "--requirement <id>",
+      "put the card under this requirement card (uuid, unique prefix, or card-N); implies its board",
+    )
+    .option(
       "--board <id>",
       "board to put the card on (default: the only board already in use, or 'default' in an empty repository)",
       parseBoardId,
@@ -392,6 +410,8 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
           'taskfold create "Fix the login redirect"',
           'taskfold create "Write release notes" --labels docs,release --priority high --json',
           'taskfold create "Investigate flaky test" --notes-file notes.md --status backlog',
+          'taskfold create "Billing" --kind requirement',
+          'taskfold create "Invoices" --kind requirement --requirement card-12',
         ],
       }),
     )
@@ -405,10 +425,13 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
           priority: string;
           labels?: string;
           agent?: string;
+          kind?: string;
+          requirement?: string;
           board?: string;
         },
       ) => {
         exclusive(options, "notes", "notesFile", "--notes", "--notes-file");
+        const parsedKind = options.kind === undefined ? undefined : parseKind(options.kind);
         const notes =
           options.notesFile !== undefined ? await readTextSource(options.notesFile, run, "--notes-file") : options.notes;
         await withProject(
@@ -417,7 +440,14 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
             if (options.status !== undefined) {
               assertKnownStatuses(registry, [options.status]);
             }
-            const boardId = await resolveCreateBoard(store, options.board);
+            // 挂需求时默认落在需求卡所在的 board（避免“repo 里有多个 board”的误报 AMBIGUOUS）。
+            const requirement = options.requirement
+              ? await resolveCard(store, options.requirement, displayIds)
+              : undefined;
+            const boardId = await resolveCreateBoard(
+              store,
+              options.board ?? (requirement ? cardBoardId(requirement) : undefined),
+            );
             const created = await store.create({
               title: titleWords.join(" "),
               notes,
@@ -426,6 +456,8 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
               labels: splitList(options.labels),
               agentId: options.agent,
               boardId,
+              ...(parsedKind ? { kind: parsedKind } : {}),
+              ...(requirement ? { requirementId: requirement.id } : {}),
             });
             // 按落盘后的样子输出：md 里 created_date 只到分钟，不重读的话这里的 createdAt 与之后
             // `show` 看到的不一致。
@@ -454,6 +486,10 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
     .option("--add-label <label>", "add a label (repeatable)", collect)
     .option("--remove-label <label>", "remove a label (repeatable)", collect)
     .option("--agent <id>", 'assign an agent ("" clears it)')
+    .option(
+      "--requirement <id>",
+      'move the card under this requirement card (uuid, unique prefix, or card-N; "" detaches it)',
+    )
     .option("--append-notes <text>", "append a paragraph to the card body")
     .option("--append-notes-file <path>", "append a paragraph read from a file (- for stdin)")
     .option("--notes <text>", "replace the whole card body (needs --expect-revision)")
@@ -477,6 +513,8 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
           'taskfold update 1a2b3c4d --append-notes "Root cause: stale cache key." --add-label bug',
           "taskfold update 1a2b3c4d --status done --json",
           "taskfold update 1a2b3c4d --notes-file body.md --expect-revision 7 --json",
+          "taskfold update 1a2b3c4d --requirement card-12",
+          'taskfold update 1a2b3c4d --requirement ""',
         ],
       }),
     )
@@ -490,6 +528,7 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
           addLabel?: string[];
           removeLabel?: string[];
           agent?: string;
+          requirement?: string;
           appendNotes?: string;
           appendNotesFile?: string;
           notes?: string;
@@ -518,7 +557,7 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
           options.appendNotesFile !== undefined
             ? await readTextSource(options.appendNotesFile, run, "--append-notes-file")
             : options.appendNotes;
-        const hasChange =
+        const hasFieldChange =
           options.title !== undefined ||
           options.status !== undefined ||
           options.priority !== undefined ||
@@ -527,11 +566,13 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
           removeLabels.length > 0 ||
           notes !== undefined ||
           appendNotes !== undefined;
-        if (!hasChange) {
+        // `--requirement ""` 是"移回未归属"，所以按“给没给这个 flag”判定，不是按值。
+        const hasRequirementChange = options.requirement !== undefined;
+        if (!hasFieldChange && !hasRequirementChange) {
           throw new TaskfoldCliError(
             "INVALID_ARGUMENT",
             "nothing to update; pass at least one of --title, --status, --priority, --add-label, " +
-              "--remove-label, --agent, --append-notes, --notes.",
+              "--remove-label, --agent, --requirement, --append-notes, --notes.",
           );
         }
         await withProject(
@@ -541,29 +582,46 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
               assertKnownStatuses(registry, [options.status]);
             }
             const target = await resolveCard(store, id, displayIds);
-            const card = await updateCardWithRetry(
-              store,
-              target.id,
-              (current) => ({
-                ...(options.title !== undefined ? { title: options.title } : {}),
-                ...(options.status !== undefined ? { status: options.status } : {}),
-                ...(options.priority !== undefined ? { priority: options.priority } : {}),
-                ...(options.agent !== undefined ? { agentId: options.agent } : {}),
-                ...(addLabels.length || removeLabels.length
-                  ? {
-                      labels: [
-                        ...current.labels,
-                        ...addLabels.filter((label) => !current.labels.includes(label)),
-                      ].filter((label) => !removeLabels.includes(label)),
-                    }
-                  : {}),
-                ...(notes !== undefined ? { notes } : {}),
-                ...(appendNotes !== undefined
-                  ? { notes: current.notes?.trim() ? `${current.notes.trimEnd()}\n\n${appendNotes}` : appendNotes }
-                  : {}),
-              }),
-              options.expectRevision,
-            );
+            const requirement = hasRequirementChange && options.requirement
+              ? await resolveCard(store, options.requirement, displayIds)
+              : undefined;
+            // 字段先写：`--expect-revision` 的校验在 updateCardWithRetry 里，不匹配时一个字都不写，
+            // 挂在后面的需求移动不会发生。
+            let card = hasFieldChange
+              ? await updateCardWithRetry(
+                  store,
+                  target.id,
+                  (current) => ({
+                    ...(options.title !== undefined ? { title: options.title } : {}),
+                    ...(options.status !== undefined ? { status: options.status } : {}),
+                    ...(options.priority !== undefined ? { priority: options.priority } : {}),
+                    ...(options.agent !== undefined ? { agentId: options.agent } : {}),
+                    ...(addLabels.length || removeLabels.length
+                      ? {
+                          labels: [
+                            ...current.labels,
+                            ...addLabels.filter((label) => !current.labels.includes(label)),
+                          ].filter((label) => !removeLabels.includes(label)),
+                        }
+                      : {}),
+                    ...(notes !== undefined ? { notes } : {}),
+                    ...(appendNotes !== undefined
+                      ? { notes: current.notes?.trim() ? `${current.notes.trimEnd()}\n\n${appendNotes}` : appendNotes }
+                      : {}),
+                  }),
+                  options.expectRevision,
+                )
+              : target;
+            if (hasRequirementChange) {
+              if (!hasFieldChange && options.expectRevision !== undefined && target.revision !== options.expectRevision) {
+                throw new TaskfoldCliError(
+                  "CONFLICT",
+                  `card ${target.id} is at revision ${target.revision}, not ${options.expectRevision}`,
+                  { id: target.id, currentRevision: target.revision },
+                );
+              }
+              card = await store.setCardRequirement(card.id, requirement?.id);
+            }
             if (options.json) {
               out.json("card", { card: toCardDetail(card, displayIds, registry) });
               return;

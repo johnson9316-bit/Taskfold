@@ -8,10 +8,14 @@
 // 这两行本身与本文件要测的纯函数无关，但没有它们模块就无法在纯 Node 环境下被 import。
 // 用两个最小 stub（而不是引入 jsdom）满足这条副作用导入，是被删除的旧测试本就采用的做法。
 import { beforeAll, describe, expect, it } from "vitest";
+import type { TaskfoldCard } from "@taskfold/core/contract/index.js";
+import { buildRequirementTreeIndex } from "../packages/ui/src/pages/projects/requirement-tree.ts";
 
 let createTaskfoldProjectUiState: typeof import("../packages/ui/src/pages/projects/project-view.ts")["createTaskfoldProjectUiState"];
 let reorderVisibleItemIds: typeof import("../packages/ui/src/pages/projects/project-view.ts")["reorderVisibleItemIds"];
 let taskfoldNativeChatHref: typeof import("../packages/ui/src/pages/projects/project-view.ts")["taskfoldNativeChatHref"];
+let resolveRequirementFocus: typeof import("../packages/ui/src/pages/projects/project-view.ts")["resolveRequirementFocus"];
+let applyRequirementFocus: typeof import("../packages/ui/src/pages/projects/project-view.ts")["applyRequirementFocus"];
 
 beforeAll(async () => {
   class HTMLElementShim {}
@@ -24,9 +28,8 @@ beforeAll(async () => {
       },
     },
   });
-  ({ createTaskfoldProjectUiState, reorderVisibleItemIds, taskfoldNativeChatHref } = await import(
-    "../packages/ui/src/pages/projects/project-view.ts"
-  ));
+  ({ createTaskfoldProjectUiState, reorderVisibleItemIds, taskfoldNativeChatHref, resolveRequirementFocus, applyRequirementFocus } =
+    await import("../packages/ui/src/pages/projects/project-view.ts"));
 });
 
 describe("createTaskfoldProjectUiState", () => {
@@ -76,3 +79,60 @@ describe("taskfoldNativeChatHref", () => {
     );
   });
 });
+
+describe("需求聚焦过滤（需求/24 §四 P4）", () => {
+  const cards = [
+    card("R", { kind: "requirement", contains: ["S", "T"] }),
+    card("S", { kind: "requirement", under: "R", contains: ["T2"] }),
+    card("T", { under: "R" }),
+    card("T2", { under: "S" }),
+    card("Loose"),
+  ];
+  const tree = buildRequirementTreeIndex(cards);
+
+  it("只留下聚焦需求的子树；目标不存在 / 不是需求卡时退回不聚焦", () => {
+    const focused = applyRequirementFocus(cards, tree, "S");
+    expect(focused.map((entry) => entry.id)).toEqual(["S", "T2"]);
+    expect(applyRequirementFocus(cards, tree, undefined).map((entry) => entry.id)).toEqual([
+      "R",
+      "S",
+      "T",
+      "T2",
+      "Loose",
+    ]);
+    expect(resolveRequirementFocus("S", tree)).toBe("S");
+    // 被删 / 归档 / 不是需求卡 / 没有聚焦：一律当没聚焦（渲染完整板，不甩空板）。
+    expect(resolveRequirementFocus("missing", tree)).toBeUndefined();
+    expect(resolveRequirementFocus("T", tree)).toBeUndefined();
+    expect(resolveRequirementFocus("Loose", tree)).toBeUndefined();
+    expect(resolveRequirementFocus(null, tree)).toBeUndefined();
+  });
+});
+
+function card(
+  id: string,
+  options: { kind?: "task" | "requirement"; under?: string; contains?: string[] } = {},
+): TaskfoldCard {
+  const links = [
+    ...(options.under ? [{ id: `l-up-${id}`, type: "contained_by", targetCardId: options.under, createdAt: 1 }] : []),
+    ...(options.contains ?? []).map((target, index) => ({
+      id: `l-down-${id}-${index}`,
+      type: "contains",
+      targetCardId: target,
+      createdAt: 1,
+    })),
+  ];
+  return {
+    id,
+    title: id,
+    status: "todo",
+    priority: "normal",
+    labels: [],
+    position: 1000,
+    createdAt: 1,
+    updatedAt: 1,
+    revision: 1,
+    ...(options.kind ? { kind: options.kind } : {}),
+    ...(links.length ? { metadata: { links } } : {}),
+  } as TaskfoldCard;
+}

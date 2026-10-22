@@ -21,6 +21,10 @@ export type MindNode = {
   /** 「还有 k 张」节点属于哪个分组，点击后把该分组全部展开。 */
   moreOf?: string;
   parentId?: string;
+  /** 离根的层数（根 0、分组 1、分组下的卡 / 需求 2…）。 */
+  depth: number;
+  /** 所属分支（根下第几个分组，从 0 起；根自己是 -1），用来给分支配色。 */
+  branch: number;
   /** 当前画出来的直接子节点（折叠时为空）。 */
   childIds: string[];
   /** 实际有多少直接子节点（折叠起来的也算），用来决定要不要画折叠钮。 */
@@ -34,6 +38,8 @@ export type MindTreeOptions = {
   expandedMore: ReadonlySet<string>;
   /** 用户翻转过折叠状态的节点 id（相对默认状态取反）。 */
   toggled: ReadonlySet<string>;
+  /** 「展开到 N 级」：深度 ≥ N 的节点一律折叠；不传 = 默认规则（需求下的卡默认折叠）。 */
+  levelLimit?: number;
   isDone: (status: string) => boolean;
   moreLabel: (count: number) => string;
 };
@@ -67,7 +73,8 @@ export function buildMindTree(model: GraphModel, options: MindTreeOptions): Mind
     return { done, total };
   };
 
-  const visit = (id: string, parentId?: string) => {
+  let branches = 0;
+  const visit = (id: string, parentId?: string, depth = 0, inherited = -1) => {
     const source = byId.get(id);
     if (!source) return;
     const all = children.get(id) ?? [];
@@ -83,7 +90,9 @@ export function buildMindTree(model: GraphModel, options: MindTreeOptions): Mind
         shown = [...requirements, ...plain.slice(0, keep)];
       }
     }
-    const defaultCollapsed = source.kind === "requirement" && all.length > 0;
+    const branch = depth === 1 ? branches++ : inherited;
+    const defaultCollapsed =
+      options.levelLimit === undefined ? source.kind === "requirement" && all.length > 0 : depth >= options.levelLimit && all.length > 0;
     const node: MindNode = {
       id,
       kind: source.kind,
@@ -95,6 +104,8 @@ export function buildMindTree(model: GraphModel, options: MindTreeOptions): Mind
       priority: source.priority,
       progress: source.kind === "requirement" || source.kind === "group" ? leafProgress(id) : undefined,
       parentId,
+      depth,
+      branch,
       childIds: [],
       childCount: shown.length + (hidden > 0 ? 1 : 0),
       collapsed: options.toggled.has(id) ? !defaultCollapsed : defaultCollapsed,
@@ -104,13 +115,13 @@ export function buildMindTree(model: GraphModel, options: MindTreeOptions): Mind
     if (node.collapsed) return;
     for (const childId of shown) {
       node.childIds.push(childId);
-      visit(childId, id);
+      visit(childId, id, depth + 1, branch);
     }
     if (hidden > 0) {
       const moreId = `${id}:more`;
       node.childIds.push(moreId);
       nodes.push({
-        id: moreId, kind: "more", title: options.moreLabel(hidden), hidden, moreOf: id, parentId: id, childIds: [], childCount: 0, collapsed: false,
+        id: moreId, kind: "more", title: options.moreLabel(hidden), hidden, moreOf: id, parentId: id, depth: depth + 1, branch, childIds: [], childCount: 0, collapsed: false,
       });
       edges.push({ id: `${id}>${moreId}`, source: id, target: moreId });
     }

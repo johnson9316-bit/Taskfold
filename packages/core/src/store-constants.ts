@@ -19,6 +19,12 @@ export const MAX_ATTACHMENT_BYTES = 256 * 1024;
 export const MAX_CARD_DIAGNOSTICS = 12;
 export const MAX_CARD_NOTIFICATIONS = 20;
 export const MAX_CARD_METADATA_BYTES = 24 * 1024;
+/**
+ * 需求子树的最大层数（需求/24 §三 R2，对齐 GitHub 的 8 层）：最顶层需求是第 1 层，
+ * 它的最深后代不得超过这一层。挂载是唯一能加深层级的入口，校验在
+ * `store-core.ts` 的 `assertRequirementMountAllowed`。
+ */
+export const MAX_REQUIREMENT_DEPTH = 8;
 export const DEFAULT_CLAIM_TTL_MS = 30 * 60 * 1000;
 export const READY_STRANDED_MS = 60 * 60 * 1000;
 export const RUNNING_HEARTBEAT_STALE_MS = 20 * 60 * 1000;

@@ -625,12 +625,37 @@ export type TaskfoldProjectView = {
   statusesConfigured: boolean;
 };
 
-export type TaskfoldBoardViewSettings = {
+/**
+ * 项目看板的一个命名视图（需求/24 §四 P5，「子看板」的正式形态）：过滤 + 分组 + 排序 + 布局。
+ * 视图不持有卡片：它只是同一份 `cards` 的一种渲染方式（过滤维度目前只有「某需求子树」）。
+ */
+export type TaskfoldBoardView = {
+  /** 视图 id（`[a-z0-9][a-z0-9._-]*`），项目内唯一，用于 `activeViewId`。 */
+  id: string;
+  /** 切换器上显示的名字；缺省由界面给个默认名（「视图 N」）。 */
+  name?: string;
+  /** 过滤：只渲染这个需求卡（含子需求）的子树。 */
+  filter?: TaskfoldBoardViewFilter;
   groupBy: TaskfoldBoardGroupBy;
   sortBy: TaskfoldBoardSortBy;
   sortDirection: TaskfoldBoardSortDirection;
-  /** 看板页呈现方式；缺省视为 `"board"`（旧数据没有这个字段）。 */
+  /** 缺省视为 `"board"`（旧数据没有这个字段）。 */
   layout?: TaskfoldBoardViewLayout;
+};
+
+export type TaskfoldBoardViewFilter = {
+  /** 只看这个需求卡（需求/24 §四 P4/P5）；目标被删 / 归档时视图退回不聚焦，而不是变空板。 */
+  requirementId?: string;
+};
+
+/**
+ * 项目的看板偏好（需求/24 §四 P5）：多命名视图 + 当前视图。存在插件级 `projects.json`
+ * （OpenClaw）或 `workspaceState`（VS Code）里，不落 `.taskfold/`，所以不涉及格式版本。
+ * 旧数据只有单份设置（没有 `views`）→ 读旧写新：规范化成一个默认视图，之后的增量改动只动当前视图。
+ */
+export type TaskfoldBoardViewSettings = {
+  views: TaskfoldBoardView[];
+  activeViewId: string;
 };
 
 export type TaskfoldListResult = {
