@@ -31,6 +31,7 @@ test-results/
 *.seed
 *.pid.lock
 *.stackdump
+packages/antigravity/dist/
 packages/cli/dist/
 packages/vscode/dist/
 packages/vscode/media/

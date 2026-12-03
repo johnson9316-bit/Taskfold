@@ -63,7 +63,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@taskfold/cli": "0.2.0",
+    "@taskfold/cli": "0.3.0",
     "@taskfold/core": "0.2.0",
     "@taskfold/ui": "0.2.0"
   },

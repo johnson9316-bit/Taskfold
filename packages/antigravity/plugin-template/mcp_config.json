@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "board": {
+      "command": "bash",
+      "args": [
+        "${PLUGIN_ROOT}/bin/run-taskfold-mcp.sh",
+        "--data-dir",
+        "${PLUGIN_DATA}"
+      ]
+    }
+  }
+}

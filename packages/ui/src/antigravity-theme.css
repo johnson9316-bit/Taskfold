@@ -1,0 +1,253 @@
+/*
+ * Antigravity MCP App 主题映射：将 Taskfold 样式使用的共享 CSS 变量映射到
+ * `applyHostStyleVariables()` 注入的 MCP Apps 标准宿主变量，并提供 light / dark 兜底。
+ * 同时为宿主级确认/冲突 <openclaw-modal-dialog> 提供简洁样式，避免任何内联 style= 属性。
+ */
+
+:root {
+  color-scheme: light dark;
+  --bg: var(--color-background-primary, #f7f8fa);
+  --panel: var(--color-background-secondary, #ffffff);
+  --panel-strong: var(--color-background-tertiary, #eef1f5);
+  --bg-elevated: var(--color-background-secondary, #ffffff);
+  --text: var(--color-text-primary, #171a1f);
+  --muted: var(--color-text-secondary, #4f5866);
+  --border: var(--color-border-secondary, var(--color-border-primary, #d5dbe3));
+  --border-strong: var(--color-border-primary, #b8c1ce);
+  --accent: var(--color-text-info, #1358c7);
+  --accent-foreground: var(--color-text-inverse, #ffffff);
+  --danger: var(--color-text-danger, #b42318);
+  --warn: var(--color-text-warning, #a65c00);
+  --info: var(--color-text-info, #1358c7);
+  --success: var(--color-text-success, #16794a);
+  --font-body: var(
+    --font-sans,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif
+  );
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:root[data-theme-resolved="light"],
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: var(--color-background-primary, #f7f8fa);
+  --panel: var(--color-background-secondary, #ffffff);
+  --panel-strong: var(--color-background-tertiary, #eef1f5);
+  --bg-elevated: var(--color-background-secondary, #ffffff);
+  --text: var(--color-text-primary, #171a1f);
+  --muted: var(--color-text-secondary, #4f5866);
+  --border: var(--color-border-secondary, var(--color-border-primary, #d5dbe3));
+  --border-strong: var(--color-border-primary, #b8c1ce);
+  --accent: var(--color-text-info, #1358c7);
+  --accent-foreground: var(--color-text-inverse, #ffffff);
+  --danger: var(--color-text-danger, #b42318);
+  --warn: var(--color-text-warning, #a65c00);
+  --info: var(--color-text-info, #1358c7);
+  --success: var(--color-text-success, #16794a);
+}
+
+:root[data-theme-resolved="dark"],
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: var(--color-background-primary, #111318);
+  --panel: var(--color-background-secondary, #191d24);
+  --panel-strong: var(--color-background-tertiary, #222731);
+  --bg-elevated: var(--color-background-secondary, #191d24);
+  --text: var(--color-text-primary, #eef1f6);
+  --muted: var(--color-text-secondary, #b2bccb);
+  --border: var(--color-border-secondary, var(--color-border-primary, #242a35));
+  --border-strong: var(--color-border-primary, #3a4252);
+  --accent: var(--color-text-info, #7db4ff);
+  --accent-foreground: var(--color-text-inverse, #111318);
+  --danger: var(--color-text-danger, #fc8181);
+  --warn: var(--color-text-warning, #f6ad55);
+  --info: var(--color-text-info, #7db4ff);
+  --success: var(--color-text-success, #68d391);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme-resolved="light"]):not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: var(--color-background-primary, #111318);
+    --panel: var(--color-background-secondary, #191d24);
+    --panel-strong: var(--color-background-tertiary, #222731);
+    --bg-elevated: var(--color-background-secondary, #191d24);
+    --text: var(--color-text-primary, #eef1f6);
+    --muted: var(--color-text-secondary, #b2bccb);
+    --border: var(--color-border-secondary, var(--color-border-primary, #242a35));
+    --border-strong: var(--color-border-primary, #3a4252);
+    --accent: var(--color-text-info, #7db4ff);
+    --accent-foreground: var(--color-text-inverse, #111318);
+    --danger: var(--color-text-danger, #fc8181);
+    --warn: var(--color-text-warning, #f6ad55);
+    --info: var(--color-text-info, #7db4ff);
+    --success: var(--color-text-success, #68d391);
+  }
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+  padding: 0;
+}
+
+/* 覆盖 host.css 中固定色值的 --warn / --info / --success（优先级高于 :root[data-theme-resolved] taskfold-app） */
+body taskfold-app {
+  --warn: var(--color-text-warning, #a65c00);
+  --info: var(--color-text-info, #1358c7);
+  --success: var(--color-text-success, #16794a);
+}
+
+:root[data-theme-resolved="light"] body taskfold-app,
+:root[data-theme="light"] body taskfold-app {
+  color-scheme: light;
+  --warn: var(--color-text-warning, #a65c00);
+  --info: var(--color-text-info, #1358c7);
+  --success: var(--color-text-success, #16794a);
+}
+
+:root[data-theme-resolved="dark"] body taskfold-app,
+:root[data-theme="dark"] body taskfold-app {
+  color-scheme: dark;
+  --warn: var(--color-text-warning, #f6ad55);
+  --info: var(--color-text-info, #7db4ff);
+  --success: var(--color-text-success, #68d391);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme-resolved="light"]):not([data-theme="light"]) body taskfold-app {
+    color-scheme: dark;
+    --warn: var(--color-text-warning, #f6ad55);
+    --info: var(--color-text-info, #7db4ff);
+    --success: var(--color-text-success, #68d391);
+  }
+}
+
+body taskfold-app .tf-btn--primary {
+  color: var(--accent-foreground);
+}
+
+body taskfold-app .tf-btn--primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+body taskfold-app button:focus-visible,
+body taskfold-app input:focus-visible,
+body taskfold-app select:focus-visible,
+body taskfold-app textarea:focus-visible,
+body taskfold-app a:focus-visible {
+  outline: 2px solid var(--color-ring-primary, var(--accent));
+  outline-offset: 1px;
+}
+
+/* 宿主级确认 / 冲突 <openclaw-modal-dialog>：高于详情弹窗，并在退回挂载到 body 时仍具备完整遮罩与按钮样式 */
+openclaw-modal-dialog[data-antigravity-modal] {
+  align-items: center;
+  background: rgb(3 6 10 / 72%);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: 20px;
+  position: fixed;
+  z-index: 30;
+}
+
+openclaw-modal-dialog[data-antigravity-modal]:focus {
+  outline: none;
+}
+
+openclaw-modal-dialog[data-antigravity-modal] .taskfold-antigravity-dialog {
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 45%);
+  color: var(--text);
+  display: grid;
+  gap: 12px;
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 18px;
+  width: 100%;
+}
+
+openclaw-modal-dialog[data-antigravity-modal] .taskfold-antigravity-dialog__title {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+}
+
+openclaw-modal-dialog[data-antigravity-modal] .taskfold-antigravity-dialog__message {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+openclaw-modal-dialog[data-antigravity-modal] .taskfold-antigravity-dialog__detail {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 0;
+}
+
+openclaw-modal-dialog[data-antigravity-modal] .taskfold-antigravity-dialog__actions {
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 4px;
+  padding-top: 12px;
+}
+
+openclaw-modal-dialog[data-antigravity-modal] .tf-btn {
+  align-items: center;
+  background: var(--panel-strong);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: 6px;
+  justify-content: center;
+  min-height: 32px;
+  padding: 6px 12px;
+}
+
+openclaw-modal-dialog[data-antigravity-modal] .tf-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+openclaw-modal-dialog[data-antigravity-modal] .tf-btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-foreground);
+}
+
+openclaw-modal-dialog[data-antigravity-modal] .tf-btn--danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* 剪贴板降级复制用的屏幕外隐藏文本域，避免任何内联 style= 属性 */
+.taskfold-antigravity-clipboard-fallback {
+  height: 1px;
+  left: -9999px;
+  opacity: 0;
+  position: fixed;
+  top: 0;
+  width: 1px;
+}

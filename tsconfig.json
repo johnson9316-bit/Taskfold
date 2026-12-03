@@ -19,6 +19,8 @@
     "packages/cli/src/**/*.ts",
     "test/**/*.ts",
     "packages/ui/src/index.ts",
-    "packages/ui/src/vscode-index.ts"
+    "packages/ui/src/vscode-index.ts",
+    "packages/antigravity/src/**/*.ts",
+    "packages/ui/src/antigravity-*.ts"
   ]
 }

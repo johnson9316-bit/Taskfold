@@ -2572,3 +2572,96 @@ details.taskfold-project__detail-section[open] {
   border-radius: 3px;
   padding: 0 5px;
 }
+
+/* Antigravity 对话派发、上下文附着与历史会话区。 */
+.taskfold-project__agent-section {
+  gap: 10px;
+}
+
+.taskfold-project__agent-actions {
+  gap: 8px;
+}
+
+.taskfold-project__agent-feedback {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.taskfold-project__agent-sessions {
+  display: grid;
+  gap: 6px;
+}
+
+.taskfold-project__agent-sessions h4 {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.taskfold-project__agent-sessions h4 small {
+  font-weight: 400;
+}
+
+.taskfold-project__agent-session-list {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.taskfold-project__agent-session-item {
+  align-items: center;
+  background: color-mix(in srgb, var(--panel) 88%, var(--border) 12%);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 6px 10px;
+}
+
+.taskfold-project__agent-session-info {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.taskfold-project__agent-session-id {
+  background: var(--bg-elevated, var(--panel));
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  padding: 1px 5px;
+}
+
+.taskfold-project__agent-session-meta {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.taskfold-project__agent-copy-link {
+  flex: 0 0 auto;
+  font-size: 12px;
+  min-height: 28px;
+  padding: 4px 10px;
+}
+
+/* 剪贴板降级复制用的屏幕外隐藏文本域，避免任何内联 style= 属性。 */
+.taskfold-project__clipboard-fallback {
+  height: 1px;
+  left: -9999px;
+  opacity: 0;
+  position: fixed;
+  top: 0;
+  width: 1px;
+}

@@ -16,6 +16,7 @@ import {
   type TaskfoldCardWriteResult,
   type TaskfoldHostCapabilities,
   type TaskfoldHostEvent,
+  type TaskfoldScreen,
 } from "./host.ts";
 import { i18n, type TaskfoldLocale } from "./i18n/index.ts";
 import { createCardImageClient, createDocumentImageClient, isPendingImageRef } from "./lib/card-images.ts";
@@ -30,6 +31,7 @@ import {
 import {
   createTaskfoldProjectUiState,
   renderTaskfoldProjects,
+  shortConversationId,
   type TaskfoldCardDraftFields,
   type TaskfoldCardExecutionInspection,
   type TaskfoldCardExecutionPreparation,
@@ -61,6 +63,61 @@ type ProjectDocumentWriteResponse = {
 type CardExecutionPreparationResponse = TaskfoldCardExecutionPreparation;
 
 type CardExecutionInspectionResponse = TaskfoldCardExecutionInspection;
+
+const VALID_TASKFOLD_SCREENS = new Set<TaskfoldScreen>([
+  "overview",
+  "board",
+  "graph",
+  "settings",
+  "statuses",
+  "documents",
+  "trash",
+]);
+
+function resolveAllowedRouteScreen(
+  screen: unknown,
+  capabilities: TaskfoldHostCapabilities,
+): TaskfoldScreen | undefined {
+  if (typeof screen !== "string" || !VALID_TASKFOLD_SCREENS.has(screen as TaskfoldScreen)) {
+    return undefined;
+  }
+  if (screen === "settings" && !capabilities.projectManagement) {
+    return undefined;
+  }
+  if (screen === "documents" && !capabilities.documents) {
+    return undefined;
+  }
+  return screen as TaskfoldScreen;
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // 沙箱内剪贴板权限受限时退回 execCommand
+    }
+  }
+  if (typeof document === "undefined" || !document.body) {
+    return false;
+  }
+  const textarea = document.createElement("textarea");
+  textarea.className = "taskfold-project__clipboard-fallback";
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  document.body.append(textarea);
+  textarea.select();
+  let copied = false;
+  try {
+    copied = typeof document.execCommand === "function" && document.execCommand("copy");
+  } catch {
+    copied = false;
+  } finally {
+    textarea.remove();
+  }
+  return copied;
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -103,9 +160,13 @@ class TaskfoldProjectHost extends LitElement {
     openCardFile: false,
     cardFlow: false,
   };
+  private agentBridgeCapabilities?: { canDispatchSession: boolean; canUpdateContext: boolean };
   private stopped = false;
   private refreshGeneration = 0;
   private deliveryGeneration = 0;
+  private agentActionGeneration = 0;
+  private pendingRouteCardId: string | null = null;
+  private readonly cardSessionsGeneration = new Map<string, number>();
   private executionRefreshTimer: number | null = null;
   private unsubscribeI18n?: () => void;
   private unsubscribeHost?: () => void;
@@ -120,13 +181,11 @@ class TaskfoldProjectHost extends LitElement {
     super.connectedCallback();
     this.stopped = false;
     this.capabilities = { ...taskfoldHost().capabilities };
+    this.syncAgentBridgeCapabilities();
     const route = taskfoldHost().route;
     if (route) {
-      // 地址里带了项目就直接进它的看板；项目不存在时第一次 refresh 会退回总览并清掉地址里的参数。
-      if (route.projectId) {
-        this.state.selectedProjectId = route.projectId;
-        this.state.screen = "board";
-      }
+      // 地址里带了项目 / 子页面 / 卡片时同步初始状态；不存在时在首次 refresh 后回落总览并清掉路由。
+      this.applyRoute({ initial: true });
       this.unsubscribeRoute = route.subscribe(() => this.applyRoute());
     }
     this.executionEnabled = this.capabilities.execution;
@@ -160,6 +219,8 @@ class TaskfoldProjectHost extends LitElement {
   disconnectedCallback() {
     this.stopped = true;
     this.refreshGeneration += 1;
+    this.agentActionGeneration += 1;
+    this.pendingRouteCardId = null;
     this.clearExecutionRefreshTimer();
     this.unsubscribeI18n?.();
     this.unsubscribeI18n = undefined;
@@ -209,10 +270,21 @@ class TaskfoldProjectHost extends LitElement {
     this.syncConnectionState();
   }
 
+  private syncAgentBridgeCapabilities() {
+    const bridge = taskfoldHost().agentBridge;
+    this.agentBridgeCapabilities = bridge
+      ? {
+          canDispatchSession: bridge.canDispatchSession,
+          canUpdateContext: bridge.canUpdateContext,
+        }
+      : undefined;
+  }
+
   private syncConnectionState() {
     const wasConnected = this.connectedToGateway;
     const isConnected = taskfoldHost().connected;
     this.connectedToGateway = isConnected;
+    this.syncAgentBridgeCapabilities();
     if (isConnected && !wasConnected) {
       void this.refresh();
     } else if (!isConnected && wasConnected) {
@@ -242,14 +314,13 @@ class TaskfoldProjectHost extends LitElement {
       this.state.projects = list.projects;
       const selectedId = this.state.selectedProjectId;
       if (selectedId && !list.projects.some((project) => project.id === selectedId)) {
+        this.pendingRouteCardId = null;
         this.state.selectedProjectId = null;
         this.state.project = null;
-        this.state.documents = [];
-        this.state.selectedDocumentId = null;
-        this.state.documentPreview = null;
-        this.state.documentPreviewError = null;
-        this.state.documentEditing = false;
-        this.state.documentDraft = null;
+        this.resetProjectViewState();
+        if (this.state.modal?.kind === "card-detail") {
+          this.closeModal({ syncRoute: false });
+        }
         this.clearExecutionState();
         this.state.screen = "overview";
         this.syncRoute();
@@ -262,6 +333,26 @@ class TaskfoldProjectHost extends LitElement {
         }
         this.state.project = project.project;
         void this.refreshDelivery(selectedId);
+        let openedFromRoute = false;
+        if (this.pendingRouteCardId) {
+          const wantedCardId = this.pendingRouteCardId;
+          this.pendingRouteCardId = null;
+          const targetCard = project.project.cards.find((card) => card.id === wantedCardId);
+          if (targetCard) {
+            this.openModal({ kind: "card-detail", cardId: targetCard.id }, { syncRoute: false });
+            openedFromRoute = true;
+          } else {
+            taskfoldHost().route?.openCard?.(undefined);
+          }
+        }
+        if (!openedFromRoute && this.state.modal?.kind === "card-detail") {
+          const activeCardId = this.state.modal.cardId;
+          if (project.project.cards.some((card) => card.id === activeCardId)) {
+            void this.loadCardSessions(activeCardId);
+          } else {
+            this.closeModal();
+          }
+        }
         if (this.state.screen === "documents") {
           const documents = await taskfoldHost().request<ProjectDocumentsResponse>(
             "taskfold.projects.documents.list",
@@ -323,31 +414,23 @@ class TaskfoldProjectHost extends LitElement {
     this.requestUpdate();
   }
 
-  /** 把当前项目写进地址（总览页没有项目）。 */
+  /** 把当前项目、子页面及卡片详情状态写进宿主路由（总览页没有项目）。 */
   private syncRoute() {
-    taskfoldHost().route?.setProject(
-      this.state.screen === "overview" ? undefined : (this.state.selectedProjectId ?? undefined),
+    const route = taskfoldHost().route;
+    if (!route) {
+      return;
+    }
+    const projectId =
+      this.state.screen === "overview" ? undefined : (this.state.selectedProjectId ?? undefined);
+    route.setProject(projectId);
+    route.setScreen?.(this.state.screen);
+    route.openCard?.(
+      this.state.modal?.kind === "card-detail" ? this.state.modal.cardId : undefined,
     );
   }
 
-  /** 地址被外部改动：让界面跟上地址。 */
-  private applyRoute() {
-    const wanted = taskfoldHost().route?.projectId;
-    const current = this.state.screen === "overview" ? undefined : (this.state.selectedProjectId ?? undefined);
-    if (wanted === current) {
-      return;
-    }
-    if (wanted) {
-      this.selectProject(wanted, { syncRoute: false });
-    } else {
-      this.setScreen("overview", { syncRoute: false });
-    }
-  }
-
-  private selectProject(id: string, options: { syncRoute?: boolean } = {}) {
-    this.state.selectedProjectId = id;
-    this.state.screen = "board";
-    // 聚焦是上一个项目的会话态，切项目就撤掉（目标卡在这个项目里可能根本不存在）。
+  private resetProjectViewState() {
+    // 聚焦与文档/状态草稿是上一个项目的会话态，切项目就撤掉（目标卡在新项目里可能根本不存在）。
     this.state.focusRequirementId = null;
     this.state.documents = [];
     this.state.selectedDocumentId = null;
@@ -358,6 +441,97 @@ class TaskfoldProjectHost extends LitElement {
     this.state.statusDraft = null;
     this.state.statusError = null;
     this.state.statusMigration = null;
+  }
+
+  /** 地址被外部改动（或首次挂载初始化）：让界面跟上宿主路由。 */
+  private applyRoute(options: { initial?: boolean } = {}) {
+    const route = taskfoldHost().route;
+    if (!route) {
+      return;
+    }
+    const initial = options.initial === true;
+    const wantedProjectId = route.projectId;
+    const requestedScreen = resolveAllowedRouteScreen(route.screen, this.capabilities);
+    const wantedCardId =
+      typeof route.cardId === "string" && route.cardId.trim() ? route.cardId.trim() : undefined;
+
+    if (!wantedProjectId) {
+      this.pendingRouteCardId = null;
+      if (this.state.modal?.kind === "card-detail") {
+        this.closeModal({ syncRoute: false });
+      }
+      if (!initial) {
+        this.setScreen("overview", { syncRoute: false });
+      } else {
+        this.state.selectedProjectId = null;
+        this.state.screen = "overview";
+      }
+      return;
+    }
+
+    const previousScreen = this.state.screen;
+    const projectChanged = wantedProjectId !== this.state.selectedProjectId;
+    const targetScreen: TaskfoldScreen =
+      requestedScreen ??
+      (projectChanged || previousScreen === "overview" ? "board" : previousScreen);
+    const screenChanged = targetScreen !== previousScreen;
+
+    if (projectChanged) {
+      if (this.state.modal) {
+        this.closeModal({ syncRoute: false });
+      }
+      this.state.selectedProjectId = wantedProjectId;
+      this.state.screen = targetScreen;
+      this.resetProjectViewState();
+    } else if (screenChanged) {
+      this.state.screen = targetScreen;
+    }
+
+    let shouldRefresh =
+      !initial &&
+      (projectChanged ||
+        this.state.project?.board.id !== wantedProjectId ||
+        (screenChanged && (targetScreen === "documents" || previousScreen === "overview")));
+
+    if (wantedCardId) {
+      const loadedSameProject =
+        !initial && !projectChanged && this.state.project?.board.id === wantedProjectId;
+      const cardExists =
+        loadedSameProject &&
+        this.state.project!.cards.some((candidate) => candidate.id === wantedCardId);
+      if (cardExists) {
+        this.pendingRouteCardId = null;
+        if (this.state.modal?.kind !== "card-detail" || this.state.modal.cardId !== wantedCardId) {
+          this.openModal({ kind: "card-detail", cardId: wantedCardId }, { syncRoute: false });
+        }
+      } else {
+        this.pendingRouteCardId = wantedCardId;
+        if (!initial) {
+          shouldRefresh = true;
+        }
+      }
+    } else {
+      this.pendingRouteCardId = null;
+      if (!initial && this.state.modal?.kind === "card-detail") {
+        this.closeModal({ syncRoute: false });
+      }
+    }
+
+    if (shouldRefresh && this.connectedToGateway) {
+      void this.refresh();
+    } else if (!initial) {
+      this.requestUpdate();
+    }
+  }
+
+  private selectProject(id: string, options: { syncRoute?: boolean } = {}) {
+    if (this.state.modal) {
+      this.closeModal({ syncRoute: options.syncRoute });
+    }
+    this.pendingRouteCardId = null;
+    this.state.selectedProjectId = id;
+    this.state.screen = "board";
+    this.resetProjectViewState();
     if (options.syncRoute !== false) {
       this.syncRoute();
     }
@@ -373,6 +547,9 @@ class TaskfoldProjectHost extends LitElement {
     }
     if (screen !== "overview" && !this.state.selectedProjectId) {
       this.state.screen = "overview";
+      if (options.syncRoute !== false) {
+        this.syncRoute();
+      }
       this.requestUpdate();
       return;
     }
@@ -387,20 +564,29 @@ class TaskfoldProjectHost extends LitElement {
     }
   }
 
-  private openModal(modal: TaskfoldProjectModal) {
+  private openModal(modal: TaskfoldProjectModal, options: { syncRoute?: boolean } = {}) {
     this.clearExecutionRefreshTimer();
     this.clearCardEditState();
+    this.clearAgentActionState();
     this.state.modal = modal;
+    if (options.syncRoute !== false) {
+      taskfoldHost().route?.openCard?.(modal.kind === "card-detail" ? modal.cardId : undefined);
+    }
     this.requestUpdate();
     if (modal.kind === "card-detail") {
       void this.refreshCardExecution(modal.cardId);
+      void this.loadCardSessions(modal.cardId);
     }
   }
 
-  private closeModal() {
+  private closeModal(options: { syncRoute?: boolean } = {}) {
     this.clearExecutionRefreshTimer();
     this.clearCardEditState();
+    this.clearAgentActionState();
     this.state.modal = null;
+    if (options.syncRoute !== false) {
+      taskfoldHost().route?.openCard?.(undefined);
+    }
     this.requestUpdate();
   }
 
@@ -410,6 +596,130 @@ class TaskfoldProjectHost extends LitElement {
     this.state.deliveryBaseRevision = null;
     this.state.cardActivityTab = "comments";
     this.state.cardMenuOpen = false;
+  }
+
+  private clearAgentActionState() {
+    this.agentActionGeneration += 1;
+    this.state.agentActionBusy = false;
+    this.state.agentActionFeedback = null;
+    this.state.agentActionError = null;
+  }
+
+  private async loadCardSessions(cardId: string): Promise<void> {
+    const bridge = taskfoldHost().agentBridge;
+    if (!bridge || !this.connectedToGateway || this.stopped) {
+      return;
+    }
+    const generation = (this.cardSessionsGeneration.get(cardId) ?? 0) + 1;
+    this.cardSessionsGeneration.set(cardId, generation);
+    try {
+      const sessions = await bridge.listCardSessions(cardId);
+      if (this.stopped || this.cardSessionsGeneration.get(cardId) !== generation) {
+        return;
+      }
+      this.state.cardSessionsByCardId = {
+        ...this.state.cardSessionsByCardId,
+        [cardId]: sessions,
+      };
+      this.requestUpdate();
+    } catch {
+      // 会话列表加载失败不阻断卡片详情弹窗打开
+    }
+  }
+
+  private async dispatchCardToAgent(cardId: string): Promise<void> {
+    const bridge = taskfoldHost().agentBridge;
+    if (!bridge || this.state.agentActionBusy) {
+      return;
+    }
+    if (!this.connectedToGateway) {
+      this.state.agentActionError = i18n.t("taskfoldProject.connectionRequired");
+      this.state.agentActionFeedback = null;
+      this.requestUpdate();
+      return;
+    }
+    const generation = ++this.agentActionGeneration;
+    this.state.agentActionBusy = true;
+    this.state.agentActionFeedback = null;
+    this.state.agentActionError = null;
+    this.requestUpdate();
+    try {
+      const result = await bridge.dispatchCard(cardId);
+      if (result.conversationId) {
+        await this.loadCardSessions(cardId);
+      }
+      if (this.stopped || this.agentActionGeneration !== generation) {
+        return;
+      }
+      if (result.mode === "clipboard") {
+        this.state.agentActionFeedback = i18n.t("taskfoldProject.agentBridge.promptCopied");
+      } else if (result.conversationId) {
+        this.state.agentActionFeedback = i18n.t("taskfoldProject.agentBridge.dispatchedWithId", {
+          id: shortConversationId(result.conversationId),
+        });
+      } else {
+        this.state.agentActionFeedback = i18n.t("taskfoldProject.agentBridge.dispatched");
+      }
+    } catch (error) {
+      if (!this.stopped && this.agentActionGeneration === generation) {
+        this.state.agentActionError = errorMessage(error);
+      }
+    } finally {
+      if (!this.stopped && this.agentActionGeneration === generation) {
+        this.state.agentActionBusy = false;
+        this.requestUpdate();
+      }
+    }
+  }
+
+  private async attachCardContext(cardId: string): Promise<void> {
+    const bridge = taskfoldHost().agentBridge;
+    if (!bridge || this.state.agentActionBusy) {
+      return;
+    }
+    if (!this.connectedToGateway) {
+      this.state.agentActionError = i18n.t("taskfoldProject.connectionRequired");
+      this.state.agentActionFeedback = null;
+      this.requestUpdate();
+      return;
+    }
+    const generation = ++this.agentActionGeneration;
+    this.state.agentActionBusy = true;
+    this.state.agentActionFeedback = null;
+    this.state.agentActionError = null;
+    this.requestUpdate();
+    try {
+      await bridge.attachCardContext(cardId);
+      if (!this.stopped && this.agentActionGeneration === generation) {
+        this.state.agentActionFeedback = i18n.t("taskfoldProject.agentBridge.contextAttached");
+      }
+    } catch (error) {
+      if (!this.stopped && this.agentActionGeneration === generation) {
+        this.state.agentActionError = errorMessage(error);
+      }
+    } finally {
+      if (!this.stopped && this.agentActionGeneration === generation) {
+        this.state.agentActionBusy = false;
+        this.requestUpdate();
+      }
+    }
+  }
+
+  private async copyConversationLink(conversationId: string): Promise<void> {
+    const link = `[对话](conversation://${conversationId})`;
+    const generation = ++this.agentActionGeneration;
+    const copied = await copyTextToClipboard(link);
+    if (this.stopped || this.agentActionGeneration !== generation) {
+      return;
+    }
+    if (copied) {
+      this.state.agentActionFeedback = i18n.t("taskfoldProject.agentBridge.linkCopied", { link });
+      this.state.agentActionError = null;
+    } else {
+      this.state.agentActionError = i18n.t("taskfoldProject.agentBridge.linkCopyFailed", { link });
+      this.state.agentActionFeedback = null;
+    }
+    this.requestUpdate();
   }
 
   /** 前端此刻读到的卡片 revision（拖拽、状态下拉这类即时操作用它做 CAS）。 */
@@ -516,7 +826,7 @@ class TaskfoldProjectHost extends LitElement {
     try {
       await action();
       if (options.closeModal !== false) {
-        this.state.modal = null;
+        this.closeModal();
       }
       await this.refresh();
     } catch (error) {
@@ -545,6 +855,7 @@ class TaskfoldProjectHost extends LitElement {
       });
       this.state.selectedProjectId = response.project.board.id;
       this.state.screen = "board";
+      this.syncRoute();
     });
   }
 
@@ -831,7 +1142,7 @@ class TaskfoldProjectHost extends LitElement {
           await taskfoldHost().request("taskfold.cards.update", { id: response.card.id, notes });
         }
       }
-      this.state.modal = { kind: "card-detail", cardId: response.card.id };
+      this.openModal({ kind: "card-detail", cardId: response.card.id });
     }, { closeModal: false });
   }
 
@@ -1630,6 +1941,7 @@ class TaskfoldProjectHost extends LitElement {
       documentsEnabled: this.capabilities.documents,
       openCardFileEnabled: this.capabilities.openCardFile,
       cardFlowEnabled: this.capabilities.cardFlow,
+      agentBridgeCapabilities: this.agentBridgeCapabilities,
       requestUpdate: () => this.requestUpdate(),
       refresh: () => void this.refresh(),
       locale: i18n.getLocale(),
@@ -1723,6 +2035,9 @@ class TaskfoldProjectHost extends LitElement {
       deleteArtifact: (id, artifactId) => this.deleteArtifact(id, artifactId),
       answerQuestions: (id, answers) => this.answerQuestions(id, answers),
       withdrawQuestion: (id, questionId) => this.withdrawQuestion(id, questionId),
+      dispatchCardToAgent: (cardId) => void this.dispatchCardToAgent(cardId),
+      attachCardContext: (cardId) => void this.attachCardContext(cardId),
+      copyConversationLink: (conversationId) => void this.copyConversationLink(conversationId),
     })}`;
   }
 }

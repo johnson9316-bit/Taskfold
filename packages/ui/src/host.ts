@@ -55,6 +55,40 @@ export type TaskfoldCardWriteResult = {
   conflict?: "overwritten" | "reloaded" | "cancelled";
 };
 
+/** 看板可导航的页面视图（与 `project-view.ts` 的 `screen` 一致，不含 `"list"`）。 */
+export type TaskfoldScreen =
+  | "overview"
+  | "board"
+  | "graph"
+  | "settings"
+  | "statuses"
+  | "documents"
+  | "trash";
+
+/** 已派发到 Antigravity 后台对话的卡片会话记录（存插件数据区，不落盘进 Git 卡片文件）。 */
+export type TaskfoldCardSessionRecord = {
+  conversationId: string;
+  createdAt: number;
+  surface: string;
+  title?: string;
+};
+
+/** 从卡片详情派发给 Antigravity 对话（或降级复制到剪贴板）的结果。 */
+export type TaskfoldAgentDispatchResult = {
+  mode: "background_conversation" | "clipboard";
+  conversationId?: string;
+  prompt: string;
+};
+
+/** 宿主可选提供的对话派发与上下文附着桥接（Antigravity MCP App 实现）。 */
+export interface TaskfoldAgentBridge {
+  readonly canDispatchSession: boolean;
+  readonly canUpdateContext: boolean;
+  dispatchCard(cardId: string): Promise<TaskfoldAgentDispatchResult>;
+  attachCardContext(cardId: string): Promise<void>;
+  listCardSessions(cardId: string): Promise<TaskfoldCardSessionRecord[]>;
+}
+
 export interface TaskfoldHost {
   /** 按 method 名调用后端，失败时 reject（`Error.message` 直接展示给用户）。 */
   request<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T>;
@@ -72,13 +106,23 @@ export interface TaskfoldHost {
    * 这样每个项目都有可收藏、可分享的链接；VS Code 的项目就是工作区文件夹，没有这个概念。
    */
   readonly route?: TaskfoldRoute;
+  /** 可选的宿主对话派发与上下文附着桥接（如 Antigravity MCP App）。 */
+  readonly agentBridge?: TaskfoldAgentBridge;
 }
 
 export interface TaskfoldRoute {
   /** 地址里指定的项目 id；没有（总览页）则为 undefined。 */
   readonly projectId: string | undefined;
+  /** 可选：宿主路由当前期望显示的子页面。 */
+  readonly screen?: TaskfoldScreen;
+  /** 可选：宿主路由当前期望打开的卡片详情弹窗 id。 */
+  readonly cardId?: string;
   /** 前端切换了项目（undefined 表示回到总览）：把它写进地址。与当前地址一致时不做事。 */
   setProject(projectId: string | undefined): void;
+  /** 可选：前端切换子页面时同步宿主路由。 */
+  setScreen?(screen: TaskfoldScreen): void;
+  /** 可选：前端打开或关闭卡片详情弹窗时同步宿主路由。 */
+  openCard?(cardId: string | undefined): void;
   /** 地址被外部改动（浏览器前进 / 后退、点了别的链接）时通知；返回退订函数。 */
   subscribe(listener: () => void): () => void;
 }

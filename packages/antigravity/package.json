@@ -1,0 +1,28 @@
+{
+  "name": "@taskfold/antigravity",
+  "version": "0.2.0",
+  "description": "Taskfold plugin for Antigravity: MCP server and MCP App kanban board.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*.js": "./src/*.ts"
+  },
+  "engines": {
+    "node": ">=24.16.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "install:plugin": "node scripts/install-plugin.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "^2.0.0",
+    "@modelcontextprotocol/core": "^2.0.0",
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "@taskfold/cli": "0.3.0",
+    "@taskfold/core": "0.2.0",
+    "zod": "^4.2.0"
+  }
+}

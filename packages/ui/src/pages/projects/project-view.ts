@@ -52,6 +52,7 @@ import {
   switchBoardView,
   updateBoardViewEntry,
 } from "./board-views.ts";
+import type { TaskfoldCardSessionRecord } from "../../host.ts";
 import { t, type TaskfoldLocale } from "../../i18n/index.ts";
 import {
   hydrateMarkdownImages,
@@ -266,6 +267,14 @@ export type TaskfoldProjectUiState = {
   questionFilter: boolean;
   /** 当前项目的交付核对（card-90，git 事实）；拿不到为 null。 */
   delivery: { boardId: string; report: TaskfoldDeliveryReport } | null;
+  /** Antigravity 卡片关联会话历史（按 cardId 缓存）。 */
+  cardSessionsByCardId: Record<string, TaskfoldCardSessionRecord[]>;
+  /** Antigravity 派发或上下文附着请求是否进行中。 */
+  agentActionBusy: boolean;
+  /** Antigravity 派发、附着或复制链接成功提示。 */
+  agentActionFeedback: string | null;
+  /** Antigravity 协作操作失败提示。 */
+  agentActionError: string | null;
 };
 
 /** 可在编辑模式里改的卡片字段。 */
@@ -300,6 +309,8 @@ export type TaskfoldProjectViewController = {
   openCardFileEnabled: boolean;
   /** 宿主能力开关 `capabilities.cardFlow`：标记 / 解除阻塞、加入派发队列。 */
   cardFlowEnabled: boolean;
+  /** 可选宿主协作桥接能力（Antigravity MCP App 提供）。 */
+  agentBridgeCapabilities?: { canDispatchSession: boolean; canUpdateContext: boolean };
   locale: TaskfoldLocale;
   requestUpdate: () => void;
   refresh: () => void;
@@ -400,6 +411,9 @@ export type TaskfoldProjectViewController = {
   deleteArtifact: (id: string, artifactId: string) => void;
   answerQuestions: (id: string, answers: Array<{ questionId: string; answer: string }>) => void;
   withdrawQuestion: (id: string, questionId: string) => void;
+  dispatchCardToAgent?: (cardId: string) => void;
+  attachCardContext?: (cardId: string) => void;
+  copyConversationLink?: (conversationId: string) => void;
 };
 
 export function createTaskfoldProjectUiState(): TaskfoldProjectUiState {
@@ -459,6 +473,10 @@ export function createTaskfoldProjectUiState(): TaskfoldProjectUiState {
     deliveryBaseRevision: null,
     questionFilter: false,
     delivery: null,
+    cardSessionsByCardId: {},
+    agentActionBusy: false,
+    agentActionFeedback: null,
+    agentActionError: null,
   };
 }
 
@@ -3022,6 +3040,7 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
           ${renderSubRequirements(controller, card)}
           ${renderQuestionsSection(controller, card)}
           ${renderExecutionSection(controller, card)}
+          ${renderAntigravitySection(controller, card)}
           ${renderDeliverySection(controller, card)}
           ${renderDeliveryCheckSection(controller, card)}
           ${renderSourceReferenceSection(controller, card)}
@@ -3434,6 +3453,130 @@ function renderExecutionSection(controller: TaskfoldProjectViewController, card:
             </button>
           `}
     </details>
+  `;
+}
+
+export function shortConversationId(conversationId: string): string {
+  return conversationId.length > 12 ? conversationId.slice(0, 8) : conversationId;
+}
+
+function formatSessionTimestamp(createdAt: number, locale: TaskfoldLocale): string {
+  if (!Number.isFinite(createdAt) || createdAt <= 0) {
+    return "";
+  }
+  return new Date(createdAt).toLocaleString(locale, {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+}
+
+function renderAntigravitySection(controller: TaskfoldProjectViewController, card: TaskfoldCard) {
+  const bridge = controller.agentBridgeCapabilities;
+  if (!bridge || typeof bridge !== "object") {
+    return nothing;
+  }
+  const { state } = controller;
+  const requirement = isRequirementCard(card);
+  const canDispatch = Boolean(bridge.canDispatchSession);
+  const canAttach = Boolean(bridge.canUpdateContext);
+  const sessions = [...(state.cardSessionsByCardId[card.id] ?? [])].toSorted(
+    (left, right) => right.createdAt - left.createdAt,
+  );
+
+  return html`
+    <section
+      class="taskfold-project__detail-section taskfold-project__agent-section"
+      data-taskfold-section="antigravity"
+    >
+      <h3>${t("taskfoldProject.agentBridge.title")}</h3>
+      ${!requirement || canAttach
+        ? html`
+            <div class="taskfold-project__inline-actions taskfold-project__agent-actions">
+              ${!requirement
+                ? html`
+                    <button
+                      class=${canDispatch ? "tf-btn tf-btn--primary" : "tf-btn"}
+                      type="button"
+                      data-taskfold-action=${canDispatch ? "agent-dispatch" : "agent-copy-prompt"}
+                      ?disabled=${state.agentActionBusy || !controller.connected}
+                      @click=${() => controller.dispatchCardToAgent?.(card.id)}
+                    >
+                      ${canDispatch
+                        ? t("taskfoldProject.agentBridge.dispatchToNewChat")
+                        : t("taskfoldProject.agentBridge.copyWorkerPrompt")}
+                    </button>
+                  `
+                : nothing}
+              ${canAttach
+                ? html`
+                    <button
+                      class="tf-btn"
+                      type="button"
+                      data-taskfold-action="agent-attach-context"
+                      ?disabled=${state.agentActionBusy || !controller.connected}
+                      @click=${() => controller.attachCardContext?.(card.id)}
+                    >
+                      ${t("taskfoldProject.agentBridge.attachToChatContext")}
+                    </button>
+                  `
+                : nothing}
+            </div>
+          `
+        : nothing}
+      ${requirement
+        ? html`<p class="taskfold-project__detail-empty">${t("taskfoldProject.agentBridge.requirementHint")}</p>`
+        : nothing}
+      ${state.agentActionBusy
+        ? html`<p class="taskfold-project__detail-empty" role="status">${t("taskfoldProject.agentBridge.working")}</p>`
+        : nothing}
+      ${state.agentActionFeedback
+        ? html`<div class="tf-callout taskfold-project__agent-feedback" role="status">${state.agentActionFeedback}</div>`
+        : nothing}
+      ${state.agentActionError
+        ? html`<div class="tf-callout tf-danger" role="alert">${state.agentActionError}</div>`
+        : nothing}
+      <div class="taskfold-project__agent-sessions">
+        <h4>
+          ${t("taskfoldProject.agentBridge.sessionsTitle")}
+          ${sessions.length ? html` <small>${sessions.length}</small>` : nothing}
+        </h4>
+        ${sessions.length
+          ? html`
+              <ul class="taskfold-project__agent-session-list">
+                ${sessions.map((session) => {
+                  const timeLabel = formatSessionTimestamp(session.createdAt, controller.locale);
+                  const meta = [timeLabel, session.surface].filter(Boolean).join(" · ");
+                  return html`
+                    <li
+                      class="taskfold-project__agent-session-item"
+                      data-conversation-id=${session.conversationId}
+                    >
+                      <div class="taskfold-project__agent-session-info">
+                        <code
+                          class="taskfold-project__agent-session-id"
+                          title=${session.conversationId}
+                        >${shortConversationId(session.conversationId)}</code>
+                        ${meta
+                          ? html`<span class="taskfold-project__agent-session-meta">${meta}</span>`
+                          : nothing}
+                      </div>
+                      <button
+                        class="tf-btn taskfold-project__agent-copy-link"
+                        type="button"
+                        data-taskfold-action="copy-conversation-link"
+                        data-conversation-id=${session.conversationId}
+                        @click=${() => controller.copyConversationLink?.(session.conversationId)}
+                      >
+                        ${t("taskfoldProject.agentBridge.copyLink")}
+                      </button>
+                    </li>
+                  `;
+                })}
+              </ul>
+            `
+          : html`<p class="taskfold-project__detail-empty">${t("taskfoldProject.agentBridge.noSessions")}</p>`}
+      </div>
+    </section>
   `;
 }
 

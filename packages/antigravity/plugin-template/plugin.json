@@ -1,0 +1,12 @@
+{
+  "name": "taskfold",
+  "displayName": "Taskfold",
+  "version": "0.2.0",
+  "description": "基于仓库 .taskfold/ Markdown 的 Taskfold 多项目看板插件与 MCP App，支持看板、里程碑、流程图、文档库与协作派发。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开当前项目的 Taskfold 看板，查看进行中与待办任务",
+    "在 Taskfold 中新建一张任务卡并整理当前里程碑",
+    "检查待认领的 Taskfold 任务卡，选一张推进并记录交付证据"
+  ]
+}

@@ -15,15 +15,18 @@
   },
   "scripts": {
     "build": "npm run build -w @johnson9316-bit/taskfold && npm run build:cli",
+    "build:antigravity": "npm run build -w @taskfold/antigravity",
     "build:backend": "npm run build:backend -w @johnson9316-bit/taskfold",
     "build:control-ui": "npm run build:control-ui -w @johnson9316-bit/taskfold",
     "build:cli": "npm run build -w @taskfold/cli",
     "check:public-names": "node scripts/check-public-names.mjs",
+    "install:antigravity": "npm run install:plugin -w @taskfold/antigravity",
     "pack:check": "npm run pack:check -w @johnson9316-bit/taskfold",
     "prepare-release-files": "npm run prepare-release-files -w @johnson9316-bit/taskfold",
     "clean-release-files": "npm run clean-release-files -w @johnson9316-bit/taskfold",
     "test": "vitest run --config vitest.config.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck:antigravity": "npm run typecheck -w @taskfold/antigravity"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
