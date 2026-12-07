@@ -2828,26 +2828,28 @@ Scan recent hot spots in this codebase for deepening opportunities and build an 
         </div>
       </form>
     `;let o=pr(r.locale,"\u70B9\u51FB\u7F16\u8F91\u6807\u9898","Click to edit title");return b`
-    <h2
-      id="taskfold-detail-title"
-      class=${t?"taskfold-detail-title--editable":""}
-      title=${t?o:_}
-      @click=${()=>{t&&XS(r,e)}}
-    >${e.title}</h2>
-    ${t?b`
-          <button
-            type="button"
-            class="taskfold-detail-title-edit-btn"
-            data-taskfold-action="edit-title"
-            aria-label=${pr(r.locale,"\u7F16\u8F91\u6807\u9898","Edit title")}
-            title=${pr(r.locale,"\u7F16\u8F91\u6807\u9898","Edit title")}
-            @click=${()=>XS(r,e)}
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-              <path d="M11.5 2.5a1.414 1.414 0 0 1 2 2L5.25 12.75l-3 .75.75-3L11.5 2.5Z" stroke-linejoin="round" />
-            </svg>
-          </button>
-        `:_}
+    <div class="taskfold-detail-title-row">
+      <h2
+        id="taskfold-detail-title"
+        class=${t?"taskfold-detail-title--editable":""}
+        title=${t?o:_}
+        @click=${()=>{t&&XS(r,e)}}
+      >${e.title}</h2>
+      ${t?b`
+            <button
+              type="button"
+              class="taskfold-detail-title-edit-btn"
+              data-taskfold-action="edit-title"
+              aria-label=${pr(r.locale,"\u7F16\u8F91\u6807\u9898","Edit title")}
+              title=${pr(r.locale,"\u7F16\u8F91\u6807\u9898","Edit title")}
+              @click=${()=>XS(r,e)}
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M11.5 2.5a1.414 1.414 0 0 1 2 2L5.25 12.75l-3 .75.75-3L11.5 2.5Z" stroke-linejoin="round" />
+              </svg>
+            </button>
+          `:_}
+    </div>
   `}function tO(r,e){let t=UL(r),n=t.findIndex(l=>l.id===e.id);if(t.length<=1||n<0)return _;let o=n>0?t[n-1]:void 0,i=n<t.length-1?t[n+1]:void 0,s=pr(r.locale,"\u4E0A\u4E00\u5F20","Prev"),a=pr(r.locale,"\u4E0B\u4E00\u5F20","Next");return b`
     <div
       class="taskfold-detail-stepper"

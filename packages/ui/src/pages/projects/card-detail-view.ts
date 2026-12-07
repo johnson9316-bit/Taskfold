@@ -1044,32 +1044,34 @@ function renderDetailTitle(
   }
   const editHint = pickDetailText(controller.locale, "点击编辑标题", "Click to edit title");
   return html`
-    <h2
-      id="taskfold-detail-title"
-      class=${canInlineEditTitle ? "taskfold-detail-title--editable" : ""}
-      title=${canInlineEditTitle ? editHint : nothing}
-      @click=${() => {
-        if (canInlineEditTitle) {
-          beginTitleEdit(controller, card);
-        }
-      }}
-    >${card.title}</h2>
-    ${canInlineEditTitle
-      ? html`
-          <button
-            type="button"
-            class="taskfold-detail-title-edit-btn"
-            data-taskfold-action="edit-title"
-            aria-label=${pickDetailText(controller.locale, "编辑标题", "Edit title")}
-            title=${pickDetailText(controller.locale, "编辑标题", "Edit title")}
-            @click=${() => beginTitleEdit(controller, card)}
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-              <path d="M11.5 2.5a1.414 1.414 0 0 1 2 2L5.25 12.75l-3 .75.75-3L11.5 2.5Z" stroke-linejoin="round" />
-            </svg>
-          </button>
-        `
-      : nothing}
+    <div class="taskfold-detail-title-row">
+      <h2
+        id="taskfold-detail-title"
+        class=${canInlineEditTitle ? "taskfold-detail-title--editable" : ""}
+        title=${canInlineEditTitle ? editHint : nothing}
+        @click=${() => {
+          if (canInlineEditTitle) {
+            beginTitleEdit(controller, card);
+          }
+        }}
+      >${card.title}</h2>
+      ${canInlineEditTitle
+        ? html`
+            <button
+              type="button"
+              class="taskfold-detail-title-edit-btn"
+              data-taskfold-action="edit-title"
+              aria-label=${pickDetailText(controller.locale, "编辑标题", "Edit title")}
+              title=${pickDetailText(controller.locale, "编辑标题", "Edit title")}
+              @click=${() => beginTitleEdit(controller, card)}
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M11.5 2.5a1.414 1.414 0 0 1 2 2L5.25 12.75l-3 .75.75-3L11.5 2.5Z" stroke-linejoin="round" />
+              </svg>
+            </button>
+          `
+        : nothing}
+    </div>
   `;
 }
 

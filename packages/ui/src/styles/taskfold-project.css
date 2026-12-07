@@ -1092,9 +1092,8 @@
   display: none;
 }
 
-.taskfold-project__card.tf-is-done .taskfold-project__priority,
-.taskfold-project__card.tf-is-done .taskfold-project__priority-pill {
-  opacity: 0.45;
+.taskfold-project__list-row.tf-is-done .taskfold-project__priority {
+  opacity: 0.55;
 }
 
 /* 卡片标记（阻塞 / 已派发 / 定时未到）：它们不是状态，所以不占列，只在卡上提示。 */
@@ -1480,7 +1479,7 @@
   background: color-mix(in srgb, var(--panel-strong) 35%, var(--bg));
   border: 1px solid var(--border);
   border-radius: var(--tf-radius-card);
-  min-height: 580px;
+  min-height: 440px;
   min-width: 0;
   overflow: hidden;
 }
@@ -1489,7 +1488,7 @@ taskfold-graph-canvas,
 taskfold-graph-mind-canvas,
 .taskfold-project__graph-canvas {
   display: block;
-  height: 580px;
+  height: max(440px, calc(100vh - 355px));
   width: 100%;
 }
 

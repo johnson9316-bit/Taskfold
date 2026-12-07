@@ -74,6 +74,20 @@ taskfold-app .taskfold-detail-stepper__pos {
 }
 
 /* ---- 头部：标题点击 / 行内编辑 ---- */
+taskfold-app .taskfold-detail-title-row {
+  align-items: flex-start;
+  display: flex;
+  flex: 1 1 200px;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+taskfold-app .taskfold-detail-title-row > h2 {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 taskfold-app .taskfold-detail-title--editable {
   border-radius: 5px;
   cursor: text;
@@ -97,6 +111,7 @@ taskfold-app .taskfold-detail-title-edit-btn {
   flex: 0 0 auto;
   height: 24px;
   justify-content: center;
+  margin-top: -1px;
   opacity: 0.72;
   padding: 0;
   transition: background 140ms ease, border-color 140ms ease, color 140ms ease, opacity 140ms ease;

@@ -453,6 +453,9 @@ describe("card detail layout and semantics", () => {
     const project = makeProject([card, archived]);
 
     const view = makeDetailController(project, card.id, { cardEditingEnabled: true });
+    const titleRow = view.container.querySelector(".taskfold-detail-title-row");
+    expect(titleRow?.querySelector("#taskfold-detail-title")).not.toBeNull();
+    expect(titleRow?.querySelector('[data-taskfold-action="edit-title"]')).not.toBeNull();
     const headingTitle = view.container.querySelector<HTMLElement>("#taskfold-detail-title")!;
     headingTitle.click();
 
