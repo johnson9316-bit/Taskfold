@@ -38,6 +38,10 @@ export { createAntigravityProjectRegistry, createAntigravityRpcRouter };
 
 export const TASKFOLD_APP_RESOURCE_URI = "ui://taskfold/board.html";
 const MAX_APP_HTML_BYTES = 10 * 1024 * 1024;
+const TASKFOLD_APP_UI_META = {
+  prefersBorder: false,
+  permissions: { clipboardWrite: {} },
+};
 
 const SCREEN_VALUES = [
   "overview",
@@ -101,6 +105,26 @@ function errorToolResult(error: unknown) {
     content: [{ type: "text" as const, text: message }],
     isError: true,
   };
+}
+
+function isExistingDirectory(resolvedPath: string): boolean {
+  try {
+    return fs.existsSync(resolvedPath) && fs.statSync(resolvedPath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function assertExistingDirectory(rawPath: string): string {
+  const trimmed = rawPath.trim();
+  if (!trimmed) {
+    throw new Error("Workspace directory does not exist: (empty path)");
+  }
+  const resolved = path.resolve(trimmed);
+  if (!isExistingDirectory(resolved)) {
+    throw new Error(`Workspace directory does not exist: ${resolved}`);
+  }
+  return resolved;
 }
 
 async function resolveTargetProjectForCreate(
@@ -170,7 +194,7 @@ export function createTaskfoldMcpServer(options: CreateTaskfoldMcpServerOptions)
     TASKFOLD_APP_RESOURCE_URI,
     {
       description: "Interactive Taskfold kanban, graph, milestone, and document board.",
-      _meta: { ui: { prefersBorder: false } },
+      _meta: { ui: TASKFOLD_APP_UI_META },
     },
     async () => ({
       contents: [
@@ -178,7 +202,7 @@ export function createTaskfoldMcpServer(options: CreateTaskfoldMcpServerOptions)
           uri: TASKFOLD_APP_RESOURCE_URI,
           mimeType: RESOURCE_MIME_TYPE,
           text: readTaskfoldAppHtml(options.appHtmlPath),
-          _meta: { ui: { prefersBorder: false } },
+          _meta: { ui: TASKFOLD_APP_UI_META },
         },
       ],
     }),
@@ -220,9 +244,12 @@ export function createTaskfoldMcpServer(options: CreateTaskfoldMcpServerOptions)
         let initialCardId: string | undefined;
         let initialScreen: TaskfoldScreen | undefined = args.screen;
         let uninitializedWorkspace = false;
+        let resolvedWorkspace: string | undefined;
+        let uiPrefs = registry.getUiPrefs();
 
-        if (args.workspacePath) {
-          const registered = await registry.registerWorkspaceIfInitialized(args.workspacePath);
+        if (args.workspacePath !== undefined) {
+          resolvedWorkspace = assertExistingDirectory(args.workspacePath);
+          const registered = await registry.registerWorkspaceIfInitialized(resolvedWorkspace);
           if (registered.length > 0) {
             if (args.projectKey) {
               const matched = registered.find((project) => project.key === args.projectKey);
@@ -243,8 +270,8 @@ export function createTaskfoldMcpServer(options: CreateTaskfoldMcpServerOptions)
         if (args.cardId) {
           const resolved = await registry.resolveCardByQuery(args.cardId, {
             ...(focusedProjectKey ? { projectKey: focusedProjectKey } : {}),
-            ...(args.workspacePath && !focusedProjectKey && !uninitializedWorkspace
-              ? { workspacePath: args.workspacePath }
+            ...(resolvedWorkspace && !focusedProjectKey && !uninitializedWorkspace
+              ? { workspacePath: resolvedWorkspace }
               : {}),
           });
           focusedProjectKey = resolved.project.key;
@@ -254,12 +281,44 @@ export function createTaskfoldMcpServer(options: CreateTaskfoldMcpServerOptions)
           }
         }
 
+        if (
+          args.workspacePath === undefined &&
+          !args.projectKey &&
+          !args.cardId &&
+          args.screen !== "overview" &&
+          uiPrefs.lastProjectKey
+        ) {
+          const entries = await registry.listEntries();
+          const lastEntry = entries.find((entry) => entry.key === uiPrefs.lastProjectKey);
+          let restored = false;
+          if (
+            lastEntry &&
+            lastEntry.archivedAt === undefined &&
+            isExistingDirectory(lastEntry.dataDir)
+          ) {
+            try {
+              const project = await registry.byKey(lastEntry.key);
+              if (!(await project.store.isProjectArchived(project.boardId))) {
+                focusedProjectKey = lastEntry.key;
+                initialScreen = args.screen ?? "board";
+                restored = true;
+              }
+            } catch {
+              restored = false;
+            }
+          }
+          if (!restored) {
+            uiPrefs = registry.setUiPrefs({ lastProjectKey: null });
+            focusedProjectKey = undefined;
+            initialScreen = "overview";
+          }
+        }
+
         if (focusedProjectKey && !initialScreen) {
           initialScreen = "board";
         }
 
         const projectsSummary = await registry.listOpenBoardSummaries();
-        const uiPrefs = registry.getUiPrefs();
         const payload: OpenBoardPayload = {
           ok: true,
           ...(focusedProjectKey ? { focusedProjectKey } : {}),
@@ -269,7 +328,7 @@ export function createTaskfoldMcpServer(options: CreateTaskfoldMcpServerOptions)
           uiPrefs,
         };
         const summary = uninitializedWorkspace
-          ? `No .taskfold/ directory found at ${path.resolve(args.workspacePath!)}; opened Taskfold overview (${projectsSummary.length} registered project(s)).`
+          ? `No .taskfold/ directory found at ${resolvedWorkspace!}; opened Taskfold overview (${projectsSummary.length} registered project(s)).`
           : focusedProjectKey
             ? `Opened Taskfold project "${focusedProjectKey}"${initialCardId ? ` at card ${initialCardId}` : ""}.`
             : `Opened Taskfold overview (${projectsSummary.length} project(s)).`;

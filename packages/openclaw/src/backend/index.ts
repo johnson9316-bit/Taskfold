@@ -8,7 +8,6 @@ import { registerTaskfoldCommand } from "./src/command.js";
 import { cleanupTaskfoldRunWorktree } from "./src/dispatcher-workspace.js";
 import { createTaskfoldProjectRoutedStores } from "./src/project-routed-stores.js";
 import { createTaskfoldReconcilerService } from "./src/reconciler.js";
-import { createTaskfoldSqliteMigrationCheckService } from "./src/sqlite-migration-check.js";
 import { TaskfoldStore } from "./src/store.js";
 import { createTaskfoldTools } from "./src/tools.js";
 import {
@@ -54,7 +53,6 @@ export default definePluginEntry({
     registerTaskfoldGatewayMethods({ api, store });
     registerTaskfoldCommand({ api, store });
     api.registerService(createTaskfoldChangeEventService(store));
-    api.registerService(createTaskfoldSqliteMigrationCheckService(pluginDir));
     // Server-side control loop: converges card state with no browser attached, and
     // recovers runs orphaned by a Gateway restart. The hook below reports outcomes
     // for runs that end normally; the loop covers the case where this process did
@@ -83,7 +81,7 @@ export default definePluginEntry({
     api.registerCli(
       async ({ program }) => {
         const { registerTaskfoldCli } = await import("./src/cli.js");
-        registerTaskfoldCli({ program, store, pluginDir });
+        registerTaskfoldCli({ program, store });
       },
       TASKFOLD_CLI_OPTIONS,
     );

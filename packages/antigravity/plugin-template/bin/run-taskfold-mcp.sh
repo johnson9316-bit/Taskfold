@@ -30,7 +30,7 @@ if [[ -n "${TASKFOLD_NODE_BIN:-}" ]]; then
 fi
 
 # 2. Locked path stamped by install-plugin.mjs
-if [[ -z "$NODE_BIN" && -n "$LOCKED_NODE_BIN" && "$LOCKED_NODE_BIN" != "__TASKFOLD_NODE_BIN__" ]]; then
+if [[ -z "$NODE_BIN" && -n "$LOCKED_NODE_BIN" && "$LOCKED_NODE_BIN" != "__TASKFOLD_NODE""_BIN__" ]]; then
   if is_supported_node "$LOCKED_NODE_BIN"; then
     NODE_BIN="$LOCKED_NODE_BIN"
   fi

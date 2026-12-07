@@ -22,6 +22,11 @@ import {
   resolveTaskfoldMainCheckoutPath,
 } from "@taskfold/core/file-store.js";
 import { readBufferIfExists, readFileIfExists, writeFileAtomic } from "@taskfold/core/file-store-atomic.js";
+import {
+  withTaskfoldFileLock,
+  withTaskfoldFileLockSync,
+  type TaskfoldLockGuard,
+} from "@taskfold/core/file-store-locks.js";
 import { copyTaskfoldCardImageDir } from "@taskfold/core/file-store-card-images.js";
 import { assertTaskfoldFormatWritable } from "@taskfold/core/file-store-format.js";
 import {
@@ -130,6 +135,28 @@ function safeNormalizeBoardView(value: unknown): TaskfoldBoardViewSettings {
   }
 }
 
+const OPTIONAL_BOARD_METADATA_KEYS = [
+  "description",
+  "icon",
+  "color",
+  "version",
+  "currentObjective",
+  "coreValue",
+  "sourceOfTruth",
+  "repositoryUrl",
+  "planningPath",
+  "homepageUrl",
+  "orchestration",
+] as const;
+
+function stripOptionalBoardMetadata<T extends Partial<TaskfoldBoardMetadata>>(board: T): T {
+  const copy = { ...board };
+  for (const key of OPTIONAL_BOARD_METADATA_KEYS) {
+    delete copy[key];
+  }
+  return copy;
+}
+
 function extractProjectMetadata(board: TaskfoldBoardMetadata): AntigravityProjectMetadata {
   const metadata: AntigravityProjectMetadata = {
     ...(board.description ? { description: board.description } : {}),
@@ -222,10 +249,12 @@ export function presentBoard<T extends TaskfoldBoardMetadata | TaskfoldBoardSumm
     : project.workspacePath
       ? { kind: "dir", path: project.workspacePath }
       : board.defaultWorkspace;
-  const description = board.description ?? project.metadata?.description ?? project.workspacePath;
+  const baseBoard = project.metadata ? stripOptionalBoardMetadata(board) : board;
+  const description =
+    (project.metadata ? project.metadata.description : board.description) ?? project.workspacePath;
   const next: T = {
-    ...board,
-    ...(project.metadata ?? {}),
+    ...baseBoard,
+    ...project.metadata,
     id: project.key,
     name: project.name,
     ...(description ? { description } : {}),
@@ -322,8 +351,80 @@ export class AntigravityProjectRegistry {
     };
   }
 
-  private writeRegistry(registry: AntigravityRegistryFile): void {
-    writeFileAtomic(this.registryFilePath, `${JSON.stringify(registry, null, 2)}\n`);
+  private writeRegistry(registry: AntigravityRegistryFile, beforeRename?: () => void): void {
+    writeFileAtomic(
+      this.registryFilePath,
+      `${JSON.stringify(registry, null, 2)}\n`,
+      undefined,
+      beforeRename,
+    );
+  }
+
+  private ensureRegistryLockTarget(): string {
+    const lockTarget = path.dirname(this.registryFilePath);
+    fs.mkdirSync(lockTarget, { recursive: true });
+    return lockTarget;
+  }
+
+  private runRegistryMutation<T>(
+    guard: TaskfoldLockGuard,
+    mutate: (registry: AntigravityRegistryFile) => { changed: boolean; result: T },
+  ): T {
+    const registry = this.readRegistry();
+    const { changed, result } = mutate(registry);
+    if (changed) {
+      this.writeRegistry(registry, guard.assertHeld);
+    }
+    return result;
+  }
+
+  private mutateRegistrySync<T>(
+    mutate: (registry: AntigravityRegistryFile) => { changed: boolean; result: T },
+  ): T {
+    const lockTarget = this.ensureRegistryLockTarget();
+    return withTaskfoldFileLockSync(lockTarget, `${this.registryFilePath}.lock`, (guard) =>
+      this.runRegistryMutation(guard, mutate),
+    );
+  }
+
+  private async mutateRegistry<T>(
+    mutate: (registry: AntigravityRegistryFile) => { changed: boolean; result: T },
+  ): Promise<T> {
+    const lockTarget = this.ensureRegistryLockTarget();
+    return await withTaskfoldFileLock(lockTarget, `${this.registryFilePath}.lock`, (guard) =>
+      this.runRegistryMutation(guard, mutate),
+    );
+  }
+
+  private mutateCardSessionsSync<T>(mutate: (file: AntigravityCardSessionsFile) => T): T {
+    const lockTarget = path.dirname(this.cardSessionsFilePath);
+    fs.mkdirSync(lockTarget, { recursive: true });
+    return withTaskfoldFileLockSync(
+      lockTarget,
+      `${this.cardSessionsFilePath}.lock`,
+      (guard: TaskfoldLockGuard) => {
+        const file = this.readCardSessionsFile();
+        const result = mutate(file);
+        writeFileAtomic(
+          this.cardSessionsFilePath,
+          `${JSON.stringify(file, null, 2)}\n`,
+          undefined,
+          guard.assertHeld,
+        );
+        return result;
+      },
+    );
+  }
+
+  private nextProjectPosition(
+    registry: AntigravityRegistryFile,
+    explicitPosition?: number,
+  ): number {
+    if (explicitPosition !== undefined) {
+      return explicitPosition;
+    }
+    const maxPosition = Math.max(0, ...registry.projects.map((entry) => entry.position ?? 0));
+    return maxPosition + POSITION_STEP;
   }
 
   private readCardSessionsFile(): AntigravityCardSessionsFile {
@@ -347,25 +448,39 @@ export class AntigravityProjectRegistry {
   }
 
   setUiPrefs(patch: { locale?: unknown; lastProjectKey?: unknown }): AntigravityUiPrefs {
-    const registry = this.readRegistry();
-    const next: AntigravityUiPrefs = { ...registry.uiPrefs };
+    let nextLocale: AntigravityUiLocale | undefined;
     if (Object.hasOwn(patch, "locale") && patch.locale !== undefined) {
       if (patch.locale !== "en" && patch.locale !== "zh-CN") {
         throw new Error('locale must be "en" or "zh-CN".');
       }
-      next.locale = patch.locale;
+      nextLocale = patch.locale;
     }
+
+    let clearLastProjectKey = false;
+    let nextLastProjectKey: string | undefined;
     if (Object.hasOwn(patch, "lastProjectKey")) {
       if (patch.lastProjectKey === null || patch.lastProjectKey === "") {
-        delete next.lastProjectKey;
+        clearLastProjectKey = true;
       } else if (typeof patch.lastProjectKey === "string" && patch.lastProjectKey.trim()) {
-        next.lastProjectKey = patch.lastProjectKey.trim();
+        nextLastProjectKey = patch.lastProjectKey.trim();
       } else if (patch.lastProjectKey !== undefined) {
         throw new Error("lastProjectKey must be a string or null.");
       }
     }
-    this.writeRegistry({ ...registry, uiPrefs: next });
-    return next;
+
+    return this.mutateRegistrySync((registry) => {
+      const next: AntigravityUiPrefs = { ...registry.uiPrefs };
+      if (nextLocale !== undefined) {
+        next.locale = nextLocale;
+      }
+      if (clearLastProjectKey) {
+        delete next.lastProjectKey;
+      } else if (nextLastProjectKey !== undefined) {
+        next.lastProjectKey = nextLastProjectKey;
+      }
+      registry.uiPrefs = next;
+      return { changed: true, result: next };
+    });
   }
 
   listCardSessions(cardId: string): TaskfoldCardSessionRecord[] {
@@ -387,23 +502,23 @@ export class AntigravityProjectRegistry {
       typeof input.createdAt === "number" && Number.isFinite(input.createdAt)
         ? Math.trunc(input.createdAt)
         : Date.now();
-    const file = this.readCardSessionsFile();
-    const existing = [...(file.sessions[cardId] ?? [])];
-    const index = existing.findIndex((item) => item.conversationId === conversationId);
-    const record: TaskfoldCardSessionRecord = {
-      conversationId,
-      createdAt,
-      surface,
-      ...(title ? { title } : {}),
-    };
-    if (index >= 0) {
-      existing[index] = record;
-    } else {
-      existing.push(record);
-    }
-    file.sessions[cardId] = existing;
-    writeFileAtomic(this.cardSessionsFilePath, `${JSON.stringify(file, null, 2)}\n`);
-    return [...existing];
+    return this.mutateCardSessionsSync((file) => {
+      const existing = [...(file.sessions[cardId] ?? [])];
+      const index = existing.findIndex((item) => item.conversationId === conversationId);
+      const record: TaskfoldCardSessionRecord = {
+        conversationId,
+        createdAt,
+        surface,
+        ...(title ? { title } : {}),
+      };
+      if (index >= 0) {
+        existing[index] = record;
+      } else {
+        existing.push(record);
+      }
+      file.sessions[cardId] = existing;
+      return [...existing];
+    });
   }
 
   private async openRoot(
@@ -452,9 +567,15 @@ export class AntigravityProjectRegistry {
         : entry.workspacePath ?? path.dirname(entry.dataDir);
       const defaultWorkspace: TaskfoldWorkspace | undefined =
         !entry.standalone && workspacePath ? { kind: "dir", path: workspacePath } : undefined;
+      const baseBoard: Partial<TaskfoldBoardMetadata> =
+        existing?.version === 1
+          ? entry.metadata
+            ? stripOptionalBoardMetadata(existing.board)
+            : existing.board
+          : {};
       const board: TaskfoldBoardMetadata = {
-        ...(existing?.version === 1 ? existing.board : {}),
-        ...(entry.metadata ?? {}),
+        ...baseBoard,
+        ...entry.metadata,
         id: entry.boardId,
         name: entry.name,
         ...(entry.position !== undefined ? { position: entry.position } : {}),
@@ -582,11 +703,18 @@ export class AntigravityProjectRegistry {
     }
     const cardId = id.trim();
     const projects = await this.listProjects();
-    for (const project of projects) {
-      const card = await project.store.get(cardId);
-      if (card && cardBoardId(card) === project.boardId) {
-        return { project, card };
-      }
+    const lookups = await Promise.all(
+      projects.map(async (project) => ({
+        project,
+        card: await project.store.get(cardId),
+      })),
+    );
+    const match = lookups.find(
+      (entry): entry is { project: AntigravityProject; card: TaskfoldCard } =>
+        Boolean(entry.card && cardBoardId(entry.card) === entry.project.boardId),
+    );
+    if (match) {
+      return match;
     }
     throw new AntigravityNotFoundError("card", cardId);
   }
@@ -636,57 +764,62 @@ export class AntigravityProjectRegistry {
     }
     const canonicalDataDir = safeRealpath(dataDir);
     const canonicalWorkspace = path.dirname(canonicalDataDir);
-    const registry = this.readRegistry();
     const root = await this.openRoot(canonicalDataDir, { createIfMissing: false });
     const cards = await root.store.list();
     const boards = boardsInUse(cards);
-    const existingForDir = registry.projects.filter(
-      (entry) => safeRealpath(entry.dataDir) === canonicalDataDir,
-    );
+    const defaultBoardId = defaultBoardFor(cards) ?? "default";
+    const folderName = path.basename(canonicalWorkspace) || "project";
 
-    const usedKeys = new Set(registry.projects.map((entry) => entry.key));
-    let maxPosition = Math.max(0, ...registry.projects.map((entry) => entry.position ?? 0));
-    let changed = false;
+    const { changed, matchingEntries } = await this.mutateRegistry((registry) => {
+      const existingForDir = registry.projects.filter(
+        (entry) => safeRealpath(entry.dataDir) === canonicalDataDir,
+      );
 
-    const targetBoards =
-      existingForDir.length > 0
-        ? boards.filter((boardId) => !existingForDir.some((entry) => entry.boardId === boardId))
-        : boards.length <= 1
-          ? [defaultBoardFor(cards) ?? "default"]
-          : boards;
+      const usedKeys = new Set(registry.projects.map((entry) => entry.key));
+      let maxPosition = Math.max(0, ...registry.projects.map((entry) => entry.position ?? 0));
+      let changed = false;
 
-    if (existingForDir.length > 0) {
+      const targetBoards =
+        existingForDir.length > 0
+          ? boards.filter((boardId) => !existingForDir.some((entry) => entry.boardId === boardId))
+          : boards.length <= 1
+            ? [defaultBoardId]
+            : boards;
+
       for (const entry of existingForDir) {
         if (!entry.standalone && entry.workspacePath !== canonicalWorkspace) {
           entry.workspacePath = canonicalWorkspace;
           changed = true;
         }
       }
-    }
 
-    const folderName = path.basename(canonicalWorkspace) || "project";
-    const multiBoard =
-      existingForDir.length + targetBoards.length > 1 || boards.length > 1;
-    for (const boardId of targetBoards) {
-      maxPosition += POSITION_STEP;
-      const name = multiBoard ? `${folderName} · ${boardId}` : folderName;
-      const key = uniqueProjectKey(usedKeys, multiBoard ? `${folderName}.${boardId}` : folderName);
-      registry.projects.push({
-        key,
-        name,
-        boardId,
-        dataDir: canonicalDataDir,
-        workspacePath: canonicalWorkspace,
-        position: maxPosition,
-      });
-      changed = true;
-    }
+      const multiBoard =
+        existingForDir.length + targetBoards.length > 1 || boards.length > 1;
+      for (const boardId of targetBoards) {
+        maxPosition += POSITION_STEP;
+        const name = multiBoard ? `${folderName} · ${boardId}` : folderName;
+        const key = uniqueProjectKey(usedKeys, multiBoard ? `${folderName}.${boardId}` : folderName);
+        registry.projects.push({
+          key,
+          name,
+          boardId,
+          dataDir: canonicalDataDir,
+          workspacePath: canonicalWorkspace,
+          position: maxPosition,
+        });
+        changed = true;
+      }
 
-    const matchingEntries = registry.projects.filter(
-      (entry) => safeRealpath(entry.dataDir) === canonicalDataDir,
-    );
+      const matchingEntries = registry.projects
+        .filter((entry) => safeRealpath(entry.dataDir) === canonicalDataDir)
+        .map((entry) => ({ ...entry }));
+      return {
+        changed,
+        result: { changed, matchingEntries },
+      };
+    });
+
     if (changed) {
-      this.writeRegistry(registry);
       await this.hydrateRootBoards(root, matchingEntries);
       this.bumpChangeRevision();
     }
@@ -709,16 +842,15 @@ export class AntigravityProjectRegistry {
               throw new Error("project mode must be new or existing.");
             })();
 
-    const registry = this.readRegistry();
-    if (registry.projects.some((entry) => entry.key === key)) {
-      throw new Error(`project already exists: ${key}`);
-    }
-
-    const maxPosition = Math.max(0, ...registry.projects.map((entry) => entry.position ?? 0));
-    const position =
+    const explicitPosition =
       typeof params.position === "number" && Number.isFinite(params.position)
         ? params.position
-        : maxPosition + POSITION_STEP;
+        : undefined;
+    const initialRegistry = this.readRegistry();
+    if (initialRegistry.projects.some((entry) => entry.key === key)) {
+      throw new Error(`project already exists: ${key}`);
+    }
+    const initialPosition = this.nextProjectPosition(initialRegistry, explicitPosition);
 
     if (projectMode === "new") {
       const dataDir = path.join(this.standaloneRootDir, key);
@@ -732,7 +864,7 @@ export class AntigravityProjectRegistry {
         description: params.description,
         icon: params.icon,
         color: params.color,
-        position,
+        position: initialPosition,
         version: params.version,
         currentObjective: params.currentObjective,
         coreValue: params.coreValue,
@@ -743,18 +875,24 @@ export class AntigravityProjectRegistry {
         orchestration: params.orchestration,
         boardView: params.boardView,
       });
-      const entry: AntigravityRegistryProjectEntry = {
-        key,
-        name,
-        boardId,
-        dataDir: root.dataDir,
-        standalone: true,
-        position,
-        ...(created.board.boardView ? { boardView: created.board.boardView } : {}),
-        metadata: extractProjectMetadata(created.board),
-      };
-      registry.projects.push(entry);
-      this.writeRegistry(registry);
+      const entry = await this.mutateRegistry((registry) => {
+        if (registry.projects.some((candidate) => candidate.key === key)) {
+          throw new Error(`project already exists: ${key}`);
+        }
+        const position = this.nextProjectPosition(registry, explicitPosition);
+        const nextEntry: AntigravityRegistryProjectEntry = {
+          key,
+          name,
+          boardId,
+          dataDir: root.dataDir,
+          standalone: true,
+          position,
+          ...(created.board.boardView ? { boardView: created.board.boardView } : {}),
+          metadata: extractProjectMetadata(created.board),
+        };
+        registry.projects.push(nextEntry);
+        return { changed: true, result: nextEntry };
+      });
       await this.hydrateRootBoards(root, [entry]);
       this.bumpChangeRevision();
       return {
@@ -795,7 +933,7 @@ export class AntigravityProjectRegistry {
               ? key
               : boards[0]!;
       if (
-        registry.projects.some(
+        initialRegistry.projects.some(
           (candidate) =>
             safeRealpath(candidate.dataDir) === canonicalDataDir && candidate.boardId === boardId,
         )
@@ -809,7 +947,7 @@ export class AntigravityProjectRegistry {
           description: params.description,
           icon: params.icon,
           color: params.color,
-          position,
+          position: initialPosition,
           version: params.version,
           currentObjective: params.currentObjective,
           coreValue: params.coreValue,
@@ -823,45 +961,60 @@ export class AntigravityProjectRegistry {
         },
         undefined,
       );
-      const entry: AntigravityRegistryProjectEntry = {
-        key,
-        name,
-        boardId,
-        dataDir: canonicalDataDir,
-        workspacePath: canonicalWorkspace,
-        position,
-        ...(normalizedMeta.boardView ? { boardView: normalizedMeta.boardView } : {}),
-        metadata: extractProjectMetadata(normalizedMeta),
-      };
-      registry.projects.push(entry);
-      const usedKeys = new Set(registry.projects.map((candidate) => candidate.key));
-      let nextPos = position;
-      for (const extraBoardId of boards) {
-        if (extraBoardId === boardId) continue;
+      const { entry, dirEntries } = await this.mutateRegistry((registry) => {
+        if (registry.projects.some((candidate) => candidate.key === key)) {
+          throw new Error(`project already exists: ${key}`);
+        }
         if (
           registry.projects.some(
             (candidate) =>
               safeRealpath(candidate.dataDir) === canonicalDataDir &&
-              candidate.boardId === extraBoardId,
+              candidate.boardId === boardId,
           )
         ) {
-          continue;
+          throw new Error(`project already exists for workspace: ${canonicalWorkspace}`);
         }
-        nextPos += POSITION_STEP;
-        const folderName = path.basename(canonicalWorkspace) || "project";
-        registry.projects.push({
-          key: uniqueProjectKey(usedKeys, `${folderName}.${extraBoardId}`),
-          name: `${folderName} · ${extraBoardId}`,
-          boardId: extraBoardId,
+        const position = this.nextProjectPosition(registry, explicitPosition);
+        const nextEntry: AntigravityRegistryProjectEntry = {
+          key,
+          name,
+          boardId,
           dataDir: canonicalDataDir,
           workspacePath: canonicalWorkspace,
-          position: nextPos,
-        });
-      }
-      this.writeRegistry(registry);
-      const dirEntries = registry.projects.filter(
-        (candidate) => safeRealpath(candidate.dataDir) === canonicalDataDir,
-      );
+          position,
+          ...(normalizedMeta.boardView ? { boardView: normalizedMeta.boardView } : {}),
+          metadata: extractProjectMetadata(normalizedMeta),
+        };
+        registry.projects.push(nextEntry);
+        const usedKeys = new Set(registry.projects.map((candidate) => candidate.key));
+        let nextPos = position;
+        for (const extraBoardId of boards) {
+          if (extraBoardId === boardId) continue;
+          if (
+            registry.projects.some(
+              (candidate) =>
+                safeRealpath(candidate.dataDir) === canonicalDataDir &&
+                candidate.boardId === extraBoardId,
+            )
+          ) {
+            continue;
+          }
+          nextPos += POSITION_STEP;
+          const folderName = path.basename(canonicalWorkspace) || "project";
+          registry.projects.push({
+            key: uniqueProjectKey(usedKeys, `${folderName}.${extraBoardId}`),
+            name: `${folderName} · ${extraBoardId}`,
+            boardId: extraBoardId,
+            dataDir: canonicalDataDir,
+            workspacePath: canonicalWorkspace,
+            position: nextPos,
+          });
+        }
+        const dirEntries = registry.projects
+          .filter((candidate) => safeRealpath(candidate.dataDir) === canonicalDataDir)
+          .map((candidate) => ({ ...candidate }));
+        return { changed: true, result: { entry: nextEntry, dirEntries } };
+      });
       await this.hydrateRootBoards(root, dirEntries);
       this.bumpChangeRevision();
       const view = await root.store.getProject(boardId);
@@ -888,7 +1041,7 @@ export class AntigravityProjectRegistry {
       description: params.description,
       icon: params.icon,
       color: params.color,
-      position,
+      position: initialPosition,
       version: params.version,
       currentObjective: params.currentObjective,
       coreValue: params.coreValue,
@@ -900,18 +1053,32 @@ export class AntigravityProjectRegistry {
       boardView: params.boardView,
       defaultWorkspace: { kind: "dir", path: canonicalWorkspace },
     });
-    const entry: AntigravityRegistryProjectEntry = {
-      key,
-      name,
-      boardId,
-      dataDir: canonicalDataDir,
-      workspacePath: canonicalWorkspace,
-      position,
-      ...(created.board.boardView ? { boardView: created.board.boardView } : {}),
-      metadata: extractProjectMetadata(created.board),
-    };
-    registry.projects.push(entry);
-    this.writeRegistry(registry);
+    const entry = await this.mutateRegistry((registry) => {
+      if (registry.projects.some((candidate) => candidate.key === key)) {
+        throw new Error(`project already exists: ${key}`);
+      }
+      if (
+        registry.projects.some(
+          (candidate) =>
+            safeRealpath(candidate.dataDir) === canonicalDataDir && candidate.boardId === boardId,
+        )
+      ) {
+        throw new Error(`project already exists for workspace: ${canonicalWorkspace}`);
+      }
+      const position = this.nextProjectPosition(registry, explicitPosition);
+      const nextEntry: AntigravityRegistryProjectEntry = {
+        key,
+        name,
+        boardId,
+        dataDir: canonicalDataDir,
+        workspacePath: canonicalWorkspace,
+        position,
+        ...(created.board.boardView ? { boardView: created.board.boardView } : {}),
+        metadata: extractProjectMetadata(created.board),
+      };
+      registry.projects.push(nextEntry);
+      return { changed: true, result: nextEntry };
+    });
     await this.hydrateRootBoards(root, [entry]);
     this.bumpChangeRevision();
     return {
@@ -934,32 +1101,36 @@ export class AntigravityProjectRegistry {
       boardMetadata?: TaskfoldBoardMetadata;
     },
   ): Promise<AntigravityProject> {
-    const registry = this.readRegistry();
-    const index = registry.projects.findIndex((entry) => entry.key === key);
-    if (index < 0) {
-      throw new AntigravityNotFoundError("project", key);
-    }
-    const current = registry.projects[index]!;
-    const next: AntigravityRegistryProjectEntry = {
-      ...current,
-      ...(patch.name !== undefined ? { name: patch.name } : {}),
-      ...(patch.position !== undefined ? { position: patch.position } : {}),
-      ...(patch.boardView !== undefined ? { boardView: safeNormalizeBoardView(patch.boardView) } : {}),
-      ...(patch.boardMetadata ? { metadata: extractProjectMetadata(patch.boardMetadata) } : {}),
-    };
-    if (patch.archivedAt === null) {
-      delete next.archivedAt;
-    } else if (patch.archivedAt !== undefined) {
-      next.archivedAt = patch.archivedAt;
-    }
-    if (!current.standalone && patch.workspacePath !== undefined) {
-      next.workspacePath = path.resolve(patch.workspacePath);
-    }
-    registry.projects[index] = next;
-    this.writeRegistry(registry);
-    const sameDirEntries = registry.projects.filter(
-      (entry) => safeRealpath(entry.dataDir) === safeRealpath(next.dataDir),
-    );
+    const { next, sameDirEntries } = await this.mutateRegistry((registry) => {
+      const index = registry.projects.findIndex((entry) => entry.key === key);
+      if (index < 0) {
+        throw new AntigravityNotFoundError("project", key);
+      }
+      const current = registry.projects[index]!;
+      const next: AntigravityRegistryProjectEntry = {
+        ...current,
+        ...(patch.name !== undefined ? { name: patch.name } : {}),
+        ...(patch.position !== undefined ? { position: patch.position } : {}),
+        ...(patch.boardView !== undefined
+          ? { boardView: safeNormalizeBoardView(patch.boardView) }
+          : {}),
+        ...(patch.boardMetadata ? { metadata: extractProjectMetadata(patch.boardMetadata) } : {}),
+      };
+      if (patch.archivedAt === null) {
+        delete next.archivedAt;
+      } else if (patch.archivedAt !== undefined) {
+        next.archivedAt = patch.archivedAt;
+      }
+      if (!current.standalone && patch.workspacePath !== undefined) {
+        next.workspacePath = path.resolve(patch.workspacePath);
+      }
+      registry.projects[index] = next;
+      const nextCanonicalDir = safeRealpath(next.dataDir);
+      const sameDirEntries = registry.projects
+        .filter((entry) => safeRealpath(entry.dataDir) === nextCanonicalDir)
+        .map((entry) => ({ ...entry }));
+      return { changed: true, result: { next, sameDirEntries } };
+    });
     const project = await this.toProject(next, sameDirEntries);
     this.bumpChangeRevision();
     return project;
@@ -973,19 +1144,21 @@ export class AntigravityProjectRegistry {
     if (new Set(keys).size !== keys.length) {
       throw new Error("project ids must not contain duplicates.");
     }
-    const registry = this.readRegistry();
-    const byKey = new Map(registry.projects.map((entry) => [entry.key, entry]));
-    const updatedBoards: TaskfoldBoardMetadata[] = [];
-    for (const [index, key] of keys.entries()) {
-      const entry = byKey.get(key);
-      if (!entry) {
-        throw new AntigravityNotFoundError("project", key);
+    const reorderedEntries = await this.mutateRegistry((registry) => {
+      const byKey = new Map(registry.projects.map((entry) => [entry.key, entry]));
+      const entries: AntigravityRegistryProjectEntry[] = [];
+      for (const [index, key] of keys.entries()) {
+        const entry = byKey.get(key);
+        if (!entry) {
+          throw new AntigravityNotFoundError("project", key);
+        }
+        entry.position = (index + 1) * POSITION_STEP;
+        entries.push({ ...entry });
       }
-      entry.position = (index + 1) * POSITION_STEP;
-    }
-    this.writeRegistry(registry);
-    for (const key of keys) {
-      const entry = byKey.get(key)!;
+      return { changed: true, result: entries };
+    });
+    const updatedBoards: TaskfoldBoardMetadata[] = [];
+    for (const entry of reorderedEntries) {
       const project = await this.toProject(entry);
       const board = await project.store.updateProject({
         id: project.boardId,
@@ -1118,6 +1291,27 @@ export class AntigravityProjectRegistry {
       candidates = opened;
     } else {
       candidates = await this.listProjects();
+    }
+
+    const exactLookups = await Promise.all(
+      candidates.map(async (project) => ({
+        project,
+        card: await project.store.get(query),
+      })),
+    );
+    const exactMatches = exactLookups.filter(
+      (entry): entry is { project: AntigravityProject; card: TaskfoldCard } =>
+        Boolean(entry.card && cardBoardId(entry.card) === entry.project.boardId),
+    );
+    if (exactMatches.length === 1) {
+      return exactMatches[0]!;
+    }
+    if (exactMatches.length > 1) {
+      throw new TaskfoldCliError(
+        "AMBIGUOUS",
+        `card id "${query}" matches multiple projects (${exactMatches.map((m) => m.project.key).join(", ")}); specify projectKey or workspacePath.`,
+        { query, projectKeys: exactMatches.map((m) => m.project.key) },
+      );
     }
 
     const displayIdsByDir = new Map<string, Map<string, string>>();

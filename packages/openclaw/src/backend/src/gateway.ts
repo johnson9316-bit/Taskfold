@@ -3,6 +3,11 @@ import type { OpenClawPluginApi } from "../api.js";
 import { resolveDefaultAgentId } from "openclaw/plugin-sdk/agent-runtime";
 import { redactClaimToken } from "@taskfold/core/card-redaction.js";
 import {
+  parseGraphRelationParams,
+  parseOptionalRequirementIdParam,
+  requiredStringParam,
+} from "@taskfold/core/rpc-router.js";
+import {
   abortTaskfoldCardExecution,
   inspectTaskfoldCardExecution,
   prepareTaskfoldCardExecution,
@@ -349,12 +354,7 @@ export function registerTaskfoldGatewayMethods(params: {
       async ({ params: requestParams, respond }) => {
         try {
           const source = readId(requestParams);
-          const target = requestParams.target;
-          const type = requestParams.type;
-          if (typeof target !== "string" || !target.trim() ||
-            (type !== "parent" && type !== "blocks" && type !== "relates_to")) {
-            throw new Error("target and supported relation type are required.");
-          }
+          const { target, type } = parseGraphRelationParams(requestParams);
           const card = action === "create"
             ? await store.createGraphRelation(source, target, type)
             : await store.deleteGraphRelation(source, target, type);
@@ -371,18 +371,7 @@ export function registerTaskfoldGatewayMethods(params: {
     "taskfold.cards.requirement.set",
     async ({ params: requestParams, respond }) => {
       try {
-        const rawRequirementId = requestParams.requirementId;
-        if (
-          rawRequirementId !== undefined &&
-          rawRequirementId !== null &&
-          typeof rawRequirementId !== "string"
-        ) {
-          throw new Error("requirementId must be a card id or empty.");
-        }
-        const requirementId =
-          typeof rawRequirementId === "string" && rawRequirementId.trim()
-            ? rawRequirementId.trim()
-            : undefined;
+        const requirementId = parseOptionalRequirementIdParam(requestParams.requirementId);
         respond(true, {
           card: redactClaimToken(await store.setCardRequirement(readId(requestParams), requirementId)),
         });
@@ -425,12 +414,9 @@ export function registerTaskfoldGatewayMethods(params: {
     "taskfold.cards.proof.delete",
     async ({ params: requestParams, respond }) => {
       try {
-        const proofId = requestParams.proofId;
-        if (typeof proofId !== "string" || !proofId.trim()) {
-          throw new Error("proofId is required.");
-        }
+        const proofId = requiredStringParam(requestParams, "proofId");
         respond(true, {
-          card: redactClaimToken(await store.deleteProof(readId(requestParams), proofId.trim())),
+          card: redactClaimToken(await store.deleteProof(readId(requestParams), proofId)),
         });
       } catch (error) {
         respondError(respond, error);
@@ -443,12 +429,9 @@ export function registerTaskfoldGatewayMethods(params: {
     "taskfold.cards.artifact.delete",
     async ({ params: requestParams, respond }) => {
       try {
-        const artifactId = requestParams.artifactId;
-        if (typeof artifactId !== "string" || !artifactId.trim()) {
-          throw new Error("artifactId is required.");
-        }
+        const artifactId = requiredStringParam(requestParams, "artifactId");
         respond(true, {
-          card: redactClaimToken(await store.deleteArtifact(readId(requestParams), artifactId.trim())),
+          card: redactClaimToken(await store.deleteArtifact(readId(requestParams), artifactId)),
         });
       } catch (error) {
         respondError(respond, error);
@@ -669,9 +652,13 @@ export function registerTaskfoldGatewayMethods(params: {
       try {
         respond(
           true,
-          await store.deleteStatus(requestParams.boardId as string | undefined, String(requestParams.id ?? ""), {
-            ...(typeof requestParams.moveCardsTo === "string" ? { moveCardsTo: requestParams.moveCardsTo } : {}),
-          }),
+          await store.deleteStatus(
+            requestParams.boardId as string | undefined,
+            String(requestParams.id ?? ""),
+            typeof requestParams.moveCardsTo === "string"
+              ? { moveCardsTo: requestParams.moveCardsTo }
+              : {},
+          ),
         );
       } catch (error) {
         respondError(respond, error);
@@ -861,13 +848,10 @@ export function registerTaskfoldGatewayMethods(params: {
     "taskfold.cards.attachments.delete",
     async ({ params: requestParams, respond }) => {
       try {
-        const attachmentId = requestParams.attachmentId;
-        if (typeof attachmentId !== "string" || !attachmentId.trim()) {
-          throw new Error("attachmentId is required.");
-        }
+        const attachmentId = requiredStringParam(requestParams, "attachmentId");
         respond(true, {
           card: redactClaimToken(
-            await store.deleteAttachment(readId(requestParams), attachmentId.trim()),
+            await store.deleteAttachment(readId(requestParams), attachmentId),
           ),
         });
       } catch (error) {
@@ -895,13 +879,10 @@ export function registerTaskfoldGatewayMethods(params: {
     "taskfold.cards.images.get",
     async ({ params: requestParams, respond }) => {
       try {
-        const name = requestParams.name;
-        if (typeof name !== "string" || !name.trim()) {
-          throw new Error("name is required.");
-        }
+        const name = requiredStringParam(requestParams, "name");
         const image = await store.getCardImage(readId(requestParams), name);
         if (!image) {
-          throw new Error(`card image not found: ${name.trim()}`);
+          throw new Error(`card image not found: ${name}`);
         }
         respond(true, image);
       } catch (error) {

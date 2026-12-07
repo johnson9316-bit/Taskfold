@@ -27,7 +27,6 @@ import type { TaskfoldPreparedLaunch } from "@taskfold/core/store-workflow.js";
 import {
   assertCanonicalTaskfoldRootAccess,
   assertTaskfoldWorkspaceSourceAccess,
-  TASKFOLD_REQUIRED_WORKER_TOOLS,
   type TaskfoldWorkspaceAccess,
 } from "./workspace-access.js";
 

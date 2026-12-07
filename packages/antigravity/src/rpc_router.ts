@@ -13,7 +13,15 @@ import {
   writeTaskfoldProjectDocumentAsset,
   writeTaskfoldProjectDocumentPath,
 } from "@taskfold/core/project-document-reader.js";
-import { TaskfoldRevisionConflictError } from "@taskfold/core/store-core.js";
+import {
+  createSharedTaskfoldRpcHandlers,
+  isCardRevisionConflict,
+  optionalExpectedRevisionParam,
+  pickParams,
+  requiredStringParam,
+  type RpcHandler,
+  type RpcParams,
+} from "@taskfold/core/rpc-router.js";
 import { buildAntigravityDispatchPayload } from "./dispatch_prompt.js";
 import {
   AntigravityNotFoundError,
@@ -27,49 +35,12 @@ import {
 } from "./project_registry.js";
 import type { AppRpcConflictPayload, AppRpcResponse } from "./types.js";
 
-type Params = Record<string, unknown>;
-
 type MethodOutcome =
   | { kind: "ok"; result: unknown }
   | { kind: "conflict"; conflict: AppRpcConflictPayload };
 
-type RpcHandler = (params: Params) => Promise<unknown>;
-
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function pick(params: Params, keys: readonly string[]): Params {
-  return Object.fromEntries(
-    keys.filter((key) => params[key] !== undefined).map((key) => [key, params[key]]),
-  );
-}
-
-function requiredString(params: Params, key: string): string {
-  const value = params[key];
-  if (typeof value !== "string" || !value.trim()) {
-    throw new Error(`${key} is required.`);
-  }
-  return value.trim();
-}
-
-function optionalExpectedRevision(params: Params): number | undefined {
-  const value = params.expectedRevision;
-  if (value === undefined) {
-    return undefined;
-  }
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new Error("expectedRevision must be a non-negative safe integer.");
-  }
-  return value;
-}
-
-function isRevisionConflict(error: unknown): error is TaskfoldRevisionConflictError {
-  return (
-    error instanceof TaskfoldRevisionConflictError &&
-    error.reason !== "lock-timeout" &&
-    error.reason !== "missing"
-  );
 }
 
 function toRpcError(error: unknown): { code: string; message: string } {
@@ -91,6 +62,18 @@ function safeRealpath(target: string): string {
   }
 }
 
+function isPathInsideRoot(root: string, filePath: string): boolean {
+  const relative = path.relative(root, filePath);
+  return (
+    relative === "" ||
+    (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+  );
+}
+
+function mainCheckoutRoot(project: AntigravityProject): string | undefined {
+  return project.standalone ? undefined : path.dirname(safeRealpath(project.dataDir));
+}
+
 export type AntigravityRpcRouter = {
   methods: string[];
   call(method: string, params?: Record<string, unknown>): Promise<AppRpcResponse>;
@@ -102,7 +85,7 @@ export function createAntigravityRpcRouter(
   const deliveryCache = createTaskfoldDeliveryCache();
 
   const cardMethod =
-    (run: (project: AntigravityProject, card: TaskfoldCard, params: Params) => Promise<unknown>): RpcHandler =>
+    (run: (project: AntigravityProject, card: TaskfoldCard, params: RpcParams) => Promise<unknown>): RpcHandler =>
     async (params) => {
       const { project, card } = await registry.byCardId(params.id);
       return await run(project, card, params);
@@ -113,12 +96,15 @@ export function createAntigravityRpcRouter(
   });
 
   const documentPathAccess = (project: AntigravityProject) => async (filePath: string) => {
-    if (project.standalone || !project.workspacePath) {
+    const projectRoot = mainCheckoutRoot(project);
+    if (!projectRoot) {
       throw new Error("path-based project documents are not allowed for standalone projects.");
     }
-    const root = safeRealpath(project.workspacePath);
-    const relative = path.relative(root, filePath);
-    if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    const allowedRoots = [
+      projectRoot,
+      ...(project.workspacePath ? [safeRealpath(project.workspacePath)] : []),
+    ];
+    if (!allowedRoots.some((root) => isPathInsideRoot(root, filePath))) {
       throw new Error("project document path is outside the workspace.");
     }
   };
@@ -133,7 +119,7 @@ export function createAntigravityRpcRouter(
       const card = await write();
       return { kind: "ok", result: cardResult(project, card) };
     } catch (error) {
-      if (expectedRevision !== undefined && isRevisionConflict(error)) {
+      if (expectedRevision !== undefined && isCardRevisionConflict(error)) {
         const latest = await project.store.get(cardId);
         if (!latest) {
           throw new AntigravityNotFoundError("card", cardId);
@@ -152,12 +138,12 @@ export function createAntigravityRpcRouter(
     }
   }
 
-  const casHandlers: Record<string, (params: Params) => Promise<MethodOutcome>> = {
+  const casHandlers: Record<string, (params: RpcParams) => Promise<MethodOutcome>> = {
     "taskfold.cards.update": async (params) => {
       const { project, card } = await registry.byCardId(params.id);
-      const expectedRevision = optionalExpectedRevision(params);
+      const expectedRevision = optionalExpectedRevisionParam(params);
       const rawPatch = isPlainRecord(params.patch) ? params.patch : params;
-      const patch = pick(rawPatch, ["title", "notes", "priority", "agentId", "labels", "delivery"]);
+      const patch = pickParams(rawPatch, ["title", "notes", "priority", "agentId", "labels", "delivery"]);
       return await runWithCasConflict(project, card.id, expectedRevision, () =>
         project.store.update(
           card.id,
@@ -169,7 +155,7 @@ export function createAntigravityRpcRouter(
 
     "taskfold.cards.move": async (params) => {
       const { project, card } = await registry.byCardId(params.id);
-      const expectedRevision = optionalExpectedRevision(params);
+      const expectedRevision = optionalExpectedRevisionParam(params);
       return await runWithCasConflict(project, card.id, expectedRevision, () =>
         project.store.move(
           card.id,
@@ -183,8 +169,8 @@ export function createAntigravityRpcRouter(
 
     "taskfold.cards.moveMilestone": async (params) => {
       const { project, card } = await registry.byCardId(params.id);
-      const expectedRevision = optionalExpectedRevision(params);
-      const input = pick(params, ["milestoneId", "position"]);
+      const expectedRevision = optionalExpectedRevisionParam(params);
+      const input = pickParams(params, ["milestoneId", "position"]);
       return await runWithCasConflict(project, card.id, expectedRevision, () =>
         project.store.moveMilestone(
           card.id,
@@ -195,8 +181,42 @@ export function createAntigravityRpcRouter(
     },
   };
 
+  const sharedHandlers = createSharedTaskfoldRpcHandlers<AntigravityProject>({
+    byKey: (key) => registry.byKey(key),
+    byCardId: (id) => registry.byCardId(id),
+    byMilestoneId: (id) => registry.byMilestoneId(id),
+    byDocumentId: (id) => registry.byDocumentId(id),
+    presentCard,
+    presentMilestone,
+    presentDocument,
+    onCardImageAdded: () => registry.bumpChangeRevision(),
+    verifyDelivery: async (project) => {
+      if (project.standalone || !project.workspacePath) {
+        return {
+          report: {
+            repoRoot: null,
+            base: null,
+            reason: "not-a-repository" as const,
+            results: [],
+            computedAt: Date.now(),
+          },
+        };
+      }
+      const view = await project.store.getProject(project.boardId);
+      const statuses = await project.store.statusRegistryFor(project.boardId);
+      return {
+        report: await deliveryCache.verify({
+          repoRoot: project.workspacePath,
+          cards: deliveryTargetCards(view.cards, statuses),
+        }),
+      };
+    },
+  });
+
   const handlers: Record<string, RpcHandler> = {
-    // 1. 项目与视图（9）
+    ...sharedHandlers,
+
+    // 1. 项目与视图（宿主专有部分）
     "taskfold.projects.list": async (params) => ({
       projects: await registry.listBoardSummaries({
         includeArchived: params.includeArchived === true,
@@ -243,7 +263,7 @@ export function createAntigravityRpcRouter(
         }
         nextWorkspacePath = path.resolve(candidatePath);
       }
-      const updateInput = pick(params, [
+      const updateInput = pickParams(params, [
         "name",
         "description",
         "icon",
@@ -318,134 +338,13 @@ export function createAntigravityRpcRouter(
       };
     },
 
-    "taskfold.projects.delivery.verify": async (params) => {
-      const project = await registry.byKey(params.boardId);
-      if (project.standalone || !project.workspacePath) {
-        return {
-          report: {
-            repoRoot: null,
-            base: null,
-            reason: "not-a-repository" as const,
-            results: [],
-            computedAt: Date.now(),
-          },
-        };
-      }
-      const view = await project.store.getProject(project.boardId);
-      const statuses = await project.store.statusRegistryFor(project.boardId);
-      return {
-        report: await deliveryCache.verify({
-          repoRoot: project.workspacePath,
-          cards: deliveryTargetCards(view.cards, statuses),
-        }),
-      };
-    },
-
-    // 2. 状态（3 + 1 只读辅助）
-    "taskfold.statuses.list": async (params) => {
-      const project = await registry.byKey(params.boardId);
-      return { statuses: await project.store.listStatuses(project.boardId) };
-    },
-
-    "taskfold.statuses.save": async (params) => {
-      const project = await registry.byKey(params.boardId);
-      return {
-        statuses: await project.store.saveStatuses(project.boardId, params.statuses as never),
-      };
-    },
-
-    "taskfold.statuses.delete": async (params) => {
-      const project = await registry.byKey(params.boardId);
-      return await project.store.deleteStatus(project.boardId, String(params.id ?? ""), {
-        ...(typeof params.moveCardsTo === "string" ? { moveCardsTo: params.moveCardsTo } : {}),
-      });
-    },
-
-    "taskfold.statuses.migrate": async (params) => {
-      const project = await registry.byKey(params.boardId);
-      const report = await project.store.migrateStatusModel(project.boardId, {
-        dryRun: params.dryRun === true,
-      });
-      return { ...report, boardId: project.key };
-    },
-
-    // 3. 里程碑（6 + 1 只读辅助）
-    "taskfold.projects.milestones.list": async (params) => {
-      const project = await registry.byKey(params.boardId);
-      const { milestones } = await project.store.listMilestones(project.boardId);
-      return { milestones: milestones.map((milestone) => presentMilestone(project, milestone)) };
-    },
-
-    "taskfold.projects.milestones.create": async (params) => {
-      const project = await registry.byKey(params.boardId);
-      const milestone = await project.store.createMilestone({
-        ...pick(params, ["title", "description", "color", "position"]),
-        boardId: project.boardId,
-      });
-      return { milestone: presentMilestone(project, milestone) };
-    },
-
-    "taskfold.projects.milestones.update": async (params) => {
-      const project = await registry.byMilestoneId(params.id);
-      const milestone = await project.store.updateMilestone(
-        requiredString(params, "id"),
-        pick(params, ["title", "description", "color"]),
-      );
-      return { milestone: presentMilestone(project, milestone) };
-    },
-
-    "taskfold.projects.milestones.complete": async (params) => {
-      const project = await registry.byMilestoneId(params.id);
-      return {
-        milestone: presentMilestone(
-          project,
-          await project.store.completeMilestone(requiredString(params, "id")),
-        ),
-      };
-    },
-
-    "taskfold.projects.milestones.archive": async (params) => {
-      const project = await registry.byMilestoneId(params.id);
-      return {
-        milestone: presentMilestone(
-          project,
-          await project.store.archiveMilestone(requiredString(params, "id")),
-        ),
-      };
-    },
-
-    "taskfold.projects.milestones.restore": async (params) => {
-      const project = await registry.byMilestoneId(params.id);
-      return {
-        milestone: presentMilestone(
-          project,
-          await project.store.restoreMilestone(requiredString(params, "id")),
-        ),
-      };
-    },
-
-    "taskfold.projects.milestones.reorder": async (params) => {
-      const project = await registry.byKey(params.boardId);
-      const { milestones } = await project.store.reorderMilestones({
-        boardId: project.boardId,
-        milestoneIds: params.milestoneIds,
-      });
-      return { milestones: milestones.map((milestone) => presentMilestone(project, milestone)) };
-    },
-
-    // 4. 资料库与资产（11）
-    "taskfold.projects.documents.list": async (params) => {
-      const project = await registry.byKey(params.boardId);
-      const result = await project.store.listProjectDocuments(project.boardId, {
-        includeHidden: params.includeHidden,
-      });
-      return { documents: result.documents.map((doc) => presentDocument(project, doc)) };
-    },
+    // 4. 资料库与资产（宿主路径读写，列表/排序/隐藏/恢复/删除走 sharedHandlers）
 
     "taskfold.projects.documents.read": async (params) => {
       const { project, document } = await registry.byDocumentId(params.id);
       const preview = await readTaskfoldProjectDocument({
         document,
+        projectRoot: mainCheckoutRoot(project),
         assertPathAllowed: documentPathAccess(project),
       });
       return { preview: { ...preview, document: presentDocument(project, preview.document) } };
@@ -457,7 +356,7 @@ export function createAntigravityRpcRouter(
         throw new Error("path-based project documents are not allowed for standalone projects.");
       }
       const document = await project.store.createProjectDocument({
-        ...pick(params, ["key", "section", "title", "type", "summary", "target", "content", "position"]),
+        ...pickParams(params, ["key", "section", "title", "type", "summary", "target", "content", "position"]),
         boardId: project.boardId,
       });
       return { document: presentDocument(project, document) };
@@ -473,7 +372,7 @@ export function createAntigravityRpcRouter(
       }
       const updated = await project.store.updateProjectDocument(
         document.id,
-        pick(params, ["title", "type", "summary", "target", "content"]),
+        pickParams(params, ["title", "type", "summary", "target", "content"]),
       );
       return { document: presentDocument(project, updated) };
     },
@@ -481,59 +380,35 @@ export function createAntigravityRpcRouter(
     "taskfold.projects.documents.write": async (params) => {
       const { project, document } = await registry.byDocumentId(params.id);
       const assertPathAllowed = documentPathAccess(project);
+      const projectRoot = mainCheckoutRoot(project);
       if (document.type === "markdown") {
-        const current = await readTaskfoldProjectDocument({ document, assertPathAllowed });
+        const current = await readTaskfoldProjectDocument({
+          document,
+          projectRoot,
+          assertPathAllowed,
+        });
         if (typeof params.expectedRevision !== "string" || params.expectedRevision !== current.revision) {
           throw new Error("project document changed; reload it before saving.");
         }
         const updated = await project.store.updateProjectDocument(document.id, {
           content: params.content,
         });
-        const preview = await readTaskfoldProjectDocument({ document: updated, assertPathAllowed });
+        const preview = await readTaskfoldProjectDocument({
+          document: updated,
+          projectRoot,
+          assertPathAllowed,
+        });
         return { preview: { ...preview, document: presentDocument(project, preview.document) } };
       }
       const preview = await writeTaskfoldProjectDocumentPath({
         document,
         content: params.content,
         expectedRevision: params.expectedRevision,
+        projectRoot,
         assertPathAllowed,
       });
       registry.bumpChangeRevision();
       return { preview: { ...preview, document: presentDocument(project, preview.document) } };
-    },
-
-    "taskfold.projects.documents.reorder": async (params) => {
-      const project = await registry.byKey(params.boardId);
-      const result = await project.store.reorderProjectDocuments({
-        boardId: project.boardId,
-        documentIds: params.documentIds,
-      });
-      return { documents: result.documents.map((doc) => presentDocument(project, doc)) };
-    },
-
-    "taskfold.projects.documents.hide": async (params) => {
-      const { project, document } = await registry.byDocumentId(params.id);
-      return {
-        document: presentDocument(
-          project,
-          await project.store.hideProjectDocument(document.id, true),
-        ),
-      };
-    },
-
-    "taskfold.projects.documents.restore": async (params) => {
-      const { project, document } = await registry.byDocumentId(params.id);
-      return {
-        document: presentDocument(
-          project,
-          await project.store.hideProjectDocument(document.id, false),
-        ),
-      };
-    },
-
-    "taskfold.projects.documents.delete": async (params) => {
-      const { project, document } = await registry.byDocumentId(params.id);
-      return await project.store.deleteProjectDocument(document.id);
     },
 
     "taskfold.projects.documents.assets.add": async (params) => {
@@ -543,6 +418,7 @@ export function createAntigravityRpcRouter(
         fileName: params.fileName,
         mimeType: params.mimeType,
         contentBase64: params.contentBase64,
+        projectRoot: mainCheckoutRoot(project),
         assertPathAllowed: documentPathAccess(project),
       });
       registry.bumpChangeRevision();
@@ -554,15 +430,16 @@ export function createAntigravityRpcRouter(
       return await readTaskfoldProjectDocumentAsset({
         document,
         ref: params.ref,
+        projectRoot: mainCheckoutRoot(project),
         assertPathAllowed: documentPathAccess(project),
       });
     },
 
-    // 5. 卡片核心、移动、流转与图片（其余 10 个，与上面 3 个 CAS 方法合计 13）
+    // 5. 卡片核心与宿主专有流转
     "taskfold.cards.create": async (params) => {
       const project = await registry.byKey(params.boardId);
       const created = await project.store.create({
-        ...pick(params, [
+        ...pickParams(params, [
           "title",
           "notes",
           "status",
@@ -583,23 +460,13 @@ export function createAntigravityRpcRouter(
 
     "taskfold.cards.moveProject": async (params) => {
       const moved = await registry.moveCardToProject({
-        cardId: requiredString(params, "id"),
-        targetProjectKey: requiredString(params, "boardId"),
+        cardId: requiredStringParam(params, "id"),
+        targetProjectKey: requiredStringParam(params, "boardId"),
         ...(typeof params.milestoneId === "string" ? { milestoneId: params.milestoneId } : {}),
         ...(typeof params.position === "number" ? { position: params.position } : {}),
       });
       return cardResult(moved.targetProject, moved.card);
     },
-
-    "taskfold.cards.archive": cardMethod(async (project, card, params) =>
-      cardResult(project, await project.store.archive(card.id, params.archived)),
-    ),
-
-    "taskfold.cards.delete": cardMethod(async (project, card) => await project.store.delete(card.id)),
-
-    "taskfold.cards.comment": cardMethod(async (project, card, params) =>
-      cardResult(project, await project.store.addComment(card.id, { body: params.body })),
-    ),
 
     "taskfold.cards.block": cardMethod(async (project, card, params) =>
       cardResult(project, await project.store.block(card.id, { reason: params.reason }, null)),
@@ -612,134 +479,7 @@ export function createAntigravityRpcRouter(
     "taskfold.cards.promote": cardMethod(async (project, card, params) =>
       cardResult(
         project,
-        await project.store.promote(card.id, pick(params, ["force", "reason"]), null),
-      ),
-    ),
-
-    "taskfold.cards.images.add": cardMethod(async (project, card, params) => {
-      const added = await project.store.addCardImage(
-        card.id,
-        pick(params, ["fileName", "mimeType", "contentBase64"]),
-      );
-      registry.bumpChangeRevision();
-      return added;
-    }),
-
-    "taskfold.cards.images.get": cardMethod(async (project, card, params) => {
-      const name = requiredString(params, "name");
-      const image = await project.store.getCardImage(card.id, name);
-      if (!image) {
-        throw new Error(`card image not found: ${name}`);
-      }
-      return image;
-    }),
-
-    // 6. 卡片关系、需求、来源、问答与交付证明（13）
-    "taskfold.cards.requirement.set": cardMethod(async (project, card, params) => {
-      const raw = params.requirementId;
-      if (raw !== undefined && raw !== null && typeof raw !== "string") {
-        throw new Error("requirementId must be a card id or empty.");
-      }
-      const requirementId = typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
-      return cardResult(project, await project.store.setCardRequirement(card.id, requirementId));
-    }),
-
-    "taskfold.cards.relation.create": cardMethod(async (project, card, params) => {
-      const target = params.target;
-      const type = params.type;
-      if (
-        typeof target !== "string" ||
-        !target.trim() ||
-        (type !== "parent" && type !== "blocks" && type !== "relates_to")
-      ) {
-        throw new Error("target and supported relation type are required.");
-      }
-      return cardResult(project, await project.store.createGraphRelation(card.id, target.trim(), type));
-    }),
-
-    "taskfold.cards.relation.delete": cardMethod(async (project, card, params) => {
-      const target = params.target;
-      const type = params.type;
-      if (
-        typeof target !== "string" ||
-        !target.trim() ||
-        (type !== "parent" && type !== "blocks" && type !== "relates_to")
-      ) {
-        throw new Error("target and supported relation type are required.");
-      }
-      return cardResult(project, await project.store.deleteGraphRelation(card.id, target.trim(), type));
-    }),
-
-    "taskfold.cards.sources.create": cardMethod(async (project, card, params) =>
-      cardResult(
-        project,
-        await project.store.addSourceReference(card.id, pick(params, ["label", "target", "note"])),
-      ),
-    ),
-
-    "taskfold.cards.sources.update": cardMethod(async (project, card, params) =>
-      cardResult(
-        project,
-        await project.store.updateSourceReference(
-          card.id,
-          pick(params, ["sourceReferenceId", "label", "target", "note"]),
-        ),
-      ),
-    ),
-
-    "taskfold.cards.sources.delete": cardMethod(async (project, card, params) =>
-      cardResult(
-        project,
-        await project.store.deleteSourceReference(card.id, pick(params, ["sourceReferenceId"])),
-      ),
-    ),
-
-    "taskfold.cards.sources.reorder": cardMethod(async (project, card, params) =>
-      cardResult(
-        project,
-        await project.store.reorderSourceReferences(card.id, pick(params, ["sourceReferenceIds"])),
-      ),
-    ),
-
-    "taskfold.cards.questions.answer": cardMethod(async (project, card, params) =>
-      cardResult(
-        project,
-        await project.store.answerQuestions(card.id, {
-          answers: params.answers,
-          answeredBy: params.answeredBy ?? "board",
-        }),
-      ),
-    ),
-
-    "taskfold.cards.questions.withdraw": cardMethod(async (project, card, params) =>
-      cardResult(
-        project,
-        await project.store.withdrawQuestion(card.id, pick(params, ["questionId"])),
-      ),
-    ),
-
-    "taskfold.cards.proof": cardMethod(async (project, card, params) =>
-      cardResult(
-        project,
-        await project.store.addProof(card.id, pick(params, ["status", "label", "command", "url", "note"])),
-      ),
-    ),
-
-    "taskfold.cards.proof.delete": cardMethod(async (project, card, params) =>
-      cardResult(project, await project.store.deleteProof(card.id, requiredString(params, "proofId"))),
-    ),
-
-    "taskfold.cards.artifact": cardMethod(async (project, card, params) =>
-      cardResult(
-        project,
-        await project.store.addArtifact(card.id, pick(params, ["label", "url", "path", "mimeType"])),
-      ),
-    ),
-
-    "taskfold.cards.artifact.delete": cardMethod(async (project, card, params) =>
-      cardResult(
-        project,
-        await project.store.deleteArtifact(card.id, requiredString(params, "artifactId")),
+        await project.store.promote(card.id, pickParams(params, ["force", "reason"]), null),
       ),
     ),
 
@@ -789,7 +529,7 @@ export function createAntigravityRpcRouter(
       const cardRef =
         typeof params.id === "string" && params.id.trim() ? params.id : params.cardId;
       const { card } = await registry.byCardId(cardRef);
-      const conversationId = requiredString(params, "conversationId");
+      const conversationId = requiredStringParam(params, "conversationId");
       const surface =
         typeof params.surface === "string" && params.surface.trim()
           ? params.surface.trim()
@@ -817,7 +557,7 @@ export function createAntigravityRpcRouter(
 
   return {
     methods,
-    async call(method: string, params: Params = {}): Promise<AppRpcResponse> {
+    async call(method: string, params: RpcParams = {}): Promise<AppRpcResponse> {
       try {
         const casHandler = casHandlers[method];
         if (casHandler) {

@@ -8,7 +8,6 @@ import {
 } from "openclaw/plugin-sdk/agent-runtime";
 import type {
   AnyAgentTool,
-  OpenClawPluginApi,
   OpenClawPluginToolContext,
 } from "openclaw/plugin-sdk/plugin-entry";
 import {

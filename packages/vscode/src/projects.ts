@@ -63,7 +63,7 @@ export class TaskfoldProjectRegistry {
         found.push({ folder, dataDir });
       }
     }
-    for (const dataDir of [...this.roots.keys()]) {
+    for (const dataDir of Array.from(this.roots.keys())) {
       if (!found.some((entry) => entry.dataDir === dataDir)) {
         this.roots.delete(dataDir);
       }
@@ -120,11 +120,19 @@ export class TaskfoldProjectRegistry {
     if (typeof id !== "string" || !id.trim()) {
       throw new Error("id is required.");
     }
-    for (const project of await this.list()) {
-      const card = await project.store.get(id);
-      if (card && cardBoardId(card) === project.boardId) {
-        return { project, card };
-      }
+    const projects = await this.list();
+    const lookups = await Promise.all(
+      projects.map(async (project) => ({
+        project,
+        card: await project.store.get(id),
+      })),
+    );
+    const match = lookups.find(
+      (entry): entry is { project: TaskfoldVscodeProject; card: TaskfoldCard } =>
+        Boolean(entry.card && cardBoardId(entry.card) === entry.project.boardId),
+    );
+    if (match) {
+      return match;
     }
     throw new TaskfoldProjectNotFoundError("card", id);
   }
