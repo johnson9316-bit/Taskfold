@@ -1,0 +1,14 @@
+{
+  "id": "f866de5b-bef6-49a3-a4c4-6d74a446fcaf",
+  "boardId": "flowboard",
+  "key": "kb.bug-board-benchmark",
+  "section": "knowledge",
+  "source": "project",
+  "type": "path",
+  "title": "竞品实测：缺陷看板",
+  "position": 13000,
+  "createdAt": 1792740003915,
+  "updatedAt": 1792740003915,
+  "summary": "同一批 10 个真实缺陷在 TAPD / Plane / Taskfold 各走一遍的对照与修改建议",
+  "target": "./.taskfold/documents/需求/27-竞品实测-缺陷看板.md"
+}

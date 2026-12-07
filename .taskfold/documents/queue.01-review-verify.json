@@ -1,0 +1,14 @@
+{
+  "id": "9f5eb555-2f91-4b96-85d2-043b9b5f8d6d",
+  "boardId": "flowboard",
+  "key": "queue.01-review-verify",
+  "section": "project",
+  "source": "project",
+  "type": "path",
+  "title": "轨道 01：存量 review 验收清零与分支合流",
+  "position": 17000,
+  "createdAt": 1796467608977,
+  "updatedAt": 1796467608977,
+  "summary": "阶段 0 队列（模式 1 · 11 张 review 卡）：核实 verify/构建门禁、交人类批准 done 并合入 main。",
+  "target": "./.taskfold/documents/需求/queues/queue-01-review-and-verify.md"
+}

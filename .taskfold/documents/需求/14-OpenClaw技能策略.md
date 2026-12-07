@@ -1,5 +1,7 @@
 # OpenClaw Skills 与 ACP 执行策略
 
+> ⚠️ **历史基线归档（2026-12-05 重整）**：本文为早期 M1–M9 / 单一 OpenClaw 插件时期规划存档，路径保留以兼容既有卡片与代码引用，不再作为当前实施排期依据。现行总入口见 [[README]]，版本路线见 [[version-roadmap]]，具体推进队列见 `queues/queue-*.md`。
+
 > 2026-07-30 决策。Taskfold 是 OpenClaw 插件；M1 不增加执行能力。M4 的开发执行使用
 > OpenClaw 公共 ACP Runtime 与官方 `@openclaw/acpx`，不依赖第三方执行插件。
 

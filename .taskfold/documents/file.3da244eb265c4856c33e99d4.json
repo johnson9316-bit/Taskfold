@@ -1,0 +1,15 @@
+{
+  "id": "7646bdf3-b34d-49c5-979d-f15b7bf244c1",
+  "boardId": "flowboard",
+  "key": "file.3da244eb265c4856c33e99d4",
+  "section": "project",
+  "source": "project",
+  "type": "path",
+  "title": "AGENTS.local",
+  "summary": "AGENTS.local.md",
+  "target": "./AGENTS.local.md",
+  "position": 14000,
+  "system": true,
+  "createdAt": 1792029930012,
+  "updatedAt": 1792029930012
+}

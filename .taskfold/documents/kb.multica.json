@@ -1,0 +1,14 @@
+{
+  "id": "0bba13ca-30cd-4c8d-8b0c-706516bcd37c",
+  "boardId": "default",
+  "key": "kb.multica",
+  "section": "knowledge",
+  "source": "project",
+  "type": "path",
+  "title": "竞品调研：Multica",
+  "position": 1000,
+  "createdAt": 1793680514075,
+  "updatedAt": 1793693413790,
+  "summary": "Multica 是直接竞品；确定 Agent 无关、仓库原生的执行控制面、Host/Runtime 分层与 Runtime Adapter MVP。",
+  "target": "./.taskfold/documents/需求/28-竞品调研-Multica.md"
+}

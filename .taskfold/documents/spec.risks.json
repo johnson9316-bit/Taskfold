@@ -5,10 +5,10 @@
   "section": "project",
   "source": "project",
   "type": "path",
-  "title": "风险与取舍",
+  "title": "风险与取舍（历史归档）",
   "position": 12000,
   "createdAt": 1791452607092,
-  "updatedAt": 1791454548961,
-  "summary": "风险登记册。",
+  "updatedAt": 1796467608855,
+  "summary": "历史基线归档（早期风险登记）：路径保留兼容旧引用。",
   "target": "./.taskfold/documents/需求/9-风险与取舍.md"
 }

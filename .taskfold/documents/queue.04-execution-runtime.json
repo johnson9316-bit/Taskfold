@@ -1,0 +1,14 @@
+{
+  "id": "425f0ffe-f227-4daa-9d52-a0695108c456",
+  "boardId": "flowboard",
+  "key": "queue.04-execution-runtime",
+  "section": "project",
+  "source": "project",
+  "type": "path",
+  "title": "轨道 04：Agent 无关执行底座与 Runtime Adapter",
+  "position": 20000,
+  "createdAt": 1796467609156,
+  "updatedAt": 1796467609156,
+  "summary": "阶段 3 队列（模式 2 /swarm · 7 张开放卡）：card-55 核查、card-101 Runtime Adapter + Codex CLI、并发与关停。",
+  "target": "./.taskfold/documents/需求/queues/queue-04-execution-runtime.md"
+}

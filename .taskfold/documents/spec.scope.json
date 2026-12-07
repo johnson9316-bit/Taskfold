@@ -5,10 +5,10 @@
   "section": "project",
   "source": "project",
   "type": "path",
-  "title": "产品定位与范围",
+  "title": "产品定位与范围（历史归档）",
   "position": 7000,
   "createdAt": 1791452604727,
-  "updatedAt": 1791454546579,
-  "summary": "产品定位、范围与非目标。",
+  "updatedAt": 1796467608630,
+  "summary": "历史基线归档：早期 OpenClaw 单插件时期定位；现行多宿主与执行控制面定位见 README、18 与 28 号文档。",
   "target": "./.taskfold/documents/需求/2-产品定位与范围.md"
 }

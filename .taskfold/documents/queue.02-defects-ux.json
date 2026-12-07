@@ -1,0 +1,14 @@
+{
+  "id": "fc90c895-6582-43b0-a071-0a2da5815227",
+  "boardId": "flowboard",
+  "key": "queue.02-defects-ux",
+  "section": "project",
+  "source": "project",
+  "type": "path",
+  "title": "轨道 02：实测缺陷 B1–B7 与体验收口",
+  "position": 18000,
+  "createdAt": 1796467609039,
+  "updatedAt": 1796467609039,
+  "summary": "阶段 1 队列（模式 1 串行 · 17 张开放卡）：B1–B7 修复、缺陷产品设计定型与多宿主 UX/M2/M3 补测。",
+  "target": "./.taskfold/documents/需求/queues/queue-02-defects-and-ux.md"
+}

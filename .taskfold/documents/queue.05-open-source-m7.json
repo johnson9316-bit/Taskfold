@@ -1,0 +1,14 @@
+{
+  "id": "3eae6b4c-0af6-447b-9638-f942fe6c713b",
+  "boardId": "flowboard",
+  "key": "queue.05-open-source-m7",
+  "section": "project",
+  "source": "project",
+  "type": "path",
+  "title": "轨道 05：开源化改名 kanbanfile 与远期 M7/M9",
+  "position": 21000,
+  "createdAt": 1796467609217,
+  "updatedAt": 1796467609217,
+  "summary": "阶段 4 队列（混合模式 · 8 张开放卡）：card-58 占位、M7/M9 清除 SQLite 前提重划界、card-59 推出前改名迁仓。",
+  "target": "./.taskfold/documents/需求/queues/queue-05-open-source-and-m7.md"
+}

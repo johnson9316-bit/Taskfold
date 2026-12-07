@@ -5,10 +5,10 @@
   "section": "project",
   "source": "project",
   "type": "path",
-  "title": "路线图与验收",
+  "title": "路线图与验收（历史归档）",
   "position": 8000,
   "createdAt": 1791452605200,
-  "updatedAt": 1791454547060,
-  "summary": "里程碑划分与各阶段验收标准。",
+  "updatedAt": 1796467608706,
+  "summary": "历史基线归档（早期 M1–M9 口径）：已被 version-roadmap.md 与五条轨道队列接替。",
   "target": "./.taskfold/documents/需求/8-路线图与验收.md"
 }

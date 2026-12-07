@@ -1,0 +1,14 @@
+{
+  "id": "cd55986e-08c5-499a-ab6d-3038478369bc",
+  "boardId": "flowboard",
+  "key": "queue.03-graph-redesign",
+  "section": "project",
+  "source": "project",
+  "type": "path",
+  "title": "轨道 03：图谱重设计收口",
+  "position": 19000,
+  "createdAt": 1796467609097,
+  "updatedAt": 1796467609097,
+  "summary": "阶段 2 队列（模式 2 /swarm · 6 张开放卡 + 8 张前序基线）：层级导图收口、Q3/Q4 拍板与依赖视图。",
+  "target": "./.taskfold/documents/需求/queues/queue-03-graph-redesign.md"
+}

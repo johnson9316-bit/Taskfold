@@ -1,0 +1,14 @@
+{
+  "id": "4fef6310-6d3d-4369-a7ed-16d6eae9f4df",
+  "boardId": "flowboard",
+  "key": "spec.version-roadmap",
+  "section": "project",
+  "source": "project",
+  "type": "path",
+  "title": "版本路线图与多轨推进规范",
+  "position": 16000,
+  "createdAt": 1796467608915,
+  "updatedAt": 1796467608915,
+  "summary": "现行路线图（2026-12-05）：13 个里程碑盘点、四宿主矩阵、Track 01–05 推进节奏与退出门。",
+  "target": "./.taskfold/documents/需求/version-roadmap.md"
+}

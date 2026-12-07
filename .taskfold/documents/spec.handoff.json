@@ -5,10 +5,10 @@
   "section": "project",
   "source": "project",
   "type": "path",
-  "title": "交接与待决",
+  "title": "交接与待决（历史归档）",
   "position": 9000,
   "createdAt": 1791452605660,
-  "updatedAt": 1791454547547,
-  "summary": "当前交接摘要、已定事项与待验证项。",
+  "updatedAt": 1796467608785,
+  "summary": "历史基线归档（早期 M1 交接）：已被五条轨道队列与 taskfold brief 机制接替。",
   "target": "./.taskfold/documents/需求/11-交接与待决.md"
 }

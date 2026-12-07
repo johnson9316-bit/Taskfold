@@ -5,10 +5,10 @@
   "section": "project",
   "source": "project",
   "type": "path",
-  "title": "规划评审与阶段门",
+  "title": "规划评审与阶段门（历史归档）",
   "position": 6000,
   "createdAt": 1791452604250,
-  "updatedAt": 1791454546104,
-  "summary": "当前决定与阶段门；各文档矛盾时以此为准。",
+  "updatedAt": 1796467608553,
+  "summary": "历史基线归档（2026-07-27 v0.8 评审）：路径保留兼容旧引用，现行排期与规则见规划总入口与 queues/queue-*.md。",
   "target": "./.taskfold/documents/需求/1-规划评审.md"
 }
