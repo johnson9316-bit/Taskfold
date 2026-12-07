@@ -131,9 +131,8 @@ Taskfold stores project cards and documents under each repository's main checkou
 ```
 
 The OpenClaw project registry remains under `OPENCLAW_STATE_DIR/plugins/taskfold/`.
-The old `taskfold.sqlite` is retained as a migration backup; it is no longer the
-runtime store. Taskfold uses its own commands, tools, and RPC methods. The bundled
-OpenClaw Workboard can remain enabled.
+The old `taskfold.sqlite` is no longer the runtime store. Taskfold uses its own
+commands, tools, and RPC methods. The bundled OpenClaw Workboard can remain enabled.
 
 ### Markdown Storage
 
@@ -171,14 +170,6 @@ content remain unchanged. Reads alone do not migrate legacy milestones.
 The on-disk format is specified in [docs/format.md](docs/format.md); the design
 notes behind it are in `.taskfold/documents/需求/16-文件存储改造.md` and
 `.taskfold/documents/需求/18-多宿主架构.md` (Chinese).
-
-### Migrating Existing SQLite Data
-
-For an existing Taskfold SQLite installation, stop the Gateway, then run
-`openclaw taskfold migrate-sqlite --dry-run` and
-`openclaw taskfold migrate-sqlite --apply`. The apply command backs up the
-Taskfold SQLite files before writing project data. Start the Gateway after the
-migration. Flowboard's historical database is not modified.
 
 When a card starts OpenClaw-native execution, Taskfold only supports a
 managed Git worktree. It does not fall back to running directly in the primary

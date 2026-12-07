@@ -7,12 +7,14 @@ Taskfold 是 npm workspaces monorepo：看板数据以 Markdown 文件存在各�
 ## 命令
 
 ```bash
-npm run typecheck                  # 根 tsc；不含 packages/vscode/src/extension.ts，改它加跑 npm run typecheck -w packages/vscode
+npm run typecheck                  # 根 tsc；不含 packages/vscode/src/extension.ts（加跑 npm run typecheck -w packages/vscode）及 Antigravity 独立 NodeNext 配置
+npm run typecheck:antigravity      # packages/antigravity（NodeNext tsc）
 npm test                           # vitest，全量约 20s
 npx vitest run test/card-phase.test.ts                     # 单个文件
 npx vitest run test/status-registry.test.ts -t "default"   # 按名称过滤
 npm run check:public-names         # 命名隔离 + 工具面一致性；加 `-- --fix` 按源码重写 manifest 的工具声明
 npm run build                      # 后端 bundle + Control UI + CLI（单独跑：build:backend / build:control-ui / build:cli）
+npm run build:antigravity          # Antigravity MCP server 与 MCP App 前端 bundle
 npm run package -w packages/vscode # 构建并打 .vsix
 npm run pack:check                 # 复刻 ClawHub 打包并核对发布包文件清单
 ```
@@ -23,17 +25,18 @@ npm run pack:check                 # 复刻 ClawHub 打包并核对发布包文�
 
 ## 架构
 
-**数据是文件，真相源是项目主 checkout 的 `<repo>/.taskfold/`**：`cards/*.md`（Markdown + frontmatter，参照 Backlog.md 格式）、`milestones/*.md`、`config.yml`（`format_version`、项目自定义 `statuses`）、`documents/`（资料库登记 JSON，只登记路径；本仓库的文档正文放在 `documents/需求/`）、`attachments/<卡 uuid>/`；`.runtime/`（执行态、`changes.log`）与 `.locks/` 不入 Git。任何宿主在任何 worktree 里运行，`file-store-path-resolver.ts` 都把读写改到主 checkout，worktree 里的副本是过期快照。SQLite 运行时后端已下线，只读的 `sqlite-store.ts` 与 `sqlite-migration.ts` 只服务 `openclaw taskfold migrate-sqlite`。
+**数据是文件，真相源是项目主 checkout 的 `<repo>/.taskfold/`**：`cards/*.md`（Markdown + frontmatter，参照 Backlog.md 格式）、`milestones/*.md`、`config.yml`（`format_version`、项目自定义 `statuses`）、`documents/`（资料库登记 JSON，只登记路径；本仓库的文档正文放在 `documents/需求/`）、`attachments/<卡 uuid>/`；`.runtime/`（执行态、`changes.log`）与 `.locks/` 不入 Git。任何宿主在任何 worktree 里运行，`file-store-path-resolver.ts` 都把读写改到主 checkout，worktree 里的副本是过期快照。SQLite 运行时后端及旧版迁移代码已下线移除，文件存储是唯一后端。
 
-**一个内核，三个入口，一套前端**
+**一个内核，多宿主入口，一套前端**
 
 - `packages/core`：与宿主无关的存储 + 领域层，不单独构建——各入口的 esbuild 把它打进自己的产物，别的包用 `@taskfold/core/<文件>.js` 直接引用其 `src/*.ts`（无 barrel）。
   - 存储 `file-store*.ts`：`createTaskfoldFileStores()` 返回一组 `TaskfoldKeyedStore`（register / lookup / delete / entries / compareAndSwap）。写入靠两层文件锁（全局锁管 ID 分配与新建，每卡一把卡锁）加卡片 `revision` CAS，输了抛 `TaskfoldRevisionConflictError`。
   - 领域 `store-*.ts`：一条单继承链 `Core → Enrichment → Promote → Workflow → Notification → Project → Dispatch`，分文件只为切开评审边界。CLI 只用到 `Project` 为止，`Dispatch`（派发、批量、诊断）才带执行语义。
 - `packages/openclaw`：OpenClaw 适配层（入口 `src/backend/index.ts`），注册 `taskfold.*` Gateway 方法、`taskfold_*` 工具、`openclaw taskfold` CLI、变更事件与 reconciler 服务、`subagent_ended` 钩子。`project-routed-stores.ts` 把每个项目路由到它自己的 `.taskfold/`。
+- `packages/antigravity`：Antigravity 插件（MCP server 与 MCP App 看板：`mcp_server.ts` / `rpc_router.ts` / `project_registry.ts`），经 `@taskfold/core` 与 `@taskfold/cli` 直接读写各项目 `.taskfold/`，前端复用 `packages/ui`（构建产物 `dist/` 不入库，用 `npm run build:antigravity` / `npm run typecheck:antigravity`）。
 - `packages/cli`：`taskfold` 命令，只做卡片读写与状态流转，是 AI 写卡片的通道。
 - `packages/vscode`：扩展进程里直接调 core（`src/methods.ts`），Webview 里跑 `packages/ui`；每个工作区文件夹就是一个项目。
-- `packages/ui`：Lit 看板，OpenClaw Control UI 与 VS Code Webview 共用，只经 `TaskfoldHost`（`host.ts`）与宿主对话——`openclaw-host.ts`、`vscode-host.ts` 各实现一份，`protocol.ts` 是 Webview⇄扩展的 postMessage 协议。前端发出的 `taskfold.*` method 名是两个宿主共同的契约：新增 method 要在 OpenClaw 的 `gateway*.ts` 和 VS Code 的 `methods.ts` 都实现，或用 `TaskfoldHostCapabilities` 开关关掉对应界面（VS Code 就没有执行、项目管理、`changes.wait`）。
+- `packages/ui`：Lit 看板，OpenClaw Control UI、VS Code Webview 与 Antigravity MCP App 共用，只经 `TaskfoldHost`（`host.ts`）与宿主对话——`openclaw-host.ts`、`vscode-host.ts`、`antigravity-host.ts` 各自实现一份，`protocol.ts` 是 Webview⇄扩展的 postMessage 协议。前端发出的 `taskfold.*` method 名是各宿主共同的契约：新增 method 要在 OpenClaw 的 `gateway*.ts`、VS Code 的 `methods.ts` 与 Antigravity 的 `rpc_router.ts` 同步实现，或用 `TaskfoldHostCapabilities` 开关关掉对应界面（VS Code 就没有执行、项目管理、`changes.wait`）。
 
 **执行（OpenClaw 独有）**：卡片 → `card-execution.ts` 预览与确认 → `dispatcher.ts` 在宿主托管的 git worktree 里起 subagent。run 正常结束靠 `subagent_ended` 钩子回写；Gateway 重启等钩子收不到的情况由 `reconciler.ts` 定时对账，判活只看卡片自己的 claim 心跳（`lifecycle.ts`），因为本地路径加载的插件调不了 `runtime.gateway.request`（需求/15「信任门」一节）。
 
