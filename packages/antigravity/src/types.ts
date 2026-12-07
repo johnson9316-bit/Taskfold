@@ -9,6 +9,7 @@ export type TaskfoldScreen =
   | "overview"
   | "board"
   | "graph"
+  | "workflow"
   | "settings"
   | "statuses"
   | "documents"
@@ -83,6 +84,7 @@ export type OpenBoardPayload = {
   focusedProjectKey?: string;
   initialCardId?: string;
   initialScreen?: TaskfoldScreen;
+  workspacePath?: string;
   projectsSummary: OpenBoardProjectSummary[];
   uiPrefs: AntigravityUiPrefs;
 };
@@ -105,7 +107,7 @@ export type AppChangesResponse = {
 };
 
 export type AntigravityDispatchPrepareResult = {
-  mode?: "card" | "feature" | "frontier";
+  mode?: "card" | "feature" | "frontier" | "skill";
   cardId?: string;
   displayId?: string;
   featureSlug?: string;

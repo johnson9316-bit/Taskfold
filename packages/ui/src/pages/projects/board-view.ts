@@ -14,7 +14,6 @@ import { hasOpenQuestions } from "@taskfold/core/card-questions.js";
 import type {
   TaskfoldBoardGroupBy,
   TaskfoldBoardSortBy,
-  TaskfoldBoardSortDirection,
   TaskfoldBoardView,
   TaskfoldBoardViewLayout,
   TaskfoldBoardViewSettings,
@@ -66,7 +65,6 @@ import {
 const BOARD_LAYOUTS: readonly TaskfoldBoardViewLayout[] = ["board", "list"];
 const BOARD_GROUPS: readonly TaskfoldBoardGroupBy[] = ["status", "milestone", "requirement", "assignee"];
 const BOARD_SORTS: readonly TaskfoldBoardSortBy[] = ["manual", "priority", "createdAt", "updatedAt"];
-const BOARD_SORT_DIRECTIONS: readonly TaskfoldBoardSortDirection[] = ["asc", "desc"];
 
 type TaskfoldBoardColumn = {
   id: string;
@@ -81,6 +79,7 @@ type TaskfoldBoardColumn = {
    */
   tree?: ReadonlyMap<string, { depth: number; childCount: number; collapsed: boolean }>;
   milestone?: TaskfoldMilestone;
+  progress?: { done: number; total: number };
   requirement?: TaskfoldCard;
   manualOrder?: { milestoneId?: string; cards: TaskfoldCard[] };
   /** 状态列的强调色（项目自定义状态的 `color`）。 */
@@ -248,34 +247,45 @@ function renderBoardViewSwitcher(
 ) {
   return html`
     <div class="taskfold-project__view-switcher">
-      <label>
-        ${t("taskfoldProject.view")}
-        <select
-          @change=${(event: Event) =>
-            controller.updateBoardView(
-              switchBoardView(settings, (event.currentTarget as HTMLSelectElement).value),
-            )}
-        >
-          ${settings.views.map(
-            (entry, index) => html`
-              <option value=${entry.id} .selected=${entry.id === view.id}>
-                ${entry.name?.trim() || t("taskfoldProject.viewDefault", { index: String(index + 1) })}
-              </option>
-            `,
+      <select
+        aria-label=${t("taskfoldProject.view")}
+        title=${t("taskfoldProject.view")}
+        @change=${(event: Event) =>
+          controller.updateBoardView(
+            switchBoardView(settings, (event.currentTarget as HTMLSelectElement).value),
           )}
-        </select>
-      </label>
+      >
+        ${settings.views.map(
+          (entry, index) => html`
+            <option value=${entry.id} .selected=${entry.id === view.id}>
+              ${entry.name?.trim() || t("taskfoldProject.viewDefault", { index: String(index + 1) })}
+            </option>
+          `,
+        )}
+      </select>
       <button
-        class="tf-btn"
+        class="tf-btn taskfold-project__view-icon-btn"
         type="button"
+        aria-label=${t("taskfoldProject.newView")}
         title=${t("taskfoldProject.newView")}
         @click=${() => controller.openModal({ kind: "board-view" })}
-      >${t("taskfoldProject.newView")}</button>
+      >
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M8 3v10M3 8h10"></path>
+        </svg>
+      </button>
       <button
-        class="tf-btn"
+        class="tf-btn taskfold-project__view-icon-btn"
         type="button"
+        aria-label=${t("taskfoldProject.viewSettings")}
+        title=${t("taskfoldProject.viewSettings")}
         @click=${() => controller.openModal({ kind: "board-view", viewId: view.id })}
-      >${t("taskfoldProject.viewSettings")}</button>
+      >
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <circle cx="8" cy="8" r="2.2"></circle>
+          <path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35 3.6 12.4"></path>
+        </svg>
+      </button>
     </div>
   `;
 }
@@ -317,6 +327,47 @@ function renderCardFrontierBadges(frontierStatus: CardFrontierStatus | undefined
   return nothing;
 }
 
+function assigneeInitial(agentId: string): string {
+  const trimmed = agentId.trim();
+  const match = /[A-Za-z0-9\p{L}]/u.exec(trimmed);
+  return (match?.[0] ?? [...trimmed][0] ?? "?").toLocaleUpperCase();
+}
+
+function cardDeliveryTooltip(card: TaskfoldCard): string | undefined {
+  if (!card.delivery) {
+    return undefined;
+  }
+  const parts: string[] = [];
+  if (card.delivery.implementationState) {
+    parts.push(
+      `${t("taskfoldProject.deliveryImplementation")}: ${deliveryStateLabel(
+        "implementation",
+        card.delivery.implementationState,
+      )}`,
+    );
+  }
+  if (card.delivery.verificationState) {
+    parts.push(
+      `${t("taskfoldProject.deliveryVerification")}: ${deliveryStateLabel(
+        "verification",
+        card.delivery.verificationState,
+      )}`,
+    );
+  }
+  if (card.delivery.releaseState) {
+    parts.push(
+      `${t("taskfoldProject.deliveryRelease")}: ${deliveryStateLabel(
+        "release",
+        card.delivery.releaseState,
+      )}`,
+    );
+  }
+  if (card.delivery.deliverySummary?.trim()) {
+    parts.push(card.delivery.deliverySummary.trim());
+  }
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
 function renderCard(
   controller: TaskfoldProjectViewController,
   card: TaskfoldCard,
@@ -325,6 +376,7 @@ function renderCard(
     /** 需求分组下的列内树位置（缩进层号、子项数、折叠态）；其他分组不传。 */
     tree?: { depth: number; childCount: number; collapsed: boolean };
     frontierStatus?: CardFrontierStatus;
+    showStatus?: boolean;
   } = {},
 ) {
   const { state } = controller;
@@ -337,14 +389,39 @@ function renderCard(
   const registry = statusRegistryOf(project);
   const finished = isFinishedCard(card, registry);
   const completed = isCompletedCard(card, registry);
+  const requirement = isRequirementCard(card);
   const mark = cardMark(card, registry);
   const orderedCards = options.manualOrder?.cards ?? [];
   const cardIndex = orderedCards.findIndex((candidate) => candidate.id === card.id);
   const previousCard = orderedCards[cardIndex - 1];
   const nextCard = orderedCards[cardIndex + 1];
+  const statusId = displayStatusId(card, registry);
+  const statusDef = registry.get(statusId);
+  const statusText = statusLabel(statusId, registry, t);
+  const statusColor =
+    statusDef?.color && isSafeCssColor(statusDef.color) ? statusDef.color : undefined;
+  const statusCategory = statusDef?.category ?? "unstarted";
+  const frontierBadge = renderCardFrontierBadges(options.frontierStatus);
+  const questionBadge = renderQuestionBadge(card);
+  const deliveryCheckBadge = renderDeliveryCheckBadge(controller, card, cardPhase(card, registry));
+  const hasTopRow =
+    Boolean(card.displayId) ||
+    requirement ||
+    Boolean(options.showStatus) ||
+    Boolean(mark) ||
+    frontierBadge !== nothing ||
+    questionBadge !== nothing ||
+    deliveryCheckBadge !== nothing ||
+    archived;
+  const notesSummary = card.notes ? markdownSummaryText(card.notes) : "";
+  const notesTooltip =
+    notesSummary.length > 160 ? `${notesSummary.slice(0, 159)}…` : notesSummary;
+  const deliveryTooltip = cardDeliveryTooltip(card);
+  const assignee = card.agentId?.trim();
+  const priority = card.priority || "normal";
   return html`
     <article
-      class="taskfold-project__card ${archived ? "tf-is-archived" : ""} ${isRequirementCard(card) ? "tf-is-requirement" : ""} ${finished ? "tf-is-done" : ""} ${options.tree && options.tree.depth > 0 ? "tf-is-nested" : ""} ${state.draggedCardId === card.id ? "tf-is-dragging" : ""}"
+      class="taskfold-project__card ${archived ? "tf-is-archived" : ""} ${requirement ? "tf-is-requirement" : ""} ${finished ? "tf-is-done" : ""} ${options.tree && options.tree.depth > 0 ? "tf-is-nested" : ""} ${state.draggedCardId === card.id ? "tf-is-dragging" : ""} ${options.manualOrder ? "tf-has-order" : ""} ${!hasTopRow ? "tf-no-top" : ""}"
       ${styleProperties({ "--tf-depth": options.tree ? options.tree.depth : undefined })}
       draggable=${!archived && !isProjectArchived}
       @dragstart=${(event: DragEvent) => {
@@ -409,86 +486,104 @@ function renderCard(
             >${options.tree.collapsed ? "▸" : "▾"}</button>
           `
         : nothing}
-      <input
-        class="taskfold-project__card-check"
-        type="checkbox"
-        aria-label=${t("taskfoldProject.markDone")}
-        title=${t("taskfoldProject.markDone")}
-        .checked=${completed}
-        ?disabled=${archived || isProjectArchived || !controller.connected}
-        @change=${(event: Event) =>
-          controller.updateCardStatus(
-            card.id,
-            checkedStatusFor(registry, (event.currentTarget as HTMLInputElement).checked),
-          )}
-      />
       <button
         class="taskfold-project__card-main"
         type="button"
+        title=${deliveryTooltip ?? nothing}
         @click=${() => controller.openModal({ kind: "card-detail", cardId: card.id })}
       >
-        <span class="taskfold-project__priority tf-priority-${card.priority}"></span>
-        <span class="taskfold-project__card-title">${card.title}</span>
-        ${mark ? renderCardMark(card, mark, controller.locale) : nothing}
-        ${renderCardFrontierBadges(options.frontierStatus)}
-        ${renderQuestionBadge(card)}
-        ${renderDeliveryCheckBadge(controller, card, cardPhase(card, registry))}
-        ${card.notes
-          ? (() => {
-              const summary = markdownSummaryText(card.notes);
-              if (!summary) {
-                return nothing;
-              }
-              const tooltip = summary.length > 160 ? `${summary.slice(0, 159)}…` : summary;
-              return html`<span class="taskfold-project__card-notes" title=${tooltip}>${summary}</span>`;
-            })()
-          : nothing}
-        ${renderCardLabels(card.labels)}
-        ${card.delivery
+        ${hasTopRow
           ? html`
-              <span class="taskfold-project__delivery-badges">
-                ${card.delivery.implementationState
-                  ? html`<small>${deliveryStateLabel(
-                      "implementation",
-                      card.delivery.implementationState,
-                    )}</small>`
+              <div class="taskfold-project__card-top">
+                ${card.displayId
+                  ? html`<span class="taskfold-project__card-id-pill">${card.displayId}</span>`
                   : nothing}
-                ${card.delivery.verificationState
-                  ? html`<small>${deliveryStateLabel(
-                      "verification",
-                      card.delivery.verificationState,
-                    )}</small>`
+                ${requirement
+                  ? html`<span class="taskfold-project__card-kind">${t("taskfoldProject.requirementKind")}</span>`
                   : nothing}
-                ${card.delivery.releaseState
-                  ? html`<small>${deliveryStateLabel("release", card.delivery.releaseState)}</small>`
+                ${options.showStatus
+                  ? html`
+                      <span
+                        class="taskfold-project__status-pill tf-status-cat-${statusCategory}"
+                        ${styleProperties({ "--tf-status-color": statusColor })}
+                      >
+                        <span class="taskfold-project__status-dot" aria-hidden="true"></span>
+                        <span>${statusText}</span>
+                      </span>
+                    `
                   : nothing}
-              </span>
+                ${mark ? renderCardMark(card, mark, controller.locale) : nothing}
+                ${frontierBadge}
+                ${questionBadge}
+                ${deliveryCheckBadge}
+                ${archived
+                  ? html`<span class="taskfold-project__card-archived">${t("taskfoldProject.archived")}</span>`
+                  : nothing}
+              </div>
             `
           : nothing}
+        <div class="taskfold-project__card-body">
+          <span class="taskfold-project__card-title">${card.title}</span>
+          ${notesSummary
+            ? html`<span class="taskfold-project__card-notes" title=${notesTooltip}>${notesSummary}</span>`
+            : nothing}
+          ${renderCardLabels(card.labels)}
+        </div>
+        <div class="taskfold-project__card-footer">
+          ${assignee
+            ? html`
+                <span
+                  class="taskfold-project__card-assignee"
+                  title=${`${t("taskfoldProject.assignee")}: ${assignee}`}
+                >
+                  <span class="taskfold-project__assignee-avatar" aria-hidden="true">${assigneeInitial(assignee)}</span>
+                  <span class="taskfold-project__assignee-name">${assignee}</span>
+                </span>
+              `
+            : html`<span class="taskfold-project__card-assignee-spacer"></span>`}
+          <span class="taskfold-project__priority-pill tf-priority-${priority}">
+            <span class="taskfold-project__priority tf-priority-${priority}" aria-hidden="true"></span>
+            <span>${t(`taskfoldProject.priorityValue.${priority}`)}</span>
+          </span>
+        </div>
       </button>
-      ${options.manualOrder
-        ? html`<div class="taskfold-project__card-order">
-            ${renderOrderControls({
-              canMoveUp: !archived && !isProjectArchived && Boolean(previousCard),
-              canMoveDown: !archived && !isProjectArchived && Boolean(nextCard),
-              onMoveUp: () =>
-                previousCard &&
-                controller.moveCardMilestone(
-                  card.id,
-                  options.manualOrder?.milestoneId,
-                  Math.max(0, previousCard.position - 1),
-                ),
-              onMoveDown: () =>
-                nextCard &&
-                controller.moveCardMilestone(
-                  card.id,
-                  options.manualOrder?.milestoneId,
-                  nextCard.position + 1,
-                ),
-            })}
-          </div>`
-        : nothing}
-      ${archived ? html`<span class="taskfold-project__card-archived">${t("taskfoldProject.archived")}</span>` : nothing}
+      <div class="taskfold-project__card-actions">
+        ${options.manualOrder
+          ? html`<div class="taskfold-project__card-order">
+              ${renderOrderControls({
+                canMoveUp: !archived && !isProjectArchived && Boolean(previousCard),
+                canMoveDown: !archived && !isProjectArchived && Boolean(nextCard),
+                onMoveUp: () =>
+                  previousCard &&
+                  controller.moveCardMilestone(
+                    card.id,
+                    options.manualOrder?.milestoneId,
+                    Math.max(0, previousCard.position - 1),
+                  ),
+                onMoveDown: () =>
+                  nextCard &&
+                  controller.moveCardMilestone(
+                    card.id,
+                    options.manualOrder?.milestoneId,
+                    nextCard.position + 1,
+                  ),
+              })}
+            </div>`
+          : nothing}
+        <input
+          class="taskfold-project__card-check"
+          type="checkbox"
+          aria-label=${t("taskfoldProject.markDone")}
+          title=${t("taskfoldProject.markDone")}
+          .checked=${completed}
+          ?disabled=${archived || isProjectArchived || !controller.connected}
+          @change=${(event: Event) =>
+            controller.updateCardStatus(
+              card.id,
+              checkedStatusFor(registry, (event.currentTarget as HTMLInputElement).checked),
+            )}
+        />
+      </div>
     </article>
   `;
 }
@@ -607,6 +702,7 @@ function renderColumn(
   controller: TaskfoldProjectViewController,
   params: TaskfoldBoardColumn,
   frontierByCardId?: ReadonlyMap<string, CardFrontierStatus>,
+  showCardStatus = false,
 ) {
   const { state } = controller;
   const projectArchived = Boolean(state.project?.board.archivedAt);
@@ -625,6 +721,10 @@ function renderColumn(
       controller.requestUpdate();
     }
   };
+  const progressPercent =
+    params.progress && params.progress.total > 0
+      ? Math.round((params.progress.done / params.progress.total) * 100)
+      : 0;
   return html`
     <section
       class="taskfold-project__column ${milestone ? `tf-is-${milestone.state}` : "tf-is-unassigned"} ${state.dragOverColumnId === params.id ? "tf-is-drag-over" : ""} ${params.accent ? "tf-has-accent" : ""}"
@@ -666,6 +766,23 @@ function renderColumn(
             `
           : html`<h2>${params.title}</h2>`}
         <span class="taskfold-project__column-count">${params.count ?? params.cards.length}</span>
+        ${params.progress && params.progress.total > 0
+          ? html`
+              <span
+                class="taskfold-project__milestone-progress"
+                ${styleProperties({ "--tf-progress": `${progressPercent}%` })}
+                title=${t("taskfoldProject.milestoneProgress", {
+                  done: String(params.progress.done),
+                  total: String(params.progress.total),
+                })}
+              >
+                <span class="taskfold-project__milestone-progress-bar" aria-hidden="true">
+                  <span class="taskfold-project__milestone-progress-fill"></span>
+                </span>
+                <span class="taskfold-project__milestone-progress-text">${params.progress.done}/${params.progress.total}</span>
+              </span>
+            `
+          : nothing}
         ${milestone && milestone.state !== "active" && params.subtitle
           ? html`<span class="taskfold-project__column-state">${params.subtitle}</span>`
           : nothing}
@@ -827,6 +944,7 @@ function renderColumn(
                 manualOrder: params.manualOrder,
                 tree: params.tree?.get(card.id),
                 frontierStatus: frontierByCardId?.get(card.id),
+                showStatus: showCardStatus,
               }),
             )
           : html`<p class="taskfold-project__empty-column">${t("taskfoldProject.emptyColumn")}</p>`}
@@ -1003,6 +1121,12 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
   const columns: TaskfoldBoardColumn[] = [];
   const sorted = (items: readonly TaskfoldCard[]) => sortBoardCards(items, view);
   if (view.groupBy === "milestone") {
+    const byMilestoneAll = new Map<string | undefined, TaskfoldCard[]>();
+    for (const card of focused) {
+      const current = byMilestoneAll.get(card.milestoneId) ?? [];
+      current.push(card);
+      byMilestoneAll.set(card.milestoneId, current);
+    }
     const byMilestone = new Map<string | undefined, TaskfoldCard[]>();
     for (const card of cards) {
       const current = byMilestone.get(card.milestoneId) ?? [];
@@ -1024,6 +1148,14 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
     });
     for (const milestone of project.milestones) {
       const columnCards = sorted(byMilestone.get(milestone.id) ?? []);
+      const allMilestoneCards = byMilestoneAll.get(milestone.id) ?? [];
+      const progress =
+        allMilestoneCards.length > 0
+          ? {
+              done: allMilestoneCards.filter((card) => isCompletedCard(card, statusRegistry)).length,
+              total: allMilestoneCards.length,
+            }
+          : undefined;
       const featureSlug = parseScratchFeatureMilestoneId(milestone.id);
       let scratchFeatureDoc: { id: string; label: string } | undefined;
       let scratchFeatureSkill: string | undefined;
@@ -1051,6 +1183,7 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
         subtitle: milestoneLabel(milestone),
         cards: columnCards,
         milestone,
+        ...(progress ? { progress } : {}),
         ...(scratchFeatureDoc ? { scratchFeatureDoc } : {}),
         ...(scratchFeatureSkill ? { scratchFeatureSkill } : {}),
         ...(manualOrder ? { manualOrder: { milestoneId: milestone.id, cards: columnCards } } : {}),
@@ -1167,93 +1300,15 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
       });
     }
   }
+  const hasActiveFilters =
+    frontierCount > 0 || state.frontierFilter || waitingCount > 0 || state.questionFilter;
+  const showCardStatus = view.groupBy !== "status";
   return html`
     <section class="taskfold-project__board">
       <div class="taskfold-project__section-heading">
-        <div>
+        <div class="taskfold-project__heading-title">
           <h1>${boardName(project.board)}</h1>
           <p>${project.board.currentObjective || project.board.description || project.board.id}</p>
-        </div>
-        <div class="taskfold-project__board-controls">
-          ${renderBoardViewSwitcher(controller, settings, view)}
-          ${renderFrontierFilter(controller, frontierCount)}
-          ${renderQuestionFilter(controller, waitingCount)}
-          <div class="taskfold-project__segmented" role="group" aria-label=${t("taskfoldProject.viewMode")}>
-            ${BOARD_LAYOUTS.map(
-              (mode) => html`
-                <button
-                  type="button"
-                  class=${mode === layout ? "tf-is-active" : ""}
-                  aria-pressed=${mode === layout ? "true" : "false"}
-                  @click=${() =>
-                    mode !== layout &&
-                    controller.updateBoardView(patchBoardViewEntry(settings, view.id, { layout: mode }))}
-                >${t(mode === "board" ? "taskfoldProject.board" : "taskfoldProject.list")}</button>
-              `,
-            )}
-          </div>
-          ${layout === "board"
-            ? html`
-                <div class="taskfold-project__segmented" role="group" aria-label=${t("taskfoldProject.groupBy")}>
-                  ${BOARD_GROUPS.map(
-                    (groupBy) => html`
-                      <button
-                        type="button"
-                        class=${groupBy === view.groupBy ? "tf-is-active" : ""}
-                        aria-pressed=${groupBy === view.groupBy ? "true" : "false"}
-                        @click=${() =>
-                          groupBy !== view.groupBy &&
-                          controller.updateBoardView(
-                            patchBoardViewEntry(settings, view.id, {
-                              groupBy,
-                              // 手动排序只在里程碑分组下有意义（core 同样校验）：切走时换成优先级。
-                              sortBy:
-                                groupBy === "milestone"
-                                  ? view.sortBy
-                                  : view.sortBy === "manual"
-                                    ? "priority"
-                                    : view.sortBy,
-                            }),
-                          )}
-                      >${t(`taskfoldProject.groupBy${groupBy[0].toUpperCase()}${groupBy.slice(1)}`)}</button>
-                    `,
-                  )}
-                </div>
-              `
-            : nothing}
-          <label>
-            ${t("taskfoldProject.sortBy")}
-            <select
-              @change=${(event: Event) =>
-                controller.updateBoardView(
-                  patchBoardViewEntry(settings, view.id, {
-                    sortBy: (event.currentTarget as HTMLSelectElement).value as TaskfoldBoardSortBy,
-                  }),
-                )}
-            >
-              ${BOARD_SORTS.filter((sortBy) => view.groupBy === "milestone" || sortBy !== "manual").map(
-                (sortBy) =>
-                  html`<option value=${sortBy} .selected=${sortBy === view.sortBy}>${t(`taskfoldProject.sortBy${sortBy[0].toUpperCase()}${sortBy.slice(1)}`)}</option>`,
-              )}
-            </select>
-          </label>
-          <label>
-            ${t("taskfoldProject.sortDirection")}
-            <select
-              @change=${(event: Event) =>
-                controller.updateBoardView(
-                  patchBoardViewEntry(settings, view.id, {
-                    sortDirection: (event.currentTarget as HTMLSelectElement)
-                      .value as TaskfoldBoardSortDirection,
-                  }),
-                )}
-            >
-              ${BOARD_SORT_DIRECTIONS.map(
-                (direction) =>
-                  html`<option value=${direction} .selected=${direction === view.sortDirection}>${t(`taskfoldProject.sortDirection${direction[0].toUpperCase()}${direction.slice(1)}`)}</option>`,
-              )}
-            </select>
-          </label>
         </div>
         <div class="taskfold-project__heading-actions">
           ${project.board.archivedAt
@@ -1314,6 +1369,90 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
               `}
         </div>
       </div>
+      <div class="taskfold-project__board-controls">
+        ${renderBoardViewSwitcher(controller, settings, view)}
+        ${hasActiveFilters
+          ? html`
+              <div class="taskfold-project__filter-group">
+                ${renderFrontierFilter(controller, frontierCount)}
+                ${renderQuestionFilter(controller, waitingCount)}
+              </div>
+            `
+          : nothing}
+        <div class="taskfold-project__segmented" role="group" aria-label=${t("taskfoldProject.viewMode")}>
+          ${BOARD_LAYOUTS.map(
+            (mode) => html`
+              <button
+                type="button"
+                class=${mode === layout ? "tf-is-active" : ""}
+                aria-pressed=${mode === layout ? "true" : "false"}
+                @click=${() =>
+                  mode !== layout &&
+                  controller.updateBoardView(patchBoardViewEntry(settings, view.id, { layout: mode }))}
+              >${t(mode === "board" ? "taskfoldProject.board" : "taskfoldProject.list")}</button>
+            `,
+          )}
+        </div>
+        ${layout === "board"
+          ? html`
+              <div class="taskfold-project__segmented" role="group" aria-label=${t("taskfoldProject.groupBy")}>
+                ${BOARD_GROUPS.map(
+                  (groupBy) => html`
+                    <button
+                      type="button"
+                      class=${groupBy === view.groupBy ? "tf-is-active" : ""}
+                      aria-pressed=${groupBy === view.groupBy ? "true" : "false"}
+                      @click=${() =>
+                        groupBy !== view.groupBy &&
+                        controller.updateBoardView(
+                          patchBoardViewEntry(settings, view.id, {
+                            groupBy,
+                            // 手动排序只在里程碑分组下有意义（core 同样校验）：切走时换成优先级。
+                            sortBy:
+                              groupBy === "milestone"
+                                ? view.sortBy
+                                : view.sortBy === "manual"
+                                  ? "priority"
+                                  : view.sortBy,
+                          }),
+                        )}
+                    >${t(`taskfoldProject.groupBy${groupBy[0].toUpperCase()}${groupBy.slice(1)}`)}</button>
+                  `,
+                )}
+              </div>
+            `
+          : nothing}
+        <div class="taskfold-project__sort-control">
+          <select
+            aria-label=${t("taskfoldProject.sortBy")}
+            title=${t("taskfoldProject.sortBy")}
+            @change=${(event: Event) =>
+              controller.updateBoardView(
+                patchBoardViewEntry(settings, view.id, {
+                  sortBy: (event.currentTarget as HTMLSelectElement).value as TaskfoldBoardSortBy,
+                }),
+              )}
+          >
+            ${BOARD_SORTS.filter((sortBy) => view.groupBy === "milestone" || sortBy !== "manual").map(
+              (sortBy) =>
+                html`<option value=${sortBy} .selected=${sortBy === view.sortBy}>${t(`taskfoldProject.sortBy${sortBy[0].toUpperCase()}${sortBy.slice(1)}`)}</option>`,
+            )}
+          </select>
+          <button
+            class="tf-btn taskfold-project__sort-dir"
+            type="button"
+            data-sort-direction=${view.sortDirection}
+            aria-label=${`${t("taskfoldProject.sortDirection")}: ${t(view.sortDirection === "asc" ? "taskfoldProject.sortDirectionAsc" : "taskfoldProject.sortDirectionDesc")}`}
+            title=${t(view.sortDirection === "asc" ? "taskfoldProject.sortDirectionAsc" : "taskfoldProject.sortDirectionDesc")}
+            @click=${() =>
+              controller.updateBoardView(
+                patchBoardViewEntry(settings, view.id, {
+                  sortDirection: view.sortDirection === "asc" ? "desc" : "asc",
+                }),
+              )}
+          >${view.sortDirection === "asc" ? "↑" : "↓"}</button>
+        </div>
+      </div>
       ${project.board.archivedAt
         ? html`<div class="tf-callout">${t("taskfoldProject.projectArchived")}</div>`
         : nothing}
@@ -1324,7 +1463,7 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
         ? renderCardList(controller, cards, sorted, frontierByCardId)
         : html`
             <div class="taskfold-project__kanban" aria-label=${t("taskfoldProject.board")} ${ref(fitToViewport)}>
-              ${columns.map((column) => renderColumn(controller, column, frontierByCardId))}
+              ${columns.map((column) => renderColumn(controller, column, frontierByCardId, showCardStatus))}
               ${view.groupBy === "milestone" && !project.board.archivedAt
                 ? renderAddMilestoneColumn(controller)
                 : nothing}

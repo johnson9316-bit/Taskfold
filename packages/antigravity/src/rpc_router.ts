@@ -27,9 +27,11 @@ import {
   type RpcHandler,
   type RpcParams,
 } from "@taskfold/core/rpc-router.js";
+import { inspectTaskfoldWorkflowEnv } from "@taskfold/core/workflow-env.js";
 import {
   buildAntigravityDispatchPayload,
   buildAntigravityFeatureDispatchPayload,
+  buildAntigravitySkillDispatchPayload,
 } from "./dispatch_prompt.js";
 import {
   AntigravityNotFoundError,
@@ -91,6 +93,51 @@ export function createAntigravityRpcRouter(
   registry: AntigravityProjectRegistry,
 ): AntigravityRpcRouter {
   const deliveryCache = createTaskfoldDeliveryCache();
+
+  async function resolveOptionalProjectReadOnly(params: RpcParams): Promise<{
+    project?: AntigravityProject;
+    workspacePath?: string;
+  }> {
+    const projectKey =
+      typeof params.projectKey === "string" && params.projectKey.trim()
+        ? params.projectKey.trim()
+        : typeof params.boardId === "string" && params.boardId.trim()
+          ? params.boardId.trim()
+          : undefined;
+    const explicitWorkspace =
+      typeof params.workspacePath === "string" && params.workspacePath.trim()
+        ? path.resolve(params.workspacePath.trim())
+        : undefined;
+
+    let project: AntigravityProject | undefined;
+    if (projectKey) {
+      project = await registry.byKey(projectKey);
+    } else if (explicitWorkspace) {
+      const canonicalWorkspace = safeRealpath(explicitWorkspace);
+      const entries = await registry.listEntries();
+      const matches = entries.filter(
+        (entry) =>
+          !entry.standalone &&
+          ((entry.workspacePath && safeRealpath(entry.workspacePath) === canonicalWorkspace) ||
+            safeRealpath(path.dirname(entry.dataDir)) === canonicalWorkspace),
+      );
+      if (matches.length === 1) {
+        const entry = matches[0]!;
+        const hasDataDir = fs.existsSync(entry.dataDir) && fs.statSync(entry.dataDir).isDirectory();
+        const hasScratch = fs.existsSync(path.join(canonicalWorkspace, ".scratch"));
+        if (hasDataDir || hasScratch) {
+          project = await registry.byKey(entry.key);
+        }
+      }
+    }
+
+    const workspacePath =
+      explicitWorkspace ??
+      (project && !project.standalone
+        ? project.workspacePath ?? path.dirname(project.dataDir)
+        : undefined);
+    return { ...(project ? { project } : {}), ...(workspacePath ? { workspacePath } : {}) };
+  }
 
   const cardMethod =
     (run: (project: AntigravityProject, card: TaskfoldCard, params: RpcParams) => Promise<unknown>): RpcHandler =>
@@ -505,7 +552,7 @@ export function createAntigravityRpcRouter(
       };
     }),
 
-    // 8. Antigravity 内部方法（5）
+    // 8. Antigravity 内部方法（6）
     "taskfold.antigravity.prefs.get": async () => ({
       uiPrefs: registry.getUiPrefs(),
     }),
@@ -519,10 +566,58 @@ export function createAntigravityRpcRouter(
       }),
     }),
 
+    "taskfold.antigravity.workflow.inspect": async (params) => {
+      const { project, workspacePath } = await resolveOptionalProjectReadOnly(params);
+      const globalSkillsDir =
+        typeof params.globalSkillsDir === "string" && params.globalSkillsDir.trim()
+          ? path.resolve(params.globalSkillsDir.trim())
+          : undefined;
+      const canReuseProjectCards =
+        project !== undefined &&
+        (!workspacePath ||
+          (!project.standalone &&
+            project.workspacePath !== undefined &&
+            safeRealpath(project.workspacePath) === safeRealpath(workspacePath)));
+      const [cards, statusRegistry] = canReuseProjectCards
+        ? await Promise.all([
+            project.store.list({ boardId: project.boardId }),
+            project.store.statusRegistryFor(project.boardId),
+          ])
+        : [undefined, undefined];
+
+      const report = inspectTaskfoldWorkflowEnv({
+        ...(workspacePath ? { workspacePath } : {}),
+        ...(project?.key ? { projectKey: project.key } : {}),
+        ...(globalSkillsDir ? { globalSkillsDir } : {}),
+        ...(cards ? { cards: cards.map(redactClaimToken) } : {}),
+        ...(statusRegistry ? { statusRegistry } : {}),
+        mcpConnected: true,
+      });
+
+      return { report };
+    },
+
     "taskfold.antigravity.dispatch.prepare": async (params) => {
       const mode =
-        params.mode === "feature" || params.mode === "frontier" ? params.mode : undefined;
+        params.mode === "feature" || params.mode === "frontier" || params.mode === "skill"
+          ? params.mode
+          : undefined;
       const skill = typeof params.skill === "string" && params.skill.trim() ? params.skill.trim() : undefined;
+
+      if (mode === "skill") {
+        if (!skill) {
+          throw new Error("skill is required.");
+        }
+        const { project, workspacePath } = await resolveOptionalProjectReadOnly(params);
+        const customPrompt =
+          typeof params.prompt === "string" && params.prompt.trim() ? params.prompt.trim() : undefined;
+        return buildAntigravitySkillDispatchPayload({
+          ...(project ? { project } : {}),
+          ...(workspacePath ? { workspacePath } : {}),
+          skill,
+          ...(customPrompt ? { customPrompt } : {}),
+        });
+      }
 
       if (mode === "feature") {
         const projectKey =

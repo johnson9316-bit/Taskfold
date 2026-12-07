@@ -762,6 +762,10 @@ describe("project board page", () => {
     it("renders the questions section; the form submits to the controller", () => {
       const { container, answerQuestions, withdrawQuestion } = detail(card("c1", "todo", [question("q1"), answered("q2", "好")]));
 
+      const overviewPanel = container.querySelector<HTMLElement>('[data-detail-tabpanel="overview"]');
+      expect(overviewPanel?.hidden).toBe(false);
+      expect(overviewPanel?.querySelector(".taskfold-project__questions.tf-has-open")).not.toBeNull();
+
       const form = container.querySelector<HTMLFormElement>('form[data-taskfold-form="answer-questions"]');
       expect(form).not.toBeNull();
       form!.querySelector<HTMLTextAreaElement>('textarea[name="answer-q1"]')!.value = "答案";

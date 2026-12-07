@@ -1,0 +1,1397 @@
+/*
+ * Taskfold 情景流程向导（Workflow Wizard）样式。
+ * 严格使用 Taskfold 设计令牌（--bg / --panel / --panel-strong / --text / --muted /
+ * --border / --border-strong / --accent / --accent-foreground / --danger / --warn /
+ * --info / --success / --font-body / --font-mono），自动适配 Light / Dark 主题。
+ */
+
+.taskfold-workflow {
+  align-items: start;
+  display: grid;
+  font-family: var(--font-body, Inter, ui-sans-serif, system-ui, sans-serif);
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 31%, 390px);
+  min-width: 0;
+}
+
+.taskfold-workflow__main {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* 0. 当前项目看板实时脉搏栏 */
+.taskfold-workflow__pulse {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+}
+
+.taskfold-workflow__pulse-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  justify-content: space-between;
+}
+
+.taskfold-workflow__pulse-title-group {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.taskfold-workflow__pulse-title {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.taskfold-workflow__pulse-project {
+  background: var(--panel-strong);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  max-width: 260px;
+  overflow: hidden;
+  padding: 2px 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.taskfold-workflow__pulse-cta {
+  flex: 0 1 auto;
+  max-width: 100%;
+  text-align: center;
+  white-space: normal;
+}
+
+.taskfold-workflow__pulse-stats {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  min-width: 0;
+}
+
+.taskfold-workflow__pulse-stat {
+  align-items: flex-start;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 10px;
+  text-align: left;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+
+button.taskfold-workflow__pulse-stat {
+  cursor: pointer;
+}
+
+button.taskfold-workflow__pulse-stat:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+button.taskfold-workflow__pulse-stat:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.taskfold-workflow__pulse-stat.tf-is-zero {
+  opacity: 0.72;
+}
+
+.taskfold-workflow__pulse-stat.tf-tone-success {
+  background: color-mix(in srgb, var(--success) 8%, var(--bg));
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+}
+
+.taskfold-workflow__pulse-stat.tf-tone-accent {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.taskfold-workflow__pulse-stat.tf-tone-info {
+  background: color-mix(in srgb, var(--info) 8%, var(--bg));
+  border-color: color-mix(in srgb, var(--info) 45%, var(--border));
+}
+
+.taskfold-workflow__pulse-stat.tf-tone-warn {
+  background: color-mix(in srgb, var(--warn) 10%, var(--bg));
+  border-color: color-mix(in srgb, var(--warn) 50%, var(--border));
+}
+
+.taskfold-workflow__pulse-stat.tf-tone-danger {
+  background: color-mix(in srgb, var(--danger) 8%, var(--bg));
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}
+
+.taskfold-workflow__pulse-count {
+  color: var(--muted);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.taskfold-workflow__pulse-stat.tf-tone-success .taskfold-workflow__pulse-count {
+  color: var(--success);
+}
+
+.taskfold-workflow__pulse-stat.tf-tone-accent .taskfold-workflow__pulse-count {
+  color: var(--accent);
+}
+
+.taskfold-workflow__pulse-stat.tf-tone-info .taskfold-workflow__pulse-count {
+  color: var(--info);
+}
+
+.taskfold-workflow__pulse-stat.tf-tone-warn .taskfold-workflow__pulse-count {
+  color: var(--warn);
+}
+
+.taskfold-workflow__pulse-stat.tf-tone-danger .taskfold-workflow__pulse-count {
+  color: var(--danger);
+}
+
+.taskfold-workflow__pulse-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.taskfold-workflow__pulse-hint {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  margin: 0;
+}
+
+.taskfold-workflow__section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.taskfold-workflow__section-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  justify-content: space-between;
+}
+
+.taskfold-workflow__section-title {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.taskfold-workflow__section-subtitle {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.taskfold-workflow__header-meta {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.taskfold-workflow__workspace-pill {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  max-width: 320px;
+  overflow: hidden;
+  padding: 3px 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.taskfold-workflow__link-btn {
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 4px;
+}
+
+.taskfold-workflow__link-btn:hover {
+  text-decoration: underline;
+}
+
+.taskfold-workflow__link-btn:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 1. 4 列情景路由选择卡片 */
+.taskfold-workflow__routes {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  min-width: 0;
+}
+
+.taskfold-workflow__route-card {
+  align-content: space-between;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  cursor: pointer;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  opacity: 0.88;
+  padding: 12px;
+  text-align: left;
+  transition: border-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+}
+
+.taskfold-workflow__route-card:hover {
+  border-color: var(--accent);
+  opacity: 1;
+}
+
+.taskfold-workflow__route-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.taskfold-workflow__route-card.tf-is-active,
+.taskfold-workflow__route-card.tf-is-selected {
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  opacity: 1;
+}
+
+.taskfold-workflow__route-badge {
+  color: var(--muted);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.taskfold-workflow__route-card.tf-is-active .taskfold-workflow__route-badge,
+.taskfold-workflow__route-card.tf-is-selected .taskfold-workflow__route-badge {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.taskfold-workflow__route-body {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.taskfold-workflow__route-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.taskfold-workflow__route-title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.taskfold-workflow__route-desc {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.taskfold-workflow__route-icon {
+  flex: 0 0 auto;
+  height: 36px;
+  width: 68px;
+}
+
+.taskfold-workflow .tf-stroke-accent {
+  stroke: var(--accent);
+}
+
+.taskfold-workflow .tf-stroke-warn {
+  stroke: var(--warn);
+}
+
+.taskfold-workflow .tf-stroke-success {
+  stroke: var(--success);
+}
+
+.taskfold-workflow .tf-stroke-danger {
+  stroke: var(--danger);
+}
+
+.taskfold-workflow .tf-stroke-muted {
+  stroke: var(--muted);
+}
+
+/* 2. 左到右横向胶囊流水线卡片 */
+.taskfold-workflow__flow-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px;
+}
+
+.taskfold-workflow__flow-header {
+  align-items: flex-start;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  justify-content: space-between;
+  padding-bottom: 12px;
+}
+
+.taskfold-workflow__flow-title-wrap {
+  display: grid;
+  flex: 1 1 300px;
+  gap: 4px;
+  min-width: 0;
+}
+
+.taskfold-workflow__flow-title-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.taskfold-workflow__flow-badge {
+  background: var(--accent);
+  border-radius: 5px;
+  color: var(--accent-foreground, var(--bg));
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.taskfold-workflow__flow-title {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.taskfold-workflow__flow-desc {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.taskfold-workflow__flow-hint {
+  align-self: flex-start;
+  color: var(--muted);
+  flex: 0 1 auto;
+  font-size: 11.5px;
+  line-height: 1.4;
+  padding-top: 2px;
+}
+
+.taskfold-workflow__flow-scroll {
+  direction: ltr;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.taskfold-workflow__flow-track {
+  align-items: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 6px;
+  min-width: 0;
+  padding: 2px 0;
+  width: 100%;
+}
+
+.taskfold-workflow__stage-arrow {
+  align-items: center;
+  align-self: center;
+  color: var(--muted);
+  display: flex;
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 700;
+  justify-content: center;
+  line-height: 1;
+  padding: 0 1px;
+}
+
+.taskfold-workflow__stage {
+  background: color-mix(in srgb, var(--panel-strong) 70%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 8px;
+  justify-content: center;
+  padding: 8px 10px;
+}
+
+.taskfold-workflow__stage.tf-is-highlighted {
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+  border: 2px dashed color-mix(in srgb, var(--accent) 65%, transparent);
+}
+
+.taskfold-workflow__stage.tf-is-muted {
+  opacity: 0.65;
+}
+
+.taskfold-workflow__stage-title {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.taskfold-workflow__stage.tf-is-highlighted .taskfold-workflow__stage-title {
+  color: var(--accent);
+}
+
+.taskfold-workflow__stage-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+
+.taskfold-workflow__stage-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.taskfold-workflow__stage-sub {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.taskfold-workflow__milestone-chip {
+  background: var(--bg);
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+
+.taskfold-workflow__pill-arrow {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.taskfold-workflow__pill {
+  align-items: center;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  gap: 6px;
+  padding: 5px 9px;
+  text-align: left;
+  transition: border-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease, transform 120ms ease;
+  white-space: nowrap;
+}
+
+.taskfold-workflow__pill:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.taskfold-workflow__pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.taskfold-workflow__pill.tf-is-mainline {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+}
+
+.taskfold-workflow__pill.tf-is-optional {
+  border-style: dashed;
+  opacity: 0.9;
+}
+
+.taskfold-workflow__pill.tf-is-optional:hover {
+  opacity: 1;
+}
+
+.taskfold-workflow__pill.tf-is-done {
+  border-color: color-mix(in srgb, var(--success) 75%, var(--border));
+}
+
+.taskfold-workflow__pill.tf-is-active {
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+  border-color: var(--accent);
+}
+
+.taskfold-workflow__pill.tf-is-selected {
+  background: var(--panel-strong);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+  opacity: 1;
+}
+
+.taskfold-workflow__pill.tf-is-muted {
+  opacity: 0.72;
+}
+
+.taskfold-workflow__pill-dot {
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  border-radius: 999px;
+  flex: 0 0 auto;
+  height: 8px;
+  width: 8px;
+}
+
+.taskfold-workflow__pill.tf-is-done .taskfold-workflow__pill-dot {
+  background: var(--success);
+}
+
+.taskfold-workflow__pill.tf-is-active .taskfold-workflow__pill-dot {
+  background: var(--accent);
+}
+
+.taskfold-workflow__pill-cmd {
+  color: var(--text);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.taskfold-workflow__pill.tf-is-active .taskfold-workflow__pill-cmd,
+.taskfold-workflow__pill.tf-is-selected .taskfold-workflow__pill-cmd {
+  color: var(--accent);
+}
+
+.taskfold-workflow__pill-badge {
+  background: var(--panel-strong);
+  border-radius: 999px;
+  color: var(--text);
+  font-family: var(--font-body, Inter, ui-sans-serif, system-ui, sans-serif);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+
+.taskfold-workflow__pill-badge.tf-tone-success {
+  background: color-mix(in srgb, var(--success) 16%, var(--panel));
+  color: var(--success);
+}
+
+.taskfold-workflow__pill-badge.tf-tone-accent {
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  color: var(--accent);
+}
+
+.taskfold-workflow__pill-badge.tf-tone-info {
+  background: color-mix(in srgb, var(--info) 16%, var(--panel));
+  color: var(--info);
+}
+
+.taskfold-workflow__pill-badge.tf-tone-warn {
+  background: color-mix(in srgb, var(--warn) 18%, var(--panel));
+  color: var(--warn);
+}
+
+.taskfold-workflow__context-bar {
+  align-items: center;
+  background: var(--panel-strong);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 12px;
+  gap: 8px 12px;
+  justify-content: space-between;
+  line-height: 1.45;
+  padding: 8px 12px;
+}
+
+.taskfold-workflow__context-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.taskfold-workflow__context-note {
+  color: var(--muted);
+  flex: 0 0 auto;
+  font-size: 11.5px;
+}
+
+.taskfold-workflow__context-inspect-btn {
+  display: none;
+}
+
+/* 3. 环境与初始化自检卡片（可折叠 + 2 列网格） */
+.taskfold-workflow__env-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+}
+
+.taskfold-workflow__env-header {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  justify-content: space-between;
+}
+
+.taskfold-workflow__collapsible-heading {
+  display: flex;
+  margin: 0;
+  min-width: 0;
+}
+
+.taskfold-workflow__collapse-toggle {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0;
+  text-align: left;
+}
+
+.taskfold-workflow__collapse-toggle:hover .taskfold-workflow__section-title,
+.taskfold-workflow__collapse-toggle:hover .taskfold-workflow__section-subtitle {
+  color: var(--accent);
+}
+
+.taskfold-workflow__collapse-toggle:focus-visible {
+  border-radius: 6px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.taskfold-workflow__chevron {
+  color: var(--muted);
+  display: inline-block;
+  font-size: 11px;
+  transition: transform 140ms ease;
+}
+
+.taskfold-workflow__collapse-toggle[aria-expanded="false"] .taskfold-workflow__chevron {
+  transform: rotate(-90deg);
+}
+
+.taskfold-workflow__count-chip {
+  color: var(--muted);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.taskfold-workflow__collapsible-body[hidden] {
+  display: none;
+}
+
+.taskfold-workflow__env-title-group {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.taskfold-workflow__env-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.taskfold-workflow__ratio-badge {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+}
+
+.taskfold-workflow__ratio-badge.tf-tone-success {
+  border-color: color-mix(in srgb, var(--success) 65%, var(--border));
+  color: var(--success);
+}
+
+.taskfold-workflow__ratio-badge.tf-tone-info {
+  border-color: color-mix(in srgb, var(--info) 65%, var(--border));
+  color: var(--info);
+}
+
+.taskfold-workflow__ratio-badge.tf-tone-warn {
+  border-color: color-mix(in srgb, var(--warn) 65%, var(--border));
+  color: var(--warn);
+}
+
+.taskfold-workflow__ratio-badge.tf-tone-danger {
+  border-color: color-mix(in srgb, var(--danger) 65%, var(--border));
+  color: var(--danger);
+}
+
+.taskfold-workflow__env-grid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.taskfold-workflow__env-item {
+  align-items: flex-start;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 11px;
+  text-align: left;
+  transition: border-color 140ms ease;
+}
+
+.taskfold-workflow__env-item:hover {
+  border-color: var(--accent);
+}
+
+.taskfold-workflow__env-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.taskfold-workflow__env-icon {
+  align-items: center;
+  border-radius: 999px;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  height: 18px;
+  justify-content: center;
+  margin-top: 1px;
+  width: 18px;
+}
+
+.taskfold-workflow__env-icon.tf-is-ok {
+  background: var(--success);
+  color: var(--accent-foreground, var(--bg));
+}
+
+.taskfold-workflow__env-icon.tf-is-warn {
+  border: 1px solid var(--warn);
+  color: var(--warn);
+}
+
+.taskfold-workflow__env-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.taskfold-workflow__env-title {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.taskfold-workflow__env-detail {
+  color: var(--muted);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 4. 底层支撑 & 常用辅助技能卡片（可折叠） */
+.taskfold-workflow__supporting-card-wrap {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+}
+
+.taskfold-workflow__supporting-grid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.taskfold-workflow__supporting-card {
+  align-items: center;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 9px 12px;
+  text-align: left;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.taskfold-workflow__supporting-card:hover {
+  border-color: var(--accent);
+}
+
+.taskfold-workflow__supporting-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.taskfold-workflow__supporting-card.tf-is-selected {
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.taskfold-workflow__supporting-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.taskfold-workflow__supporting-cmd {
+  color: var(--accent);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.taskfold-workflow__supporting-tagline {
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.taskfold-workflow__supporting-arrow {
+  color: var(--muted);
+  flex: 0 0 auto;
+  font-size: 11.5px;
+}
+
+/* 右侧固定详情 / 自检 / 派发检查器（窄屏下切换为底部抽屉 + 遮罩） */
+.taskfold-workflow__inspector-backdrop {
+  display: none;
+}
+
+.taskfold-workflow__inspector {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  max-height: calc(100vh - 24px);
+  min-width: 0;
+  overflow-y: auto;
+  padding: 14px;
+  position: sticky;
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
+  top: 12px;
+}
+
+.taskfold-workflow__inspector-head {
+  border-bottom: 1px solid var(--border);
+  display: grid;
+  gap: 6px;
+  padding-bottom: 10px;
+}
+
+.taskfold-workflow__inspector-top {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.taskfold-workflow__inspector-top-right {
+  align-items: center;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.taskfold-workflow__inspector-close {
+  align-items: center;
+  background: var(--panel-strong);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+  display: none;
+  font-size: 16px;
+  font-weight: 600;
+  height: 26px;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
+  width: 26px;
+}
+
+.taskfold-workflow__inspector-close:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.taskfold-workflow__inspector-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.taskfold-workflow__inspector-phase {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.taskfold-workflow__status-badge {
+  background: var(--panel-strong);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+
+.taskfold-workflow__status-badge.tf-is-done {
+  background: var(--success);
+  border-color: var(--success);
+  color: var(--accent-foreground, var(--bg));
+}
+
+.taskfold-workflow__status-badge.tf-is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-foreground, var(--bg));
+}
+
+.taskfold-workflow__inspector-cmd {
+  color: var(--accent);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.taskfold-workflow__inspector-tagline {
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.taskfold-workflow__inspector-section {
+  display: grid;
+  gap: 6px;
+}
+
+.taskfold-workflow__inspector-label-row {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.taskfold-workflow__inspector-label {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.taskfold-workflow__inspector-caption {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.taskfold-workflow__inspector-desc {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.48;
+  margin: 0;
+}
+
+.taskfold-workflow__inspector-meta {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.taskfold-workflow__inspector-meta-row {
+  align-items: flex-start;
+  display: flex;
+  font-size: 12px;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.taskfold-workflow__inspector-meta-key {
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+
+.taskfold-workflow__inspector-meta-val {
+  color: var(--text);
+  font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.taskfold-workflow__inspector-meta-code {
+  color: var(--text);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.taskfold-workflow__inspector-checks {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.taskfold-workflow__inspector-check-item {
+  align-items: flex-start;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  display: flex;
+  font-size: 12px;
+  gap: 8px;
+  line-height: 1.4;
+  padding: 7px 10px;
+}
+
+.taskfold-workflow__check-mark {
+  flex: 0 0 auto;
+  font-weight: 700;
+}
+
+.taskfold-workflow__check-mark.tf-is-ok {
+  color: var(--success);
+}
+
+.taskfold-workflow__check-mark.tf-is-warn {
+  color: var(--warn);
+}
+
+.taskfold-workflow__inspector-prompt {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  line-height: 1.45;
+  margin: 0;
+  padding: 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.taskfold-workflow__inspector-actions {
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  bottom: -14px;
+  display: grid;
+  gap: 8px;
+  margin-bottom: -14px;
+  margin-top: auto;
+  padding-bottom: 14px;
+  padding-top: 10px;
+  position: sticky;
+  z-index: 1;
+}
+
+.taskfold-workflow__inspector-actions > .tf-btn {
+  width: 100%;
+}
+
+.taskfold-workflow__inspector-subactions {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.taskfold-workflow__bridge-hint {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  margin: 0;
+}
+
+.taskfold-workflow__feedback {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  padding: 8px 10px;
+}
+
+.taskfold-workflow__feedback.tf-is-success {
+  border-color: color-mix(in srgb, var(--success) 65%, var(--border));
+  color: var(--success);
+}
+
+.taskfold-workflow__feedback.tf-is-error {
+  border-color: color-mix(in srgb, var(--danger) 65%, var(--border));
+  color: var(--danger);
+}
+
+.taskfold-workflow__loading {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* 总览页顶部工程流程向导 CTA 卡片 */
+.taskfold-workflow__overview-cta {
+  align-items: center;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+}
+
+.taskfold-workflow__overview-cta-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.taskfold-workflow__overview-cta-title {
+  align-items: center;
+  color: var(--text);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 700;
+  gap: 8px;
+  margin: 0;
+}
+
+.taskfold-workflow__overview-cta-desc {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.taskfold-workflow__overview-cta-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 1180px) {
+  .taskfold-workflow__routes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1024px) {
+  .taskfold-workflow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .taskfold-workflow__context-inspect-btn {
+    display: inline-flex;
+  }
+
+  .taskfold-workflow__inspector-backdrop {
+    display: none;
+  }
+
+  .taskfold-workflow.tf-is-inspector-open .taskfold-workflow__inspector-backdrop {
+    background: color-mix(in srgb, black 48%, transparent);
+    display: block;
+    inset: 0;
+    position: fixed;
+    z-index: 24;
+  }
+
+  .taskfold-workflow__inspector {
+    display: none;
+  }
+
+  .taskfold-workflow.tf-is-inspector-open .taskfold-workflow__inspector {
+    border-bottom: 0;
+    border-radius: 14px 14px 0 0;
+    bottom: 0;
+    box-shadow: 0 -12px 36px color-mix(in srgb, black 28%, transparent);
+    display: flex;
+    left: 0;
+    margin: 0 auto;
+    max-height: min(85vh, 720px);
+    max-width: 760px;
+    position: fixed;
+    right: 0;
+    top: auto;
+    width: 100%;
+    z-index: 25;
+  }
+
+  .taskfold-workflow.tf-is-inspector-open .taskfold-workflow__inspector-close {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 720px) {
+  .taskfold-workflow__env-grid,
+  .taskfold-workflow__supporting-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 680px) {
+  .taskfold-workflow__pulse-stats {
+    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .taskfold-workflow__routes {
+    gap: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .taskfold-workflow__route-card {
+    gap: 6px;
+    padding: 9px 10px;
+  }
+
+  .taskfold-workflow__route-icon {
+    height: 26px;
+    width: 48px;
+  }
+
+  .taskfold-workflow__stage {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .taskfold-workflow__stage-row {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 560px) {
+  .taskfold-workflow__pulse-head {
+    align-items: stretch;
+  }
+
+  .taskfold-workflow__pulse-cta {
+    width: 100%;
+  }
+
+  .taskfold-workflow__inspector-subactions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 440px) {
+  .taskfold-workflow__routes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

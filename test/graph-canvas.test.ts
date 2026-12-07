@@ -407,8 +407,84 @@ describe("TaskfoldGraphMindCanvas", () => {
     const stage = flowEl.querySelector<HTMLElement>(".taskfold-project__graph-stage")!;
     expect(Number.parseFloat(stage.style.getPropertyValue("--tf-scale"))).toBeCloseTo(0.8, 2);
 
+    flowEl.model = {
+      nodes: [
+        { id: "noprio", cardId: "noprio", title: "No Prio", kind: "card", status: "todo", statusLabel: "To do", childCount: 0 },
+      ],
+      edges: [],
+      totalCards: 1,
+      truncated: false,
+    };
+    await flowEl.updateComplete;
+    expect(flowEl.querySelector(".taskfold-project__flow-node__meta")?.textContent?.trim()).toBe("To do");
+
     flowEl.model = { nodes: [], edges: [], totalCards: 0, truncated: false };
     await flowEl.updateComplete;
     expect(flowEl.querySelectorAll(".taskfold-project__flow-node").length).toBe(0);
+  });
+
+  it("clears pendingFit on preset level mount without refitting on first zoom cross", async () => {
+    const el = document.createElement("taskfold-graph-mind-canvas") as TaskfoldGraphMindCanvas;
+    el.categoryOf = () => "unstarted";
+    el.level = 2;
+    el.model = {
+      nodes: [
+        { id: "project", title: "Project", kind: "project", childCount: 1 },
+        { id: "milestone:m1", title: "M1", kind: "group", childCount: 1 },
+        { id: "c1", cardId: "c1", title: "Leaf", kind: "card", status: "todo", statusLabel: "To do", childCount: 0 },
+      ],
+      edges: [
+        { id: "p>m1", source: "project", target: "milestone:m1", relation: "contains" },
+        { id: "m1>c1", source: "milestone:m1", target: "c1", relation: "contains" },
+      ],
+      totalCards: 1,
+      truncated: false,
+    };
+    document.body.append(el);
+    await el.updateComplete;
+
+    const stage = el.querySelector<HTMLElement>(".taskfold-project__graph-stage")!;
+    expect(Number(stage.style.getPropertyValue("--tf-scale"))).toBeCloseTo(0.75, 2);
+
+    // Zoom immediately crosses 0.8 (0.75 -> 1.125): must keep user zoom rather than firing stale pendingFit
+    el.zoomBy(1.5);
+    await el.updateComplete;
+    expect(Number(stage.style.getPropertyValue("--tf-scale"))).toBeCloseTo(0.75 * 1.5, 2);
+    expect(el.querySelector<HTMLElement>('.taskfold-project__mind-card[data-id="c1"]')?.style.getPropertyValue("--tf-h")).toBe("84px");
+  });
+
+  it("consumes pendingFit on shallow level changes and refreshes layoutSignature across LOD return", async () => {
+    const el = document.createElement("taskfold-graph-mind-canvas") as TaskfoldGraphMindCanvas;
+    el.categoryOf = () => "unstarted";
+    el.level = 2;
+    el.model = {
+      nodes: [
+        { id: "project", title: "Project", kind: "project", childCount: 1 },
+        { id: "milestone:m1", title: "M1", kind: "group", childCount: 1 },
+        { id: "c1", cardId: "c1", title: "Leaf", kind: "card", status: "todo", statusLabel: "To do", childCount: 0 },
+      ],
+      edges: [
+        { id: "p>m1", source: "project", target: "milestone:m1", relation: "contains" },
+        { id: "m1>c1", source: "milestone:m1", target: "c1", relation: "contains" },
+      ],
+      totalCards: 1,
+      truncated: false,
+    };
+    document.body.append(el);
+    await el.updateComplete;
+
+    const stage = el.querySelector<HTMLElement>(".taskfold-project__graph-stage")!;
+    // Changing level when the rendered tree stays identical triggers fit immediately into near LOD (>= 0.8)
+    el.level = 3;
+    await el.updateComplete;
+    const scaleAfterLevelChange = Number(stage.style.getPropertyValue("--tf-scale"));
+    expect(scaleAfterLevelChange).toBeGreaterThanOrEqual(0.8);
+    expect(el.querySelector<HTMLElement>('.taskfold-project__mind-card[data-id="c1"]')?.style.getPropertyValue("--tf-h")).toBe("84px");
+
+    // Zooming back below 0.8 crosses near -> far and must recompute far layout (--tf-h: 26px) cleanly
+    el.zoomBy(0.5);
+    await el.updateComplete;
+    expect(Number(stage.style.getPropertyValue("--tf-scale"))).toBeCloseTo(scaleAfterLevelChange * 0.5, 2);
+    expect(el.querySelector<HTMLElement>('.taskfold-project__mind-card[data-id="c1"]')?.style.getPropertyValue("--tf-h")).toBe("26px");
   });
 });

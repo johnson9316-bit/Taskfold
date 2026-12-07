@@ -279,7 +279,7 @@ export class TaskfoldGraphMindCanvas extends LitElement {
       tree = this.resolvePendingReveal(tree);
     }
     const signature = JSON.stringify([tree, this.lod]);
-    if (signature === this.layoutSignature) return;
+    if (signature === this.layoutSignature && !this.pendingFit) return;
     this.layoutSignature = signature;
 
     try {
@@ -297,12 +297,14 @@ export class TaskfoldGraphMindCanvas extends LitElement {
 
       if (!this.hasMountedViewport) {
         this.hasMountedViewport = true;
+        this.pendingFit = false;
         this.lod = "far";
         this.viewport = this.computeHomeViewport(nextLayout, nextSize);
       } else if (this.pendingFit) {
         this.pendingFit = false;
         const fitted = this.computeFitReadableViewport();
         this.lod = fitted.lod;
+        this.layoutSignature = JSON.stringify([tree, this.lod]);
         this.layoutResult = fitted.layout;
         this.layoutNodeSize = fitted.size;
         this.viewport = fitted.viewport;

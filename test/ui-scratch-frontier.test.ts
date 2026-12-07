@@ -16,6 +16,7 @@ import { UNCONFIGURED_TASKFOLD_STATUSES } from "@taskfold/core/status-registry.j
 import { renderBoard } from "../packages/ui/src/pages/projects/board-view.ts";
 import { renderCardDetail } from "../packages/ui/src/pages/projects/card-detail-view.ts";
 import { buildGraphModel, type GraphFilter } from "../packages/ui/src/pages/projects/graph-model.ts";
+import { renderTaskfoldProjects } from "../packages/ui/src/pages/projects/project-view.ts";
 import {
   createTaskfoldProjectUiState,
   type TaskfoldProjectViewController,
@@ -377,5 +378,148 @@ describe("UI .scratch Frontier controls, badges, and graph highlight", () => {
       target: "new",
       skill: "/implement",
     });
+  });
+});
+
+describe("Board card 3-tier anatomy, milestone progress, and simplified top nav", () => {
+  it("renders 3-tier cards, non-status status pills with custom color, assignee/priority footer, and milestone progress", () => {
+    const { project, documents, cards } = makeScratchProject();
+    project.statuses = [
+      { id: "todo", name: "Queued", category: "unstarted", default: true, color: "#16a34a" },
+      { id: "done", name: "Shipped", category: "completed", color: "#2563eb" },
+    ];
+    project.statusesConfigured = true;
+    cards.ready = {
+      ...cards.ready,
+      agentId: "alice",
+      priority: "high",
+      labels: ["alpha", "beta", "gamma", "delta"],
+      delivery: { verificationState: "partial", updatedAt: 1000 },
+    };
+    cards.human = { ...cards.human, status: "done" };
+    project.cards = [cards.ready, cards.blocked, cards.human];
+
+    const controller = makeController(project, documents);
+    const root = document.createElement("div");
+
+    render(renderBoard(controller), root);
+
+    // Milestone progress in column header: 1/3 done (33%)
+    const progressEl = root.querySelector<HTMLElement>(".taskfold-project__milestone-progress");
+    expect(progressEl).not.toBeNull();
+    expect(progressEl?.style.getPropertyValue("--tf-progress")).toBe("33%");
+    expect(progressEl?.querySelector(".taskfold-project__milestone-progress-text")?.textContent).toBe(
+      "1/3",
+    );
+
+    // Card 3-tier structure on ready card
+    const readyArticle = [...root.querySelectorAll<HTMLElement>(".taskfold-project__card")].find(
+      (el) => el.textContent?.includes(cards.ready.title),
+    )!;
+    expect(readyArticle.querySelector(".taskfold-project__card-id-pill")?.textContent?.trim()).toBe(
+      "auth#01",
+    );
+    const statusPill = readyArticle.querySelector<HTMLElement>(".taskfold-project__status-pill");
+    expect(statusPill?.textContent?.trim()).toBe("Queued");
+    expect(statusPill?.style.getPropertyValue("--tf-status-color")).toBe("#16a34a");
+    expect(readyArticle.querySelector(".taskfold-project__card-assignee")?.textContent).toContain(
+      "alice",
+    );
+    expect(
+      readyArticle.querySelector(".taskfold-project__assignee-avatar")?.textContent?.trim(),
+    ).toBe("A");
+    expect(readyArticle.querySelector(".taskfold-project__priority-pill")?.textContent).toContain(
+      "High",
+    );
+    expect(readyArticle.querySelectorAll(".taskfold-project__label")).toHaveLength(4); // 3 labels + +1
+    expect(readyArticle.querySelector(".taskfold-project__delivery-badges")).toBeNull();
+    expect(
+      readyArticle.querySelector(".taskfold-project__card-main")?.getAttribute("title"),
+    ).toContain("Partial");
+
+    // Milestone progress preserves full milestone done/total even when Frontier filter narrows cards
+    controller.state.frontierFilter = true;
+    render(renderBoard(controller), root);
+    expect(
+      root.querySelector(".taskfold-project__milestone-progress-text")?.textContent,
+    ).toBe("1/3");
+
+    // Sort direction toggle flips asc <-> desc
+    const sortDirBtn = root.querySelector<HTMLButtonElement>(".taskfold-project__sort-dir")!;
+    expect(sortDirBtn.dataset.sortDirection).toBe("asc");
+    sortDirBtn.click();
+    expect(controller.updateBoardView).toHaveBeenCalledWith(
+      expect.objectContaining({
+        views: [expect.objectContaining({ sortDirection: "desc" })],
+      }),
+    );
+
+    // Group by status hides redundant per-card status pills and milestone progress
+    controller.state.frontierFilter = false;
+    project.board.boardView!.views[0]!.groupBy = "status";
+    render(renderBoard(controller), root);
+    expect(root.querySelector(".taskfold-project__status-pill")).toBeNull();
+    expect(root.querySelector(".taskfold-project__milestone-progress")).toBeNull();
+  });
+
+  it("renders 4 primary project tabs + More dropdown and compact topbar language menu", () => {
+    const { project, documents } = makeScratchProject();
+    const controller = makeController(project, documents);
+    const root = document.createElement("div");
+
+    render(renderTaskfoldProjects(controller), root);
+
+    const primaryTabs = [
+      ...root.querySelectorAll<HTMLButtonElement>(".taskfold-project__tabs > button"),
+    ].map((btn) => btn.textContent?.trim());
+    expect(primaryTabs).toEqual(["Board", "Graph", "Workflow", "Documents"]);
+
+    const moreTrigger = root.querySelector<HTMLButtonElement>(
+      ".taskfold-project__tabs-more-trigger",
+    )!;
+    const moreMenu = root.querySelector<HTMLElement>(".taskfold-project__tabs-more-menu")!;
+    expect(moreMenu.hidden).toBe(true);
+    moreTrigger.click();
+    expect(controller.state.tabsMoreOpen).toBe(true);
+    render(renderTaskfoldProjects(controller), root);
+    expect(root.querySelector<HTMLElement>(".taskfold-project__tabs-more-menu")!.hidden).toBe(
+      false,
+    );
+
+    const moreItems = [
+      ...root.querySelectorAll<HTMLButtonElement>(".taskfold-project__tabs-more-item"),
+    ];
+    expect(moreItems.map((b) => b.textContent?.trim())).toEqual(["Statuses", "Trash", "Settings"]);
+    moreItems[2]!.click();
+    expect(controller.state.tabsMoreOpen).toBe(false);
+    expect(controller.setScreen).toHaveBeenCalledWith("settings");
+
+    // When active screen is inside More dropdown, trigger gets .tf-is-active and shows active sub-tab
+    controller.state.screen = "settings";
+    render(renderTaskfoldProjects(controller), root);
+    const activeMoreTrigger = root.querySelector<HTMLButtonElement>(
+      ".taskfold-project__tabs-more-trigger",
+    )!;
+    expect(activeMoreTrigger.classList.contains("tf-is-active")).toBe(true);
+    expect(activeMoreTrigger.textContent).toContain("Settings");
+
+    // Compact language switcher popover
+    const langTrigger = root.querySelector<HTMLButtonElement>(
+      ".taskfold-project__language-trigger",
+    )!;
+    const langMenu = root.querySelector<HTMLElement>(".taskfold-project__language-menu")!;
+    expect(langMenu.hidden).toBe(true);
+    expect(root.querySelector(".taskfold-project__language-select")).toBeNull();
+    langTrigger.click();
+    expect(controller.state.languageMenuOpen).toBe(true);
+    render(renderTaskfoldProjects(controller), root);
+    expect(root.querySelector<HTMLElement>(".taskfold-project__language-menu")!.hidden).toBe(false);
+
+    const zhItem = root.querySelector<HTMLButtonElement>(
+      '.taskfold-project__language-item[role="menuitemradio"]',
+    )!;
+    zhItem.click();
+    expect(controller.state.languageMenuOpen).toBe(false);
+    expect(controller.setLocale).toHaveBeenCalledWith("zh-CN");
   });
 });

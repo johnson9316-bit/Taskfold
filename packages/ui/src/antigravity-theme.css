@@ -30,6 +30,11 @@
     sans-serif
   );
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --tf-shadow-card: 0 1px 2px rgb(0 0 0 / 6%);
+  --tf-shadow-card-hover: 0 4px 12px rgb(0 0 0 / 10%);
+  --tf-shadow-popover: 0 8px 24px rgb(0 0 0 / 14%);
+  --tf-shadow-modal: 0 20px 56px rgb(0 0 0 / 22%);
+  --tf-backdrop: rgb(15 23 42 / 46%);
 }
 
 :root[data-theme-resolved="light"],
@@ -49,6 +54,11 @@
   --warn: var(--color-text-warning, #a65c00);
   --info: var(--color-text-info, #1358c7);
   --success: var(--color-text-success, #16794a);
+  --tf-shadow-card: 0 1px 2px rgb(0 0 0 / 6%);
+  --tf-shadow-card-hover: 0 4px 12px rgb(0 0 0 / 10%);
+  --tf-shadow-popover: 0 8px 24px rgb(0 0 0 / 14%);
+  --tf-shadow-modal: 0 20px 56px rgb(0 0 0 / 22%);
+  --tf-backdrop: rgb(15 23 42 / 46%);
 }
 
 :root[data-theme-resolved="dark"],
@@ -57,7 +67,7 @@
   --bg: var(--color-background-primary, #111318);
   --panel: var(--color-background-secondary, #191d24);
   --panel-strong: var(--color-background-tertiary, #222731);
-  --bg-elevated: var(--color-background-secondary, #191d24);
+  --bg-elevated: color-mix(in srgb, var(--color-background-secondary, #191d24) 38%, var(--color-background-tertiary, #242a35));
   --text: var(--color-text-primary, #eef1f6);
   --muted: var(--color-text-secondary, #b2bccb);
   --border: var(--color-border-secondary, var(--color-border-primary, #242a35));
@@ -68,6 +78,11 @@
   --warn: var(--color-text-warning, #f6ad55);
   --info: var(--color-text-info, #7db4ff);
   --success: var(--color-text-success, #68d391);
+  --tf-shadow-card: 0 1px 2px rgb(0 0 0 / 24%);
+  --tf-shadow-card-hover: 0 4px 12px rgb(0 0 0 / 36%);
+  --tf-shadow-popover: 0 10px 28px rgb(0 0 0 / 48%);
+  --tf-shadow-modal: 0 20px 60px rgb(0 0 0 / 55%);
+  --tf-backdrop: rgb(3 6 10 / 72%);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -76,7 +91,7 @@
     --bg: var(--color-background-primary, #111318);
     --panel: var(--color-background-secondary, #191d24);
     --panel-strong: var(--color-background-tertiary, #222731);
-    --bg-elevated: var(--color-background-secondary, #191d24);
+    --bg-elevated: color-mix(in srgb, var(--color-background-secondary, #191d24) 38%, var(--color-background-tertiary, #242a35));
     --text: var(--color-text-primary, #eef1f6);
     --muted: var(--color-text-secondary, #b2bccb);
     --border: var(--color-border-secondary, var(--color-border-primary, #242a35));
@@ -87,6 +102,11 @@
     --warn: var(--color-text-warning, #f6ad55);
     --info: var(--color-text-info, #7db4ff);
     --success: var(--color-text-success, #68d391);
+    --tf-shadow-card: 0 1px 2px rgb(0 0 0 / 24%);
+    --tf-shadow-card-hover: 0 4px 12px rgb(0 0 0 / 36%);
+    --tf-shadow-popover: 0 10px 28px rgb(0 0 0 / 48%);
+    --tf-shadow-modal: 0 20px 60px rgb(0 0 0 / 55%);
+    --tf-backdrop: rgb(3 6 10 / 72%);
   }
 }
 
@@ -138,7 +158,8 @@ body taskfold-app .tf-btn--primary {
 }
 
 body taskfold-app .tf-btn--primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  background: var(--accent);
+  filter: brightness(1.08);
 }
 
 body taskfold-app button:focus-visible,
@@ -146,14 +167,14 @@ body taskfold-app input:focus-visible,
 body taskfold-app select:focus-visible,
 body taskfold-app textarea:focus-visible,
 body taskfold-app a:focus-visible {
-  outline: 2px solid var(--color-ring-primary, var(--accent));
+  outline: 2px solid color-mix(in srgb, var(--color-ring-primary, var(--accent)) 70%, transparent);
   outline-offset: 1px;
 }
 
 /* 宿主级确认 / 冲突 <openclaw-modal-dialog>：高于详情弹窗，并在退回挂载到 body 时仍具备完整遮罩与按钮样式 */
 openclaw-modal-dialog[data-antigravity-modal] {
   align-items: center;
-  background: rgb(3 6 10 / 72%);
+  background: var(--tf-backdrop, rgb(3 6 10 / 72%));
   display: flex;
   inset: 0;
   justify-content: center;
@@ -170,7 +191,7 @@ openclaw-modal-dialog[data-antigravity-modal] .taskfold-antigravity-dialog {
   background: var(--panel);
   border: 1px solid var(--border-strong);
   border-radius: 10px;
-  box-shadow: 0 20px 60px rgb(0 0 0 / 45%);
+  box-shadow: var(--tf-shadow-modal, 0 20px 60px rgb(0 0 0 / 45%));
   color: var(--text);
   display: grid;
   gap: 12px;
@@ -216,7 +237,7 @@ openclaw-modal-dialog[data-antigravity-modal] .tf-btn {
   align-items: center;
   background: var(--panel-strong);
   border: 1px solid var(--border-strong);
-  border-radius: 7px;
+  border-radius: 6px;
   color: var(--text);
   cursor: pointer;
   display: inline-flex;
@@ -225,6 +246,10 @@ openclaw-modal-dialog[data-antigravity-modal] .tf-btn {
   justify-content: center;
   min-height: 32px;
   padding: 6px 12px;
+  transition:
+    border-color 140ms ease-out,
+    background-color 140ms ease-out,
+    color 140ms ease-out;
 }
 
 openclaw-modal-dialog[data-antigravity-modal] .tf-btn:hover:not(:disabled) {

@@ -1,0 +1,440 @@
+/*
+ * Taskfold 卡片详情（Card Detail）内部布局、子页签、标题行内编辑、顺序步进与活动时间线样式。
+ * 严格使用 Taskfold 主题变量（--bg / --panel / --panel-strong / --bg-elevated / --text /
+ * --muted / --border / --border-strong / --accent / --accent-foreground / --warn / --danger /
+ * --success），自动适配 Light / Dark 主题与 Antigravity aux_pane 窄屏。
+ * 外层弹窗 / 抽屉壳样式（.taskfold-project__detail-panel 尺寸与 <=900px 抽屉停靠）由 taskfold-project.css 管理。
+ */
+
+taskfold-app .taskfold-project__detail-panel > header {
+  gap: 10px;
+}
+
+taskfold-app .taskfold-project__detail-header {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+taskfold-app .taskfold-project__detail-actions {
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+/* ---- 头部：顺序切换（上一张 / 下一张） ---- */
+taskfold-app .taskfold-detail-stepper {
+  align-items: center;
+  background: color-mix(in srgb, var(--panel-strong) 55%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  margin-right: 4px;
+  padding: 2px;
+}
+
+taskfold-app .taskfold-detail-stepper__btn {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--text);
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 500;
+  gap: 3px;
+  height: 24px;
+  justify-content: center;
+  line-height: 1;
+  padding: 0 7px;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+  white-space: nowrap;
+}
+
+taskfold-app .taskfold-detail-stepper__btn:hover:not(:disabled) {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--accent);
+}
+
+taskfold-app .taskfold-detail-stepper__btn:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+taskfold-app .taskfold-detail-stepper__pos {
+  color: var(--muted);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 0 5px;
+  white-space: nowrap;
+}
+
+/* ---- 头部：标题点击 / 行内编辑 ---- */
+taskfold-app .taskfold-detail-title--editable {
+  border-radius: 5px;
+  cursor: text;
+  margin: -2px -5px;
+  padding: 2px 5px;
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+
+taskfold-app .taskfold-detail-title--editable:hover {
+  background: color-mix(in srgb, var(--panel-strong) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+taskfold-app .taskfold-detail-title-edit-btn {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--muted);
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 24px;
+  justify-content: center;
+  opacity: 0.72;
+  padding: 0;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, opacity 140ms ease;
+  width: 24px;
+}
+
+taskfold-app .taskfold-detail-title-edit-btn:hover {
+  background: var(--panel-strong);
+  border-color: var(--border);
+  color: var(--text);
+  opacity: 1;
+}
+
+taskfold-app .taskfold-detail-title-edit-btn svg {
+  height: 13px;
+  width: 13px;
+}
+
+taskfold-app .taskfold-detail-title-form {
+  align-items: center;
+  display: flex;
+  flex: 1 1 240px;
+  gap: 6px;
+  min-width: 0;
+}
+
+taskfold-app .taskfold-detail-title-input {
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+  flex: 1 1 auto;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  min-height: 30px;
+  min-width: 0;
+  padding: 3px 9px;
+}
+
+taskfold-app .taskfold-detail-title-input:focus {
+  outline: none;
+}
+
+taskfold-app .taskfold-detail-title-actions {
+  align-items: center;
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+/* ---- 左栏子页签（概览与子项 / 讨论与历史 / 执行与交付） ---- */
+taskfold-app .taskfold-detail-tabs {
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin-bottom: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+taskfold-app .taskfold-detail-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+taskfold-app .taskfold-detail-tab {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 6px;
+  line-height: 1.3;
+  padding: 7px 11px 8px;
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
+  white-space: nowrap;
+}
+
+taskfold-app .taskfold-detail-tab:hover {
+  background: color-mix(in srgb, var(--panel-strong) 55%, transparent);
+  color: var(--text);
+}
+
+taskfold-app .taskfold-detail-tab.is-active {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+taskfold-app .taskfold-detail-tab__badge {
+  align-items: center;
+  background: var(--panel-strong);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  display: inline-flex;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  justify-content: center;
+  line-height: 1.2;
+  min-width: 18px;
+  padding: 1px 6px;
+}
+
+taskfold-app .taskfold-detail-tab__badge--accent {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  color: var(--accent);
+}
+
+taskfold-app .taskfold-detail-tab__badge--warn {
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 38%, transparent);
+  color: var(--warn);
+}
+
+taskfold-app .taskfold-detail-tab__dot {
+  border-radius: 999px;
+  flex: 0 0 auto;
+  height: 7px;
+  width: 7px;
+}
+
+taskfold-app .taskfold-detail-tab__dot--accent {
+  background: var(--accent);
+}
+
+taskfold-app .taskfold-detail-tab__dot--success {
+  background: var(--success);
+}
+
+taskfold-app .taskfold-detail-tab__dot--warn {
+  background: var(--warn);
+}
+
+taskfold-app .taskfold-detail-tab__dot--danger {
+  background: var(--danger);
+}
+
+taskfold-app .taskfold-detail-tab__dot--live {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  taskfold-app .taskfold-detail-tab__dot--live {
+    animation: taskfold-detail-pulse 1.8s ease-in-out infinite;
+  }
+
+  @keyframes taskfold-detail-pulse {
+    0%,
+    100% {
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 26%, transparent);
+    }
+    50% {
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 10%, transparent);
+    }
+  }
+}
+
+/* ---- Tab 面板容器 ---- */
+taskfold-app .taskfold-detail-tabpanel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+taskfold-app .taskfold-detail-tabpanel[hidden] {
+  display: none;
+}
+
+/* ---- Tab 1: 概览与子项 ---- */
+taskfold-app .taskfold-detail-notes-surface {
+  background: color-mix(in srgb, var(--bg-elevated) 72%, var(--panel));
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+taskfold-app .taskfold-project__detail-toolbar {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+taskfold-app .taskfold-project__questions.tf-has-open {
+  background: color-mix(in srgb, var(--warn) 5%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--warn) 32%, var(--border));
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+/* ---- Tab 2: 讨论与历史（列表在前，输入框吸底） ---- */
+taskfold-app .taskfold-detail-activity {
+  border-top: 0;
+  gap: 12px;
+  padding-top: 0;
+}
+
+taskfold-app .taskfold-detail-activity-feed {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+taskfold-app .taskfold-detail-comment-list {
+  gap: 10px;
+}
+
+taskfold-app .taskfold-detail-comment-list li {
+  background: color-mix(in srgb, var(--bg-elevated) 76%, var(--panel));
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--border-strong);
+  border-radius: 8px;
+  gap: 5px;
+  padding: 9px 12px;
+}
+
+taskfold-app .taskfold-detail-composer {
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  bottom: -16px;
+  margin: 4px -2px -16px;
+  padding: 10px 2px 16px;
+  position: sticky;
+  z-index: 2;
+}
+
+taskfold-app .taskfold-detail-composer .taskfold-markdown-editor__toolbar {
+  background: color-mix(in srgb, var(--panel-strong) 55%, var(--panel));
+  border-radius: 6px 6px 0 0;
+  padding: 3px 4px;
+}
+
+taskfold-app .taskfold-detail-composer .taskfold-markdown-editor__surface {
+  border-radius: 0 0 6px 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  max-height: 150px;
+  min-height: 64px;
+}
+
+taskfold-app .taskfold-detail-composer .taskfold-markdown-editor__surface[data-empty]::before {
+  left: 11px;
+  top: 9px;
+}
+
+taskfold-app .taskfold-detail-composer .taskfold-markdown-editor__content {
+  min-height: 52px;
+  padding: 9px 11px;
+}
+
+/* ---- Tab 3: 执行与交付 ---- */
+taskfold-app .taskfold-detail-execution-stack {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+taskfold-app .taskfold-detail-execution-stack > details.taskfold-project__detail-section {
+  background: color-mix(in srgb, var(--panel-strong) 28%, var(--panel));
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+taskfold-app .taskfold-detail-execution-stack > details.taskfold-project__detail-section[open] > summary {
+  padding-bottom: 2px;
+}
+
+/* ---- 窄屏与 Antigravity aux_pane 响应式 ---- */
+@media (max-width: 760px) {
+  taskfold-app .taskfold-project__detail-panel > header {
+    padding: 12px 14px 10px;
+  }
+
+  taskfold-app .taskfold-project__detail-body {
+    padding: 12px 14px;
+  }
+
+  taskfold-app .taskfold-detail-tab {
+    font-size: 12px;
+    padding: 6px 9px 7px;
+  }
+
+  taskfold-app .taskfold-detail-composer {
+    bottom: -12px;
+    margin: 4px -2px -12px;
+    padding: 10px 2px 12px;
+  }
+}
+
+@media (max-width: 560px) {
+  taskfold-app .taskfold-detail-stepper {
+    gap: 1px;
+    margin-right: 2px;
+  }
+
+  taskfold-app .taskfold-detail-stepper__label {
+    display: none;
+  }
+
+  taskfold-app .taskfold-detail-stepper__btn {
+    min-width: 24px;
+    padding: 0 5px;
+  }
+
+  taskfold-app .taskfold-detail-stepper__pos {
+    font-size: 10px;
+    padding: 0 4px;
+  }
+
+  taskfold-app .taskfold-detail-title-form {
+    flex-wrap: wrap;
+  }
+
+  taskfold-app .taskfold-detail-title-input {
+    flex-basis: 100%;
+    font-size: 14px;
+  }
+
+  taskfold-app .taskfold-detail-tab {
+    gap: 4px;
+    padding: 6px 8px 7px;
+  }
+
+  taskfold-app .taskfold-detail-notes-surface {
+    padding: 10px 11px;
+  }
+}

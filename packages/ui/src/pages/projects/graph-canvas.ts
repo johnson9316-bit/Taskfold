@@ -35,7 +35,7 @@ let nextCanvasId = 0;
 
 function nodeMeta(node: GraphNode): string {
   if (!node.status) return "";
-  return `${node.statusLabel ?? node.status} · ${node.priority ?? ""}`.trim();
+  return [node.statusLabel ?? node.status, node.priority].filter(Boolean).join(" · ");
 }
 
 export class TaskfoldGraphCanvas extends LitElement {

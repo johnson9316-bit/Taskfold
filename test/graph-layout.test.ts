@@ -60,6 +60,21 @@ describe("layoutFlowGraph", () => {
     expect(res.height).toBeGreaterThanOrEqual(58 * 3 + 28 * 2);
   });
 
+  it("falls back to 2-column grid when all edges are dangling (missing endpoints)", () => {
+    const nodes = ["a", "b", "c"].map((id) => flowNode(id));
+    const res = layoutFlowGraph(nodes, [flowEdge("missing1", "missing2", "blocks")], {
+      nodeWidth: 220,
+      nodeHeight: 58,
+      colCount: 2,
+      nodeGap: 28,
+    });
+    expect(res.positions.size).toBe(3);
+    expect(res.routedEdges).toEqual([]);
+    assertNoOverlaps(res.positions, 220, 58);
+    expect(res.positions.get("a")!.y).toBe(res.positions.get("b")!.y);
+    expect(res.positions.get("c")!.y).toBeGreaterThan(res.positions.get("a")!.y);
+  });
+
   it("assigns topological ranks so parents sit above children and routes SVG paths", () => {
     const nodes = ["root", "left", "right", "leaf", "orphan"].map((id) => flowNode(id));
     const edges = [
@@ -216,6 +231,30 @@ describe("layoutMindTree", () => {
         expect(edge.path.startsWith(`M ${expectedSx} ${expectedSy} C `)).toBe(true);
         expect(edge.path.endsWith(` ${expectedTx} ${expectedTy}`)).toBe(true);
       }
+    }
+  });
+
+  it("handles cyclic or shared child references during subtree measurement without failing", () => {
+    const tree: MindTree = {
+      nodes: [
+        { id: "project", kind: "project", title: "P", depth: 0, branch: -1, childIds: ["g1"], childCount: 1, collapsed: false },
+        { id: "g1", kind: "group", title: "G1", parentId: "project", depth: 1, branch: 0, childIds: ["a", "b"], childCount: 2, collapsed: false },
+        { id: "a", kind: "requirement", title: "A", parentId: "g1", depth: 2, branch: 0, childIds: ["shared"], childCount: 1, collapsed: false },
+        { id: "b", kind: "requirement", title: "B", parentId: "g1", depth: 2, branch: 0, childIds: ["shared"], childCount: 1, collapsed: false },
+        { id: "shared", kind: "card", title: "Shared", parentId: "a", depth: 3, branch: 0, childIds: ["g1"], childCount: 0, collapsed: false },
+      ],
+      edges: [
+        { id: "p>g1", source: "project", target: "g1" },
+        { id: "g1>a", source: "g1", target: "a" },
+        { id: "g1>b", source: "g1", target: "b" },
+        { id: "a>s", source: "a", target: "shared" },
+      ],
+    };
+    const res = layoutMindTree(tree, new Map([["g1", "right"]]), [240, 84], { hGap: 50, vGap: 10 });
+    expect(res.positions.size).toBe(5);
+    for (const pos of res.positions.values()) {
+      expect(Number.isFinite(pos.x)).toBe(true);
+      expect(Number.isFinite(pos.y)).toBe(true);
     }
   });
 });

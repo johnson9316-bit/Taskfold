@@ -192,3 +192,80 @@ export function buildAntigravityFeatureDispatchPayload(params: {
     ...(workspacePath ? { workspacePath } : {}),
   };
 }
+
+function collectWorkflowContextFiles(workspacePath: string | undefined): string[] {
+  if (!workspacePath) return [];
+  const candidates = [
+    "docs/agents/issue-tracker.md",
+    "docs/agents/domain.md",
+    "docs/agents/triage-labels.md",
+  ];
+  const refs: string[] = [];
+  for (const rel of candidates) {
+    if (fs.existsSync(path.join(workspacePath, ...rel.split("/")))) {
+      refs.push(rel);
+    }
+  }
+  if (fs.existsSync(path.join(workspacePath, "GLOSSARY.md"))) {
+    refs.push("GLOSSARY.md");
+  } else if (fs.existsSync(path.join(workspacePath, "CONTEXT.md"))) {
+    refs.push("CONTEXT.md");
+  }
+  if (fs.existsSync(path.join(workspacePath, ".scratch"))) {
+    refs.push(".scratch/");
+  }
+  return refs;
+}
+
+/** 为任意 `/skill` 生成精简的工作流派发 Prompt 与模型上下文摘要（兼容已注册项目与未初始化工作区）。 */
+export function buildAntigravitySkillDispatchPayload(params: {
+  project?: Pick<AntigravityProject, "key" | "workspacePath" | "standalone">;
+  workspacePath?: string;
+  skill: string;
+  customPrompt?: string;
+}): AntigravityDispatchPrepareResult {
+  const rawSkill = params.skill.trim();
+  if (!rawSkill) {
+    throw new Error("skill is required.");
+  }
+  const skill = rawSkill.startsWith("/") ? rawSkill : `/${rawSkill}`;
+  const workspacePath =
+    (params.workspacePath?.trim() ? path.resolve(params.workspacePath.trim()) : undefined) ??
+    (params.project && !params.project.standalone ? params.project.workspacePath : undefined);
+  const refs = collectWorkflowContextFiles(workspacePath);
+  const customPrompt = params.customPrompt?.trim();
+
+  const headline = customPrompt
+    ? customPrompt === skill ||
+      customPrompt.startsWith(`${skill} `) ||
+      customPrompt.startsWith(`${skill}\n`)
+      ? customPrompt
+      : `${skill}\n\n${customPrompt}`
+    : `${skill}\n\n请执行 ${skill}。`;
+
+  const promptParts = [headline];
+  if (workspacePath) {
+    promptParts.push("", `工作区：\`${workspacePath}\``);
+  }
+  if (refs.length > 0) {
+    promptParts.push("", "参考路径：", ...refs.map((file) => `- \`${file}\``));
+  }
+
+  const contextLines = [
+    `# Skill ${skill}`,
+    ...(params.project?.key ? [`Project key: ${params.project.key}`] : []),
+    ...(workspacePath ? [`Workspace: ${workspacePath}`] : []),
+    ...(customPrompt ? [`Instruction: ${customPrompt}`] : []),
+    ...refs.map((file) => `- ${file}`),
+  ];
+
+  return {
+    mode: "skill",
+    skill,
+    projectKey: params.project?.key ?? "",
+    title: params.project?.key ? `${params.project.key} (${skill})` : skill,
+    prompt: promptParts.join("\n"),
+    contextSummary: contextLines.join("\n"),
+    ...(workspacePath ? { workspacePath } : {}),
+  };
+}

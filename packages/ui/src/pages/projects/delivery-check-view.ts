@@ -17,6 +17,21 @@ function deliveryResult(controller: TaskfoldProjectViewController, card: Taskfol
   return result ? { result, base: report.base.ref } : undefined;
 }
 
+export function deliveryCheckStateForCard(
+  controller: TaskfoldProjectViewController,
+  card: TaskfoldCard,
+): { state: TaskfoldDeliveryResult["state"]; base: string; commitCount: number } | undefined {
+  const found = deliveryResult(controller, card);
+  if (!found || found.result.state === "unknown") {
+    return undefined;
+  }
+  return {
+    state: found.result.state,
+    base: found.base,
+    commitCount: found.result.commits.length,
+  };
+}
+
 function badgeLabel(result: TaskfoldDeliveryResult, base: string): string {
   return t(`taskfoldProject.deliveryCheck.${result.state}`, { base });
 }

@@ -16,6 +16,7 @@ import {
   renderTrash,
 } from "./overview-view.ts";
 import { renderModal } from "./project-modals.ts";
+import { renderWorkflow } from "./workflow-view.ts";
 import type {
   TaskfoldProjectUiState,
   TaskfoldProjectViewController,
@@ -39,33 +40,181 @@ export {
 } from "./project-view-helpers.ts";
 export { applyRequirementFocus, resolveRequirementFocus } from "./board-view.ts";
 
+const PRIMARY_PROJECT_TABS: ReadonlyArray<readonly [TaskfoldProjectUiState["screen"], string]> = [
+  ["board", "taskfoldProject.board"],
+  ["graph", "taskfoldProject.graph"],
+  ["workflow", "taskfoldProject.workflow"],
+];
+
 function renderProjectTabs(controller: TaskfoldProjectViewController): TemplateResult {
   const { state } = controller;
-  const tabs: Array<[TaskfoldProjectUiState["screen"], string]> = [
-    ["board", "taskfoldProject.board"],
-    ["graph", "taskfoldProject.graph"],
+  const primaryTabs: Array<readonly [TaskfoldProjectUiState["screen"], string]> = [
+    ...PRIMARY_PROJECT_TABS,
+    ...(controller.documentsEnabled
+      ? ([["documents", "taskfoldProject.documents"]] as const)
+      : []),
+  ];
+  const secondaryTabs: Array<readonly [TaskfoldProjectUiState["screen"], string]> = [
     ["statuses", "taskfoldProject.statuses"],
     ["trash", "taskfoldProject.trash"],
     ...(controller.projectManagementEnabled
-      ? ([["settings", "taskfoldProject.settings"]] as Array<[TaskfoldProjectUiState["screen"], string]>)
-      : []),
-    ...(controller.documentsEnabled
-      ? ([["documents", "taskfoldProject.documents"]] as Array<[TaskfoldProjectUiState["screen"], string]>)
+      ? ([["settings", "taskfoldProject.settings"]] as const)
       : []),
   ];
+  const activeSecondary = secondaryTabs.find(([screen]) => screen === state.screen);
+  const moreOpen = state.tabsMoreOpen;
+  const closeMore = () => {
+    if (state.tabsMoreOpen) {
+      state.tabsMoreOpen = false;
+      controller.requestUpdate();
+    }
+  };
   return html`
     <nav class="taskfold-project__tabs" aria-label=${t("taskfoldProject.title")}>
-      ${tabs.map(
+      ${primaryTabs.map(
         ([screen, key]) => html`
           <button
             class=${state.screen === screen ? "tf-is-active" : ""}
             type="button"
             aria-current=${state.screen === screen ? "page" : nothing}
-            @click=${() => controller.setScreen(screen)}
+            @click=${() => {
+              state.tabsMoreOpen = false;
+              controller.setScreen(screen);
+            }}
           >${t(key)}</button>
         `,
       )}
+      <div
+        class="taskfold-project__tabs-more ${moreOpen ? "tf-is-open" : ""}"
+        @focusout=${(event: FocusEvent) => {
+          if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) {
+            closeMore();
+          }
+        }}
+        @keydown=${(event: KeyboardEvent) => {
+          if (event.key === "Escape") {
+            closeMore();
+          }
+        }}
+      >
+        <button
+          class="taskfold-project__tabs-more-trigger ${activeSecondary ? "tf-is-active" : ""}"
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded=${moreOpen ? "true" : "false"}
+          @click=${() => {
+            state.tabsMoreOpen = !moreOpen;
+            state.languageMenuOpen = false;
+            state.projectMenuOpen = false;
+            controller.requestUpdate();
+          }}
+        >
+          <span>${t("taskfoldProject.more")}</span>
+          ${activeSecondary
+            ? html`<span class="taskfold-project__tabs-more-current">· ${t(activeSecondary[1])}</span>`
+            : nothing}
+          <span class="taskfold-project__tabs-more-caret" aria-hidden="true">&#9662;</span>
+        </button>
+        <div class="taskfold-project__tabs-more-menu" role="menu" ?hidden=${!moreOpen}>
+          ${secondaryTabs.map(
+            ([screen, key]) => html`
+              <button
+                class="taskfold-project__tabs-more-item ${state.screen === screen ? "tf-is-active" : ""}"
+                type="button"
+                role="menuitem"
+                aria-current=${state.screen === screen ? "page" : nothing}
+                @click=${() => {
+                  state.tabsMoreOpen = false;
+                  controller.setScreen(screen);
+                }}
+              >${t(key)}</button>
+            `,
+          )}
+        </div>
+      </div>
     </nav>
+  `;
+}
+
+function renderLanguageSwitcher(controller: TaskfoldProjectViewController): TemplateResult {
+  const { state } = controller;
+  const open = state.languageMenuOpen;
+  const close = () => {
+    if (state.languageMenuOpen) {
+      state.languageMenuOpen = false;
+      controller.requestUpdate();
+    }
+  };
+  const options: ReadonlyArray<readonly [TaskfoldLocale, string]> = [
+    ["zh-CN", "taskfoldProject.languages.zhCN"],
+    ["en", "taskfoldProject.languages.en"],
+  ];
+  return html`
+    <div
+      class="taskfold-project__language ${open ? "tf-is-open" : ""}"
+      @focusout=${(event: FocusEvent) => {
+        if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) {
+          close();
+        }
+      }}
+      @keydown=${(event: KeyboardEvent) => {
+        if (event.key === "Escape") {
+          close();
+        }
+      }}
+    >
+      <button
+        class="taskfold-project__language-trigger"
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded=${open ? "true" : "false"}
+        aria-label=${t("taskfoldProject.language")}
+        title=${t("taskfoldProject.language")}
+        ?disabled=${state.languageSwitching}
+        @click=${() => {
+          state.languageMenuOpen = !open;
+          state.tabsMoreOpen = false;
+          state.projectMenuOpen = false;
+          controller.requestUpdate();
+        }}
+      >
+        <svg
+          class="taskfold-project__language-icon"
+          viewBox="0 0 16 16"
+          width="14"
+          height="14"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+          aria-hidden="true"
+        >
+          <circle cx="8" cy="8" r="6.25"></circle>
+          <path d="M1.8 8h12.4M8 1.75c1.9 1.7 2.9 3.9 2.9 6.25s-1 4.55-2.9 6.25M8 1.75C6.1 3.45 5.1 5.65 5.1 8s1 4.55 2.9 6.25"></path>
+        </svg>
+        <span class="taskfold-project__language-code">${t("taskfoldProject.languageShort")}</span>
+      </button>
+      <div class="taskfold-project__language-menu" role="menu" ?hidden=${!open}>
+        ${options.map(
+          ([locale, key]) => html`
+            <button
+              class="taskfold-project__language-item ${controller.locale === locale ? "tf-is-active" : ""}"
+              type="button"
+              role="menuitemradio"
+              aria-checked=${controller.locale === locale ? "true" : "false"}
+              ?disabled=${state.languageSwitching}
+              @click=${() => {
+                state.languageMenuOpen = false;
+                if (controller.locale !== locale) {
+                  controller.setLocale(locale);
+                } else {
+                  controller.requestUpdate();
+                }
+              }}
+            >${t(key)}</button>
+          `,
+        )}
+      </div>
+    </div>
   `;
 }
 
@@ -74,19 +223,21 @@ export function renderTaskfoldProjects(controller: TaskfoldProjectViewController
   const projectView =
     state.screen === "overview"
       ? renderOverview(controller)
-      : !state.project
-        ? html`<section class="taskfold-project__blank"><p>${t("taskfoldProject.emptyProject")}</p></section>`
-        : state.screen === "board"
-          ? renderBoard(controller)
-          : state.screen === "graph"
-            ? renderGraph(controller)
-            : state.screen === "settings"
-              ? renderSettings(controller)
-              : state.screen === "statuses"
-                ? renderStatuses(controller)
-                : state.screen === "trash"
-                  ? renderTrash(controller)
-                  : renderDocuments(controller);
+      : state.screen === "workflow"
+        ? renderWorkflow(controller)
+        : !state.project
+          ? html`<section class="taskfold-project__blank"><p>${t("taskfoldProject.emptyProject")}</p></section>`
+          : state.screen === "board"
+            ? renderBoard(controller)
+            : state.screen === "graph"
+              ? renderGraph(controller)
+              : state.screen === "settings"
+                ? renderSettings(controller)
+                : state.screen === "statuses"
+                  ? renderStatuses(controller)
+                  : state.screen === "trash"
+                    ? renderTrash(controller)
+                    : renderDocuments(controller);
   return html`
     <section class="taskfold-project" translate="no" lang=${controller.locale}>
       <div class="taskfold-project__topbar">
@@ -100,22 +251,7 @@ export function renderTaskfoldProjects(controller: TaskfoldProjectViewController
             &#8635;
           </button>
           ${renderProjectSwitcher(controller)}
-          <label class="taskfold-project__language">
-            <span class="taskfold-project__sr-only">${t("taskfoldProject.language")}</span>
-            <select
-              class="taskfold-project__language-select"
-              aria-label=${t("taskfoldProject.language")}
-              .value=${controller.locale}
-              ?disabled=${state.languageSwitching}
-              @change=${(event: Event) =>
-                controller.setLocale(
-                  (event.currentTarget as HTMLSelectElement).value as TaskfoldLocale,
-                )}
-            >
-              <option value="zh-CN">${t("taskfoldProject.languages.zhCN")}</option>
-              <option value="en">${t("taskfoldProject.languages.en")}</option>
-            </select>
-          </label>
+          ${renderLanguageSwitcher(controller)}
           ${controller.projectManagementEnabled
             ? html`
                 <button
@@ -138,7 +274,25 @@ export function renderTaskfoldProjects(controller: TaskfoldProjectViewController
         : nothing}
       ${state.error ? html`<div class="tf-callout tf-danger" role="alert">${state.error}</div>` : nothing}
       <main class="taskfold-project__main">
-        ${state.project && state.screen !== "overview" ? renderProjectTabs(controller) : nothing}
+        ${state.project && state.screen !== "overview"
+          ? renderProjectTabs(controller)
+          : !state.project && state.screen === "workflow"
+            ? html`
+                <nav class="taskfold-project__tabs" aria-label=${t("taskfoldProject.title")}>
+                  <button
+                    type="button"
+                    data-workflow-action="back-overview"
+                    @click=${() => controller.setScreen("overview")}
+                  >&larr; ${t("taskfoldProject.common.back")} · ${t("taskfoldProject.overview")}</button>
+                  <button
+                    class="tf-is-active"
+                    type="button"
+                    aria-current="page"
+                    @click=${() => controller.setScreen("workflow")}
+                  >${t("taskfoldProject.workflow")}</button>
+                </nav>
+              `
+            : nothing}
         ${projectView}
       </main>
       ${renderModal(controller)}

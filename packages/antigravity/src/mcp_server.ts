@@ -48,6 +48,7 @@ const SCREEN_VALUES = [
   "overview",
   "board",
   "graph",
+  "workflow",
   "settings",
   "statuses",
   "documents",
@@ -327,6 +328,7 @@ export function createTaskfoldMcpServer(options: CreateTaskfoldMcpServerOptions)
           ...(focusedProjectKey ? { focusedProjectKey } : {}),
           ...(initialCardId ? { initialCardId } : {}),
           ...(initialScreen ? { initialScreen } : {}),
+          ...(resolvedWorkspace ? { workspacePath: resolvedWorkspace } : {}),
           projectsSummary,
           uiPrefs,
         };

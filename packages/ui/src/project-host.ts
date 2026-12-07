@@ -43,6 +43,12 @@ import {
   type TaskfoldProjectModal,
   type TaskfoldProjectUiState,
 } from "./pages/projects/project-view.ts";
+import type { TaskfoldWorkflowRouteId } from "./pages/projects/project-view-types.ts";
+import {
+  WORKFLOW_ROUTES,
+  recommendedNodeForEnv,
+  recommendedRouteForEnv,
+} from "./pages/projects/workflow-catalog.ts";
 import "./host.css";
 
 type ProjectListResponse = {
@@ -73,6 +79,7 @@ const VALID_TASKFOLD_SCREENS = new Set<TaskfoldScreen>([
   "overview",
   "board",
   "graph",
+  "workflow",
   "settings",
   "statuses",
   "documents",
@@ -170,6 +177,8 @@ class TaskfoldProjectHost extends LitElement {
   private refreshGeneration = 0;
   private deliveryGeneration = 0;
   private agentActionGeneration = 0;
+  private workflowEnvGeneration = 0;
+  private workflowScopeKey: string | null = null;
   private pendingRouteCardId: string | null = null;
   private queuedMutationCount = 0;
   private mutationQueue: Promise<void> = Promise.resolve();
@@ -229,6 +238,7 @@ class TaskfoldProjectHost extends LitElement {
     this.stopped = true;
     this.refreshGeneration += 1;
     this.agentActionGeneration += 1;
+    this.workflowEnvGeneration += 1;
     this.pendingRouteCardId = null;
     this.clearExecutionRefreshTimer();
     this.unsubscribeI18n?.();
@@ -386,6 +396,9 @@ class TaskfoldProjectHost extends LitElement {
           }
         }
       }
+      if (this.state.screen === "workflow" || this.state.screen === "overview") {
+        void this.refreshWorkflowEnv();
+      }
       this.state.loaded = true;
     } catch (error) {
       if (generation === this.refreshGeneration) {
@@ -450,6 +463,11 @@ class TaskfoldProjectHost extends LitElement {
     this.state.statusDraft = null;
     this.state.statusError = null;
     this.state.statusMigration = null;
+    this.workflowEnvGeneration += 1;
+    this.workflowScopeKey = null;
+    this.state.workflowEnv = null;
+    this.state.workflowEnvError = null;
+    this.state.workflowRouteAutoPicked = false;
   }
 
   /** 地址被外部改动（或首次挂载初始化）：让界面跟上宿主路由。 */
@@ -469,11 +487,18 @@ class TaskfoldProjectHost extends LitElement {
       if (this.state.modal?.kind === "card-detail") {
         this.closeModal({ syncRoute: false });
       }
+      const nextScreen: TaskfoldScreen =
+        requestedScreen === "workflow" ? "workflow" : "overview";
       if (!initial) {
-        this.setScreen("overview", { syncRoute: false });
+        if (this.state.selectedProjectId !== null) {
+          this.state.selectedProjectId = null;
+          this.state.project = null;
+          this.resetProjectViewState();
+        }
+        this.setScreen(nextScreen, { syncRoute: false });
       } else {
         this.state.selectedProjectId = null;
-        this.state.screen = "overview";
+        this.state.screen = nextScreen;
       }
       return;
     }
@@ -500,7 +525,10 @@ class TaskfoldProjectHost extends LitElement {
       !initial &&
       (projectChanged ||
         this.state.project?.board.id !== wantedProjectId ||
-        (screenChanged && (targetScreen === "documents" || previousScreen === "overview")));
+        (screenChanged &&
+          (targetScreen === "documents" ||
+            targetScreen === "workflow" ||
+            previousScreen === "overview")));
 
     if (wantedCardId) {
       const loadedSameProject =
@@ -529,6 +557,9 @@ class TaskfoldProjectHost extends LitElement {
     if (shouldRefresh && this.connectedToGateway) {
       void this.refresh();
     } else if (!initial) {
+      if (targetScreen === "workflow" && this.connectedToGateway) {
+        void this.refreshWorkflowEnv();
+      }
       this.requestUpdate();
     }
   }
@@ -554,11 +585,12 @@ class TaskfoldProjectHost extends LitElement {
     ) {
       return;
     }
-    if (screen !== "overview" && !this.state.selectedProjectId) {
+    if (screen !== "overview" && screen !== "workflow" && !this.state.selectedProjectId) {
       this.state.screen = "overview";
       if (options.syncRoute !== false) {
         this.syncRoute();
       }
+      void this.refreshWorkflowEnv();
       this.requestUpdate();
       return;
     }
@@ -569,6 +601,9 @@ class TaskfoldProjectHost extends LitElement {
     if (screen === "documents") {
       void this.refresh();
     } else {
+      if (screen === "workflow" || screen === "overview") {
+        void this.refreshWorkflowEnv();
+      }
       this.requestUpdate();
     }
   }
@@ -798,6 +833,94 @@ class TaskfoldProjectHost extends LitElement {
         throw new Error("Frontier dispatch is unavailable on this host.");
       }
       return await bridge.dispatchFrontier({ projectId, target });
+    });
+  }
+
+  private async refreshWorkflowEnv(): Promise<void> {
+    const bridge = taskfoldHost().agentBridge;
+    if (!bridge?.inspectWorkflowEnv || !this.connectedToGateway || this.stopped) {
+      return;
+    }
+    const projectId = this.state.selectedProjectId ?? undefined;
+    const workspacePath = projectId ? undefined : taskfoldHost().route?.workspacePath;
+    const scopeKey = `${projectId ?? ""}|${workspacePath ?? ""}`;
+    if (this.workflowScopeKey !== null && this.workflowScopeKey !== scopeKey) {
+      this.state.workflowRouteAutoPicked = false;
+    }
+    this.workflowScopeKey = scopeKey;
+    const generation = ++this.workflowEnvGeneration;
+    this.state.workflowEnvLoading = true;
+    this.state.workflowEnvError = null;
+    this.requestUpdate();
+    try {
+      const report = await bridge.inspectWorkflowEnv({
+        ...(projectId ? { projectId } : {}),
+        ...(workspacePath ? { workspacePath } : {}),
+      });
+      if (this.stopped || generation !== this.workflowEnvGeneration) {
+        return;
+      }
+      this.state.workflowEnv = report;
+      if (!this.state.workflowRouteAutoPicked) {
+        this.state.workflowRoute = recommendedRouteForEnv(report);
+        this.state.workflowSelectedNode = recommendedNodeForEnv(report);
+        this.state.workflowRouteAutoPicked = true;
+      }
+    } catch (error) {
+      if (!this.stopped && generation === this.workflowEnvGeneration) {
+        this.state.workflowEnvError = errorMessage(error);
+      }
+    } finally {
+      if (!this.stopped && generation === this.workflowEnvGeneration) {
+        this.state.workflowEnvLoading = false;
+        this.requestUpdate();
+      }
+    }
+  }
+
+  private selectWorkflowRoute(route: TaskfoldWorkflowRouteId): void {
+    this.state.workflowRoute = route;
+    this.state.workflowRouteAutoPicked = true;
+    this.state.workflowSelectedNode = WORKFLOW_ROUTES[route].firstNode;
+    this.requestUpdate();
+  }
+
+  private selectWorkflowNode(nodeId: string): void {
+    this.state.workflowSelectedNode = nodeId;
+    this.state.workflowRouteAutoPicked = true;
+    this.requestUpdate();
+  }
+
+  private async dispatchSkillToAgent(
+    skill: string,
+    prompt?: string,
+    target: TaskfoldAgentDispatchTarget = "current",
+  ): Promise<void> {
+    const trimmedSkill = skill.trim();
+    if (!trimmedSkill) {
+      return;
+    }
+    if (trimmedSkill === "__frontier__") {
+      await this.dispatchFrontierToAgent(target);
+      return;
+    }
+    const projectId = this.state.project?.board.id ?? this.state.selectedProjectId ?? undefined;
+    const workspacePath = projectId
+      ? this.state.workflowEnv?.projectKey === projectId
+        ? this.state.workflowEnv.workspacePath
+        : undefined
+      : (this.state.workflowEnv?.workspacePath ?? taskfoldHost().route?.workspacePath);
+    await this.runBridgeDispatch(async (bridge) => {
+      if (!bridge.dispatchSkill) {
+        throw new Error("Skill dispatch is unavailable on this host.");
+      }
+      return await bridge.dispatchSkill({
+        ...(projectId ? { projectId } : {}),
+        ...(workspacePath ? { workspacePath } : {}),
+        skill: trimmedSkill,
+        ...(prompt?.trim() ? { prompt: prompt.trim() } : {}),
+        target,
+      });
     });
   }
 
@@ -2444,6 +2567,11 @@ class TaskfoldProjectHost extends LitElement {
       dispatchFeatureToAgent: (milestoneId, skill, target) =>
         void this.dispatchFeatureToAgent(milestoneId, skill, target),
       dispatchFrontierToAgent: (target) => void this.dispatchFrontierToAgent(target),
+      refreshWorkflowEnv: () => void this.refreshWorkflowEnv(),
+      selectWorkflowRoute: (route) => this.selectWorkflowRoute(route),
+      selectWorkflowNode: (nodeId) => this.selectWorkflowNode(nodeId),
+      dispatchSkillToAgent: (skill, prompt, target) =>
+        void this.dispatchSkillToAgent(skill, prompt, target),
       openScratchFeatureDoc: (documentId) => this.openScratchFeatureDoc(documentId),
       attachCardContext: (cardId) => void this.attachCardContext(cardId),
       copyConversationLink: (conversationId) => void this.copyConversationLink(conversationId),

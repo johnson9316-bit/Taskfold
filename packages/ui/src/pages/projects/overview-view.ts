@@ -24,6 +24,7 @@ import {
   reorderVisibleItemIds,
 } from "./project-view-helpers.ts";
 import type { TaskfoldProjectViewController } from "./project-view-types.ts";
+import { renderWorkflowOverviewBanner } from "./workflow-view.ts";
 
 const NEW_STATUS_FORM_ID = "taskfold-new-status";
 
@@ -65,6 +66,8 @@ export function renderProjectSwitcher(controller: TaskfoldProjectViewController)
         aria-expanded=${open}
         @click=${(event: Event) => {
           state.projectMenuOpen = !open;
+          state.tabsMoreOpen = false;
+          state.languageMenuOpen = false;
           controller.requestUpdate();
           if (!open) {
             const root = (event.currentTarget as HTMLElement).parentElement;
@@ -182,6 +185,7 @@ export function renderOverview(controller: TaskfoldProjectViewController) {
             `
           : nothing}
       </div>
+      ${renderWorkflowOverviewBanner(controller)}
       ${projects.length
         ? html`
             <div class="taskfold-project__overview-grid">

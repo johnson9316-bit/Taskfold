@@ -60,6 +60,7 @@ export type TaskfoldScreen =
   | "overview"
   | "board"
   | "graph"
+  | "workflow"
   | "settings"
   | "statuses"
   | "documents"
@@ -90,6 +91,50 @@ export type TaskfoldAgentDispatchResult = {
   skill?: string;
 };
 
+export type TaskfoldWorkflowGlobalSkillCheck = {
+  readonly totalExpected: number;
+  readonly installedCount: number;
+  readonly installedSkills: string[];
+  readonly missingSkills: string[];
+  readonly agentsDirPath: string;
+};
+
+export type TaskfoldWorkflowScratchFeatureSummary = {
+  readonly feature: string;
+  readonly hasSpec: boolean;
+  readonly hasMap: boolean;
+  readonly issueCount: number;
+  readonly frontierCount: number;
+  readonly blockedCount: number;
+  readonly completedCount: number;
+};
+
+export type TaskfoldWorkflowEnvReport = {
+  readonly checkedAt: number;
+  readonly workspacePath?: string;
+  readonly projectKey?: string;
+  readonly globalSkills: TaskfoldWorkflowGlobalSkillCheck;
+  readonly repo: {
+    readonly hasDocsAgentsTracker: boolean;
+    readonly hasDocsAgentsTriageLabels: boolean;
+    readonly hasDocsAgentsDomain: boolean;
+    readonly trackerKind?: "local" | "github" | "gitlab" | "custom";
+    readonly hasGlossary: boolean;
+    readonly hasAdrDir: boolean;
+    readonly hasTaskfoldDir: boolean;
+    readonly hasScratchDir: boolean;
+  };
+  readonly scratch: {
+    readonly featureCount: number;
+    readonly totalIssues: number;
+    readonly frontierCount: number;
+    readonly blockedCount: number;
+    readonly completedCount: number;
+    readonly features: TaskfoldWorkflowScratchFeatureSummary[];
+  };
+  readonly mcpConnected: boolean;
+};
+
 /** 宿主可选提供的对话派发与上下文附着桥接（Antigravity MCP App 实现）。 */
 export interface TaskfoldAgentBridge {
   readonly canDispatchSession: boolean;
@@ -108,6 +153,17 @@ export interface TaskfoldAgentBridge {
   dispatchFrontier?(input: {
     projectId: string;
     featureSlug?: string;
+    target?: TaskfoldAgentDispatchTarget;
+  }): Promise<TaskfoldAgentDispatchResult>;
+  inspectWorkflowEnv?(input?: {
+    projectId?: string;
+    workspacePath?: string;
+  }): Promise<TaskfoldWorkflowEnvReport>;
+  dispatchSkill?(input: {
+    projectId?: string;
+    workspacePath?: string;
+    skill: string;
+    prompt?: string;
     target?: TaskfoldAgentDispatchTarget;
   }): Promise<TaskfoldAgentDispatchResult>;
   attachCardContext(cardId: string): Promise<void>;
@@ -142,6 +198,8 @@ export interface TaskfoldRoute {
   readonly screen?: TaskfoldScreen;
   /** 可选：宿主路由当前期望打开的卡片详情弹窗 id。 */
   readonly cardId?: string;
+  /** 可选：宿主当前打开的工作区路径（未初始化项目也可用于流程向导自检与派发）。 */
+  readonly workspacePath?: string;
   /** 前端切换了项目（undefined 表示回到总览）：把它写进地址。与当前地址一致时不做事。 */
   setProject(projectId: string | undefined): void;
   /** 可选：前端切换子页面时同步宿主路由。 */

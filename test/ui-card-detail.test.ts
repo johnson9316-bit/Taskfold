@@ -92,6 +92,7 @@ function makeDetailController(
     updateSourceReference: vi.fn(),
     createSourceReference: vi.fn(),
     updateCardDelivery: vi.fn(),
+    updateCardTitle: vi.fn(),
     addCardComment: vi.fn(),
   };
   const controller = {
@@ -120,7 +121,7 @@ function makeDetailController(
     updateCardStatus: vi.fn(),
     updateCardAgent: vi.fn(),
     updateCardPriority: vi.fn(),
-    updateCardTitle: vi.fn(),
+    updateCardTitle: spies.updateCardTitle,
     updateCardLabels: spies.updateCardLabels,
     addCardComment: spies.addCardComment,
     blockCard: vi.fn(),
@@ -379,6 +380,156 @@ describe("card detail layout and semantics", () => {
     lightbox.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     expect(view.container.querySelector(".taskfold-project__lightbox")).toBeNull();
     expect(view.spies.closeModal).not.toHaveBeenCalled();
+  });
+
+  it("organizes left pane into Overview/Activity/Execution sub-tabs with badges and bottom-anchored composer", () => {
+    const card = makeCard("t1", {
+      title: "Tabbed card",
+      notes: "Detailed design notes",
+      sourceReferences: [
+        { id: "s1", label: "Spec", target: "https://example.com/spec", position: 1000, createdAt: 1, updatedAt: 1 },
+      ],
+      metadata: {
+        automation: { boardId: "alpha" },
+        questions: [{ id: "q1", text: "Keep API backward compatible?", status: "open", askedAt: 100 }],
+        comments: [
+          { id: "c-new", body: "Second comment", createdAt: 200 },
+          { id: "c-old", body: "First comment", createdAt: 100 },
+        ],
+      },
+    });
+    const plain = makeCard("t2", { title: "Empty execution card" });
+    const view = makeDetailController(makeProject([card, plain]), card.id);
+    const panel = view.container.querySelector(".taskfold-project__detail-panel")!;
+
+    const overviewTab = panel.querySelector<HTMLButtonElement>('[data-detail-tab="overview"]')!;
+    const activityTab = panel.querySelector<HTMLButtonElement>('[data-detail-tab="activity"]')!;
+    const executionTab = panel.querySelector<HTMLButtonElement>('[data-detail-tab="execution"]')!;
+    const overviewPanel = panel.querySelector<HTMLElement>('[data-detail-tabpanel="overview"]')!;
+    const activityPanel = panel.querySelector<HTMLElement>('[data-detail-tabpanel="activity"]')!;
+    const executionPanel = panel.querySelector<HTMLElement>('[data-detail-tabpanel="execution"]')!;
+
+    expect(overviewTab.getAttribute("aria-selected")).toBe("true");
+    expect(overviewTab.textContent).toContain("? 1");
+    expect(activityTab.textContent).toContain("2");
+    expect(executionTab.querySelector(".taskfold-detail-tab__dot")).not.toBeNull();
+    expect(executionTab.textContent).toContain("1");
+    expect(overviewPanel.hidden).toBe(false);
+    expect(activityPanel.hidden).toBe(true);
+    expect(executionPanel.hidden).toBe(true);
+    expect(overviewPanel.querySelector(".taskfold-project__questions")).not.toBeNull();
+
+    // Switch to Activity tab: list comes BEFORE bottom-anchored composer, oldest comment first.
+    activityTab.click();
+    expect(activityTab.getAttribute("aria-selected")).toBe("true");
+    expect(overviewPanel.hidden).toBe(true);
+    expect(activityPanel.hidden).toBe(false);
+    const commentTexts = [...activityPanel.querySelectorAll(".taskfold-detail-comment-list li article")].map(
+      (el) => el.textContent?.trim(),
+    );
+    expect(commentTexts).toEqual(["First comment", "Second comment"]);
+    const timelineEl = activityPanel.querySelector(".taskfold-detail-comment-list")!;
+    const composerEl = activityPanel.querySelector(".taskfold-detail-composer")!;
+    expect(
+      Boolean(timelineEl.compareDocumentPosition(composerEl) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+
+    // Same-card re-render keeps active Activity tab; switching to another card resets to Overview.
+    view.rerender();
+    expect(panel.querySelector<HTMLButtonElement>('[data-detail-tab="activity"]')?.getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    view.state.modal = { kind: "card-detail", cardId: plain.id };
+    view.rerender();
+    expect(panel.querySelector<HTMLButtonElement>('[data-detail-tab="overview"]')?.getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    expect(panel.querySelector('[data-detail-tab="execution"] .taskfold-detail-tab__dot')).toBeNull();
+  });
+
+  it("supports inline header title editing with Enter to save and Escape to cancel", () => {
+    const card = makeCard("1", { title: "Original Title" });
+    const archived = makeCard("2", { title: "Archived Title", metadata: { archivedAt: 100 } });
+    const project = makeProject([card, archived]);
+
+    const view = makeDetailController(project, card.id, { cardEditingEnabled: true });
+    const headingTitle = view.container.querySelector<HTMLElement>("#taskfold-detail-title")!;
+    headingTitle.click();
+
+    const input = view.container.querySelector<HTMLInputElement>(".taskfold-detail-title-input")!;
+    expect(input).not.toBeNull();
+    expect(input.value).toBe("Original Title");
+
+    // Escape cancels cleanly without calling updateCardTitle or closing modal.
+    input.value = "Discarded Title";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    const escEvent = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    input.dispatchEvent(escEvent);
+    expect(view.spies.updateCardTitle).not.toHaveBeenCalled();
+    expect(view.spies.closeModal).not.toHaveBeenCalled();
+    expect(view.container.querySelector(".taskfold-detail-title-input")).toBeNull();
+    expect(view.container.querySelector("#taskfold-detail-title")?.textContent).toBe("Original Title");
+
+    // Click edit-title icon button, change title, press Enter -> commits via updateCardTitle.
+    view.container.querySelector<HTMLButtonElement>('[data-taskfold-action="edit-title"]')!.click();
+    const editInput = view.container.querySelector<HTMLInputElement>(".taskfold-detail-title-input")!;
+    editInput.value = "  Renamed Card Title  ";
+    editInput.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    editInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    expect(view.spies.updateCardTitle).toHaveBeenCalledTimes(1);
+    expect(view.spies.updateCardTitle).toHaveBeenCalledWith("1", "Renamed Card Title");
+    expect(view.container.querySelector(".taskfold-detail-title-input")).toBeNull();
+
+    // Archived / non-editable cards cannot inline-edit title.
+    const lockedView = makeDetailController(project, archived.id, { cardEditingEnabled: true });
+    expect(lockedView.container.querySelector('[data-taskfold-action="edit-title"]')).toBeNull();
+    lockedView.container.querySelector<HTMLElement>("#taskfold-detail-title")!.click();
+    expect(lockedView.container.querySelector(".taskfold-detail-title-input")).toBeNull();
+
+    const readOnlyView = makeDetailController(project, card.id, { cardEditingEnabled: false });
+    expect(readOnlyView.container.querySelector('[data-taskfold-action="edit-title"]')).toBeNull();
+  });
+
+  it("steps prev/next through board-ordered active cards without stacking cardDetailHistory", () => {
+    const cLow = makeCard("low", { title: "Low Todo", status: "todo", priority: "low", createdAt: 1 });
+    const cUrgent = makeCard("urgent", { title: "Urgent Todo", status: "todo", priority: "urgent", createdAt: 2 });
+    const cReview = makeCard("rev", { title: "Review Card", status: "review", priority: "normal", createdAt: 3 });
+    const cArchived = makeCard("arch", {
+      title: "Archived Card",
+      status: "todo",
+      priority: "urgent",
+      metadata: { automation: { boardId: "alpha" }, archivedAt: 100 },
+    });
+    const project = makeProject([cLow, cUrgent, cReview, cArchived]);
+
+    // Default board order: todo [urgent, low], then review [rev]; archived excluded -> 3 active cards.
+    const view = makeDetailController(project, cUrgent.id);
+    expect(view.container.querySelector(".taskfold-detail-stepper__pos")?.textContent).toBe("1/3");
+    const prevBtn = () => view.container.querySelector<HTMLButtonElement>('[data-taskfold-action="prev-card"]')!;
+    const nextBtn = () => view.container.querySelector<HTMLButtonElement>('[data-taskfold-action="next-card"]')!;
+    expect(prevBtn().disabled).toBe(true);
+    expect(nextBtn().disabled).toBe(false);
+
+    nextBtn().click();
+    expect(view.spies.openModal).toHaveBeenCalledWith({ kind: "card-detail", cardId: "low" });
+    expect(view.state.cardDetailHistory).toEqual([]);
+
+    view.rerender();
+    expect(view.container.querySelector(".taskfold-detail-stepper__pos")?.textContent).toBe("2/3");
+    expect(prevBtn().disabled).toBe(false);
+    expect(nextBtn().disabled).toBe(false);
+
+    nextBtn().click();
+    expect(view.spies.openModal).toHaveBeenCalledWith({ kind: "card-detail", cardId: "rev" });
+    expect(view.state.cardDetailHistory).toEqual([]);
+
+    view.rerender();
+    expect(view.container.querySelector(".taskfold-detail-stepper__pos")?.textContent).toBe("3/3");
+    expect(nextBtn().disabled).toBe(true);
+
+    prevBtn().click();
+    expect(view.spies.openModal).toHaveBeenCalledWith({ kind: "card-detail", cardId: "low" });
+    expect(view.state.cardDetailHistory).toEqual([]);
   });
 });
 
@@ -727,7 +878,7 @@ describe("<taskfold-app> card detail host interactions", () => {
     form.requestSubmit();
 
     await vi.waitFor(() => expect(app1.querySelector(".taskfold-project__delivery-summary")?.textContent).toContain("Partial"));
-    expect(app1.querySelector(".taskfold-project__delivery-badges")?.textContent).toContain("Partial");
+    expect(app1.querySelector(".taskfold-project__card-main")?.getAttribute("title")).toContain("Partial");
     stores1.close();
 
     // Reopen fresh file stores from disk (simulating gateway restart / browser refresh).
@@ -742,7 +893,9 @@ describe("<taskfold-app> card detail host interactions", () => {
       cleanups.push(unbind2);
       const app2 = document.createElement("taskfold-app");
       document.body.append(app2);
-      await vi.waitFor(() => expect(app2.querySelector(".taskfold-project__delivery-badges")?.textContent).toContain("Partial"));
+      await vi.waitFor(() =>
+        expect(app2.querySelector(".taskfold-project__card-main")?.getAttribute("title")).toContain("Partial"),
+      );
     } finally {
       stores2.close();
     }

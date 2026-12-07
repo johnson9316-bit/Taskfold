@@ -7,8 +7,9 @@ Taskfold 是 npm workspaces monorepo：看板数据以 Markdown 文件存在各�
 ## 命令
 
 ```bash
-npm run typecheck                  # 根 tsc；不含 packages/vscode/src/extension.ts（加跑 npm run typecheck -w packages/vscode）及 Antigravity 独立 NodeNext 配置
-npm run typecheck:antigravity      # packages/antigravity（NodeNext tsc）
+npm run lint                       # oxlint（规则见 .oxlintrc.json）
+npm run typecheck                  # 全仓 typecheck：根工程 + taskfold (VS Code) + @taskfold/antigravity + @taskfold/core + @taskfold/cli
+npm run typecheck:antigravity      # 单独运行 packages/antigravity（NodeNext tsc）
 npm test                           # vitest，全量约 20s
 npx vitest run test/card-phase.test.ts                     # 单个文件
 npx vitest run test/status-registry.test.ts -t "default"   # 按名称过滤
@@ -19,7 +20,7 @@ npm run package -w packages/vscode # 构建并打 .vsix
 npm run pack:check                 # 复刻 ClawHub 打包并核对发布包文件清单
 ```
 
-没有 lint / format 脚本。测试全在根 `test/`，不分包；全量输出里的 skipped 是三类可选项（缺 `backlog` CLI 的格式兼容测试、缺 Playwright venv 的 e2e、需 `TASKFOLD_BENCH=1` 的基准），属预期。
+没有独立的 format 脚本（代码检查走 `npm run lint`）。测试全在根 `test/`，不分包；全量输出里的 skipped 是三类可选项（缺 `backlog` CLI 的格式兼容测试、缺 Playwright venv 的 e2e、需 `TASKFOLD_BENCH=1` 的基准），属预期。
 
 读写本仓库自己的卡片用 CLI：`node packages/cli/dist/taskfold.js …`（没有全局 `taskfold`，缺 dist 先 `npm run build:cli`），`instructions` 子命令打印完整用法。
 
@@ -48,7 +49,7 @@ npm run pack:check                 # 复刻 ClawHub 打包并核对发布包文�
 - **引擎不比较状态名**（需求/22）：状态名由项目在 `config.yml` 里自定义，引擎只认类别、role 与卡片标记。判断用 `cardPhase(card, registry)`，写入用 `phasePatch(card, phase, registry)`，取状态用 `status-registry.ts`；`TASKFOLD_STATUSES`（旧的九个固定状态）是过渡遗留，新代码不用它校验状态。`test/status-literals.test.ts` 会拦住 `card.status === "…"` 和补丁里的状态字面量。改造分步落地，进度看需求/22 文末「实施进展」。
 - **导入后缀**：core / openclaw / cli / vscode 的相对导入写 `.js`（实际文件是 `.ts`，NodeNext 约定）；`packages/ui` 写 `.ts`。
 - **公共命名**：插件对外一律 `taskfold` / `taskfold_*` / `taskfold.*`，活跃代码里不出现 `workboard` 字样（唯一例外是宿主 worktree API 要求的 `ownerKind: "workboard"`）。工具名以 `workspace-access.ts` 的 `TASKFOLD_TOOL_NAMES` 为准，manifest 的 `contracts.tools` 与 `toolMetadata` 跟着它走，用 `check:public-names -- --fix` 重写。
-- **i18n**：Taskfold 自己的文案在 `packages/ui/src/i18n/locales/` 的 `taskfoldProject.*` 下，`en.ts` 和 `zh-CN.ts` 各写一份；漏写 zh-CN 不报错，只静默回退英文。两个文件里其余几千条是上游 Control UI 遗留，en / zh-CN 之间的键数差异不用补。
+- **i18n**：Taskfold 自己的文案在 `packages/ui/src/i18n/locales/` 的 `taskfoldProject.*` 下，`en.ts` 和 `zh-CN.ts` 仅保留该命名空间且保持键值与占位符 1:1 同步（`test/browser-i18n.test.ts` 会校验顶层命名空间与全量键对齐）。
 - **测试替身**：`vitest.config.ts` 把 `vscode` 别名到 `test/helpers/vscode-stub.ts`；起子进程的多进程测试用 `test/helpers/ts-resolve-hooks.mjs` 让 `./x.js` 回退到 `x.ts`。
 
 ## 设计文档

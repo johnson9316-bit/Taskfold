@@ -58,7 +58,7 @@ export function renderQuestionsSection(controller: TaskfoldProjectViewController
       card.metadata?.archivedAt,
   );
   return html`
-    <details class="taskfold-project__detail-section taskfold-project__questions" open>
+    <details class="taskfold-project__detail-section taskfold-project__questions ${open.length > 0 ? "tf-has-open" : ""}" open>
       <summary>
         ${t("taskfoldProject.questions.title")}
         ${open.length ? html` <small class="tf-question-count">${open.length}</small>` : nothing}

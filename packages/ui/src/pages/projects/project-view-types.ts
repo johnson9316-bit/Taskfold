@@ -20,9 +20,13 @@ import type {
   TaskfoldAgentDispatchOptions,
   TaskfoldAgentDispatchTarget,
   TaskfoldCardSessionRecord,
+  TaskfoldScreen,
+  TaskfoldWorkflowEnvReport,
 } from "../../host.ts";
 import type { TaskfoldLocale } from "../../i18n/index.ts";
 import type { GraphFilter, GraphRelation } from "./graph-model.ts";
+
+export type TaskfoldWorkflowRouteId = "init" | "clear_goal" | "foggy_goal" | "bug_triage";
 
 export type TaskfoldProjectModal =
   | { kind: "project" }
@@ -101,7 +105,13 @@ export type TaskfoldProjectUiState = {
   executionInspectionLoading: boolean;
   executionInspectionError: string | null;
   selectedProjectId: string | null;
-  screen: "overview" | "board" | "graph" | "settings" | "statuses" | "documents" | "trash";
+  screen: TaskfoldScreen;
+  workflowEnv: TaskfoldWorkflowEnvReport | null;
+  workflowEnvLoading: boolean;
+  workflowEnvError: string | null;
+  workflowRoute: TaskfoldWorkflowRouteId;
+  workflowRouteAutoPicked: boolean;
+  workflowSelectedNode: string;
   modal: TaskfoldProjectModal | null;
   draggedCardId: string | null;
   /** 拖拽经过、需要高亮的列。 */
@@ -147,6 +157,10 @@ export type TaskfoldProjectUiState = {
   focusRequirementId: string | null;
   /** 顶栏「全部项目」下拉是否展开。 */
   projectMenuOpen: boolean;
+  /** 项目导航「更多」下拉是否展开。 */
+  tabsMoreOpen: boolean;
+  /** 顶栏语言切换菜单是否展开。 */
+  languageMenuOpen: boolean;
   /** 状态设置页的草稿（改名 / 改类别 / 排序…尚未保存）；null 表示没改过，直接显示项目的状态。 */
   statusDraft: TaskfoldStatusDefinition[] | null;
   /** 状态设置页提交 / 迁移失败的原因，显示在页内。 */
@@ -343,6 +357,14 @@ export type TaskfoldProjectViewController = {
     target?: TaskfoldAgentDispatchTarget,
   ) => void;
   dispatchFrontierToAgent?: (target?: TaskfoldAgentDispatchTarget) => void;
+  refreshWorkflowEnv?: () => void;
+  selectWorkflowRoute?: (route: TaskfoldWorkflowRouteId) => void;
+  selectWorkflowNode?: (nodeId: string) => void;
+  dispatchSkillToAgent?: (
+    skill: string,
+    prompt?: string,
+    target?: TaskfoldAgentDispatchTarget,
+  ) => void;
   openScratchFeatureDoc?: (documentId: string) => void;
   attachCardContext?: (cardId: string) => void;
   copyConversationLink?: (conversationId: string) => void;
@@ -377,6 +399,12 @@ export function createTaskfoldProjectUiState(): TaskfoldProjectUiState {
     executionInspectionError: null,
     selectedProjectId: null,
     screen: "overview",
+    workflowEnv: null,
+    workflowEnvLoading: false,
+    workflowEnvError: null,
+    workflowRoute: "init",
+    workflowRouteAutoPicked: false,
+    workflowSelectedNode: "setup",
     modal: null,
     draggedCardId: null,
     dragOverColumnId: null,
@@ -397,6 +425,8 @@ export function createTaskfoldProjectUiState(): TaskfoldProjectUiState {
     collapsedCardIds: new Set(),
     focusRequirementId: null,
     projectMenuOpen: false,
+    tabsMoreOpen: false,
+    languageMenuOpen: false,
     statusDraft: null,
     statusError: null,
     statusMigration: null,

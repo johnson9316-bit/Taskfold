@@ -26,6 +26,7 @@ import type {
   TaskfoldHostEvent,
   TaskfoldRoute,
   TaskfoldScreen,
+  TaskfoldWorkflowEnvReport,
 } from "./host.ts";
 import {
   resolveInitialTaskfoldLocale,
@@ -63,6 +64,7 @@ const VALID_SCREENS = new Set<TaskfoldScreen>([
   "overview",
   "board",
   "graph",
+  "workflow",
   "settings",
   "statuses",
   "documents",
@@ -147,7 +149,7 @@ type ChangeCursor = {
 };
 
 type DispatchPrepareResponse = {
-  mode?: "card" | "feature" | "frontier";
+  mode?: "card" | "feature" | "frontier" | "skill";
   cardId?: string;
   displayId?: string;
   featureSlug?: string;
@@ -545,6 +547,7 @@ export function createAntigravityTaskfoldHost(
   let routeProjectId: string | undefined;
   let routeScreen: TaskfoldScreen | undefined;
   let routeCardId: string | undefined;
+  let routeWorkspacePath: string | undefined;
 
   let pollGeneration = 0;
   let pollTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
@@ -731,7 +734,8 @@ export function createAntigravityTaskfoldHost(
       "focusedProjectKey" in record ||
       "initialScreen" in record ||
       "initialCardId" in record ||
-      "projectsSummary" in record;
+      "projectsSummary" in record ||
+      "workspacePath" in record;
     if (!isOpenBoardResult) {
       return;
     }
@@ -740,15 +744,18 @@ export function createAntigravityTaskfoldHost(
     const nextScreen =
       parseScreen(record.initialScreen) ?? (nextProjectId ? "board" : "overview");
     const nextCardId = nonEmptyString(record.initialCardId);
+    const nextWorkspacePath = nonEmptyString(record.workspacePath);
 
     const changed =
       nextProjectId !== routeProjectId ||
       nextScreen !== routeScreen ||
-      nextCardId !== routeCardId;
+      nextCardId !== routeCardId ||
+      nextWorkspacePath !== routeWorkspacePath;
 
     routeProjectId = nextProjectId;
     routeScreen = nextScreen;
     routeCardId = nextCardId;
+    routeWorkspacePath = nextWorkspacePath;
 
     if (changed) {
       emitRoute();
@@ -824,13 +831,18 @@ export function createAntigravityTaskfoldHost(
     get cardId() {
       return routeCardId;
     },
+    get workspacePath() {
+      return routeWorkspacePath;
+    },
     setProject(next) {
       if (next === routeProjectId) {
         return;
       }
       routeProjectId = next;
       if (!next) {
-        routeScreen = "overview";
+        if (routeScreen !== "workflow") {
+          routeScreen = "overview";
+        }
         routeCardId = undefined;
       } else if (!routeScreen || routeScreen === "overview") {
         routeScreen = "board";
@@ -844,6 +856,12 @@ export function createAntigravityTaskfoldHost(
       }
     },
     setScreen(screen) {
+      if (!VALID_SCREENS.has(screen)) {
+        return;
+      }
+      if (screen !== "overview" && screen !== "workflow" && !routeProjectId) {
+        return;
+      }
       if (screen === routeScreen) {
         return;
       }
@@ -966,6 +984,43 @@ export function createAntigravityTaskfoldHost(
           mode: "frontier",
           projectKey: input.projectId,
           ...(input.featureSlug ? { featureSlug: input.featureSlug } : {}),
+        },
+      );
+      return await sendPreparedPrompt(prepared, input.target ?? "current");
+    },
+    async inspectWorkflowEnv(input = {}): Promise<TaskfoldWorkflowEnvReport> {
+      const explicitProjectKey = nonEmptyString(input.projectId);
+      const explicitWorkspacePath = nonEmptyString(input.workspacePath);
+      const projectKey = explicitProjectKey ?? (explicitWorkspacePath ? undefined : routeProjectId);
+      const workspacePath =
+        explicitWorkspacePath ?? (explicitProjectKey ? undefined : routeWorkspacePath);
+      const res = await invokeAppRpc<{ report?: TaskfoldWorkflowEnvReport }>(
+        "taskfold.antigravity.workflow.inspect",
+        {
+          ...(projectKey ? { projectKey } : {}),
+          ...(workspacePath ? { workspacePath } : {}),
+        },
+      );
+      if (!res?.report || typeof res.report !== "object") {
+        throw new Error("Invalid workflow environment inspection report.");
+      }
+      return res.report;
+    },
+    async dispatchSkill(input): Promise<TaskfoldAgentDispatchResult> {
+      const explicitProjectKey = nonEmptyString(input.projectId);
+      const explicitWorkspacePath = nonEmptyString(input.workspacePath);
+      const projectKey = explicitProjectKey ?? (explicitWorkspacePath ? undefined : routeProjectId);
+      const workspacePath =
+        explicitWorkspacePath ?? (explicitProjectKey ? undefined : routeWorkspacePath);
+      const prompt = nonEmptyString(input.prompt);
+      const prepared = await invokeAppRpc<DispatchPrepareResponse>(
+        "taskfold.antigravity.dispatch.prepare",
+        {
+          mode: "skill",
+          skill: input.skill,
+          ...(projectKey ? { projectKey } : {}),
+          ...(workspacePath ? { workspacePath } : {}),
+          ...(prompt ? { prompt } : {}),
         },
       );
       return await sendPreparedPrompt(prepared, input.target ?? "current");

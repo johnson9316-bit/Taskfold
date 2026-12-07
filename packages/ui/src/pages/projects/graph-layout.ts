@@ -151,7 +151,11 @@ export function layoutFlowGraph(
   }
 
   const positions = new Map<string, Point>();
-  if (edges.length === 0) {
+  const validEdges = edges.filter(
+    (edge) => nodeIndex.has(edge.source) && nodeIndex.has(edge.target),
+  );
+
+  if (validEdges.length === 0) {
     const usedCols = Math.min(colCount, uniqueNodes.length);
     const numRows = Math.ceil(uniqueNodes.length / colCount);
     for (let i = 0; i < uniqueNodes.length; i += 1) {
@@ -169,10 +173,6 @@ export function layoutFlowGraph(
       routedEdges: [],
     };
   }
-
-  const validEdges = edges.filter(
-    (edge) => nodeIndex.has(edge.source) && nodeIndex.has(edge.target),
-  );
 
   // 迭代式 DFS 破环：只把回边在分层阶段临时反向，确保后续拓扑一定无环，同时保留原始连线方向。
   const outEdges = new Map<string, GraphEdge[]>();
@@ -393,18 +393,22 @@ export function layoutMindTree(
     if (cached !== undefined) return cached;
     if (visiting.has(id)) return nodeH;
     visiting.add(id);
-    const children = childrenMap.get(id) ?? [];
-    if (children.length === 0) {
-      subtreeHeight.set(id, nodeH);
-      return nodeH;
+    try {
+      const children = childrenMap.get(id) ?? [];
+      if (children.length === 0) {
+        subtreeHeight.set(id, nodeH);
+        return nodeH;
+      }
+      let sum = 0;
+      for (const cid of children) {
+        sum += measure(cid, visiting);
+      }
+      const h = Math.max(nodeH, sum + vGap * (children.length - 1));
+      subtreeHeight.set(id, h);
+      return h;
+    } finally {
+      visiting.delete(id);
     }
-    let sum = 0;
-    for (const cid of children) {
-      sum += measure(cid, visiting);
-    }
-    const h = Math.max(nodeH, sum + vGap * (children.length - 1));
-    subtreeHeight.set(id, h);
-    return h;
   };
   measure(root.id);
 
