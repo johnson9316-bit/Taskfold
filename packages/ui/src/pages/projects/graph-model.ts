@@ -49,6 +49,39 @@ function relationFor(type: TaskfoldLinkType): GraphRelation | null {
   return null;
 }
 
+/** 从卡片集合里收集并去重流程图 / 详情用的业务关系边（`source` 即链接的写入方）。 */
+export function collectCardFlowEdges(
+  cards: readonly TaskfoldCard[],
+  options: { allowedIds?: { has(id: string): boolean }; relationFilter?: "all" | GraphRelation } = {},
+): GraphEdge[] {
+  const { allowedIds, relationFilter = "all" } = options;
+  const seen = new Set<string>();
+  const edges: GraphEdge[] = [];
+  for (const card of cards) {
+    for (const link of card.metadata?.links ?? []) {
+      const relation = relationFor(link.type);
+      if (
+        !relation ||
+        (relationFilter !== "all" && relationFilter !== relation) ||
+        !link.targetCardId ||
+        (allowedIds && !allowedIds.has(link.targetCardId))
+      ) {
+        continue;
+      }
+      const source = link.type === "parent" || link.type === "blocked_by" ? link.targetCardId : card.id;
+      const target = source === card.id ? link.targetCardId : card.id;
+      const key =
+        relation === "relates_to"
+          ? `${relation}:${[source, target].sort().join(":")}`
+          : `${relation}:${source}:${target}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      edges.push({ id: key, source, target, relation });
+    }
+  }
+  return edges;
+}
+
 export function buildGraphModel(
   project: TaskfoldProjectView,
   mode: GraphMode,
@@ -120,22 +153,9 @@ export function buildGraphModel(
     });
   }
   if (mode === "flow") {
-    const seen = new Set<string>();
-    for (const card of focused) {
-      for (const link of card.metadata?.links ?? []) {
-        const relation = relationFor(link.type);
-        if (!relation || (filter.relation !== "all" && filter.relation !== relation) ||
-          !link.targetCardId || !selected.has(link.targetCardId)) continue;
-        const source = link.type === "parent" || link.type === "blocked_by" ? link.targetCardId : card.id;
-        const target = source === card.id ? link.targetCardId : card.id;
-        const key = relation === "relates_to"
-          ? `${relation}:${[source, target].sort().join(":")}`
-          : `${relation}:${source}:${target}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        edges.push({ id: key, source, target, relation });
-      }
-    }
+    edges.push(
+      ...collectCardFlowEdges(cards, { allowedIds: selected, relationFilter: filter.relation }),
+    );
   }
   return { nodes, edges, totalCards: visible.length, truncated: visible.length > MAX_CARDS };
 }

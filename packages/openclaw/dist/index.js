@@ -140,71 +140,6 @@ var init_file_store_paths = __esm({
   }
 });
 
-// ../core/src/file-store-path-resolver.ts
-import { execFileSync } from "node:child_process";
-import fs2 from "node:fs";
-import path2 from "node:path";
-function splitExistingAncestor(target) {
-  const rest = [];
-  let current = target;
-  while (!fs2.existsSync(current)) {
-    const parent = path2.dirname(current);
-    if (parent === current) {
-      break;
-    }
-    rest.unshift(path2.basename(current));
-    current = parent;
-  }
-  return { existing: fs2.realpathSync(current), rest };
-}
-function repoDiscoveryEnv() {
-  const env = { ...process.env };
-  delete env.GIT_DIR;
-  delete env.GIT_WORK_TREE;
-  delete env.GIT_COMMON_DIR;
-  return env;
-}
-function readGitLocation(cwd) {
-  let output;
-  try {
-    output = execFileSync("git", ["rev-parse", "--show-toplevel", "--git-common-dir"], {
-      cwd,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      env: repoDiscoveryEnv()
-    });
-  } catch {
-    return void 0;
-  }
-  const [topLevel, commonDir] = output.split(/\r?\n/);
-  if (!topLevel || !commonDir) {
-    return void 0;
-  }
-  return {
-    topLevel: fs2.realpathSync(topLevel),
-    commonDir: fs2.realpathSync(path2.resolve(cwd, commonDir))
-  };
-}
-function resolveTaskfoldMainCheckoutPath(target) {
-  const absolute = path2.resolve(target);
-  const { existing, rest } = splitExistingAncestor(absolute);
-  const location = readGitLocation(existing);
-  if (!location || path2.basename(location.commonDir) !== ".git") {
-    return absolute;
-  }
-  const mainRoot = path2.dirname(location.commonDir);
-  if (mainRoot === location.topLevel) {
-    return absolute;
-  }
-  const relative = path2.relative(location.topLevel, path2.join(existing, ...rest));
-  return path2.join(mainRoot, relative);
-}
-var init_file_store_path_resolver = __esm({
-  "../core/src/file-store-path-resolver.ts"() {
-    "use strict";
-  }
-});
-
 // ../core/src/file-store-atomic.ts
 import { randomUUID } from "node:crypto";
 import fs3 from "node:fs";
@@ -290,7 +225,10 @@ function listFileNamesSafe(dir) {
   }
 }
 function sanitizeFilenameSegment(segment) {
-  const cleaned = segment.replaceAll(/[ -/\\:*?"<>|]/g, " ").replaceAll(/\s+/g, " ").trim();
+  const cleaned = Array.from(
+    segment,
+    (char) => char.charCodeAt(0) <= 31 || ILLEGAL_FILENAME_CHARS.has(char) ? " " : char
+  ).join("").replaceAll(/\s+/g, " ").trim();
   return cleaned.length > 0 ? cleaned.slice(0, 120) : "untitled";
 }
 function filenameIdToken(fileNameWithoutExtension) {
@@ -312,10 +250,12 @@ function sameEntityId(a, b) {
   }
   return a === b;
 }
+var ILLEGAL_FILENAME_CHARS;
 var init_file_store_atomic = __esm({
   "../core/src/file-store-atomic.ts"() {
     "use strict";
     init_file_store_paths();
+    ILLEGAL_FILENAME_CHARS = new Set('/\\:*?"<>|');
   }
 });
 
@@ -450,14 +390,14 @@ var require_polyfills = __commonJS({
       fs16.fstatSync = statFixSync(fs16.fstatSync);
       fs16.lstatSync = statFixSync(fs16.lstatSync);
       if (fs16.chmod && !fs16.lchmod) {
-        fs16.lchmod = function(path23, mode, cb) {
+        fs16.lchmod = function(path22, mode, cb) {
           if (cb) process.nextTick(cb);
         };
         fs16.lchmodSync = function() {
         };
       }
       if (fs16.chown && !fs16.lchown) {
-        fs16.lchown = function(path23, uid, gid, cb) {
+        fs16.lchown = function(path22, uid, gid, cb) {
           if (cb) process.nextTick(cb);
         };
         fs16.lchownSync = function() {
@@ -524,9 +464,9 @@ var require_polyfills = __commonJS({
         };
       })(fs16.readSync);
       function patchLchmod(fs17) {
-        fs17.lchmod = function(path23, mode, callback) {
+        fs17.lchmod = function(path22, mode, callback) {
           fs17.open(
-            path23,
+            path22,
             constants.O_WRONLY | constants.O_SYMLINK,
             mode,
             function(err, fd) {
@@ -542,8 +482,8 @@ var require_polyfills = __commonJS({
             }
           );
         };
-        fs17.lchmodSync = function(path23, mode) {
-          var fd = fs17.openSync(path23, constants.O_WRONLY | constants.O_SYMLINK, mode);
+        fs17.lchmodSync = function(path22, mode) {
+          var fd = fs17.openSync(path22, constants.O_WRONLY | constants.O_SYMLINK, mode);
           var threw = true;
           var ret;
           try {
@@ -564,8 +504,8 @@ var require_polyfills = __commonJS({
       }
       function patchLutimes(fs17) {
         if (constants.hasOwnProperty("O_SYMLINK") && fs17.futimes) {
-          fs17.lutimes = function(path23, at, mt, cb) {
-            fs17.open(path23, constants.O_SYMLINK, function(er, fd) {
+          fs17.lutimes = function(path22, at, mt, cb) {
+            fs17.open(path22, constants.O_SYMLINK, function(er, fd) {
               if (er) {
                 if (cb) cb(er);
                 return;
@@ -577,8 +517,8 @@ var require_polyfills = __commonJS({
               });
             });
           };
-          fs17.lutimesSync = function(path23, at, mt) {
-            var fd = fs17.openSync(path23, constants.O_SYMLINK);
+          fs17.lutimesSync = function(path22, at, mt) {
+            var fd = fs17.openSync(path22, constants.O_SYMLINK);
             var ret;
             var threw = true;
             try {
@@ -696,11 +636,11 @@ var require_legacy_streams = __commonJS({
         ReadStream,
         WriteStream
       };
-      function ReadStream(path23, options) {
-        if (!(this instanceof ReadStream)) return new ReadStream(path23, options);
+      function ReadStream(path22, options) {
+        if (!(this instanceof ReadStream)) return new ReadStream(path22, options);
         Stream.call(this);
         var self = this;
-        this.path = path23;
+        this.path = path22;
         this.fd = null;
         this.readable = true;
         this.paused = false;
@@ -745,10 +685,10 @@ var require_legacy_streams = __commonJS({
           self._read();
         });
       }
-      function WriteStream(path23, options) {
-        if (!(this instanceof WriteStream)) return new WriteStream(path23, options);
+      function WriteStream(path22, options) {
+        if (!(this instanceof WriteStream)) return new WriteStream(path22, options);
         Stream.call(this);
-        this.path = path23;
+        this.path = path22;
         this.fd = null;
         this.writable = true;
         this.flags = "w";
@@ -891,14 +831,14 @@ var require_graceful_fs = __commonJS({
       fs17.createWriteStream = createWriteStream;
       var fs$readFile = fs17.readFile;
       fs17.readFile = readFile;
-      function readFile(path23, options, cb) {
+      function readFile(path22, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$readFile(path23, options, cb);
-        function go$readFile(path24, options2, cb2, startTime) {
-          return fs$readFile(path24, options2, function(err) {
+        return go$readFile(path22, options, cb);
+        function go$readFile(path23, options2, cb2, startTime) {
+          return fs$readFile(path23, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$readFile, [path24, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$readFile, [path23, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -908,14 +848,14 @@ var require_graceful_fs = __commonJS({
       }
       var fs$writeFile = fs17.writeFile;
       fs17.writeFile = writeFile;
-      function writeFile(path23, data, options, cb) {
+      function writeFile(path22, data, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$writeFile(path23, data, options, cb);
-        function go$writeFile(path24, data2, options2, cb2, startTime) {
-          return fs$writeFile(path24, data2, options2, function(err) {
+        return go$writeFile(path22, data, options, cb);
+        function go$writeFile(path23, data2, options2, cb2, startTime) {
+          return fs$writeFile(path23, data2, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$writeFile, [path24, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$writeFile, [path23, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -926,14 +866,14 @@ var require_graceful_fs = __commonJS({
       var fs$appendFile = fs17.appendFile;
       if (fs$appendFile)
         fs17.appendFile = appendFile;
-      function appendFile(path23, data, options, cb) {
+      function appendFile(path22, data, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$appendFile(path23, data, options, cb);
-        function go$appendFile(path24, data2, options2, cb2, startTime) {
-          return fs$appendFile(path24, data2, options2, function(err) {
+        return go$appendFile(path22, data, options, cb);
+        function go$appendFile(path23, data2, options2, cb2, startTime) {
+          return fs$appendFile(path23, data2, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$appendFile, [path24, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$appendFile, [path23, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -964,31 +904,31 @@ var require_graceful_fs = __commonJS({
       var fs$readdir = fs17.readdir;
       fs17.readdir = readdir;
       var noReaddirOptionVersions = /^v[0-5]\./;
-      function readdir(path23, options, cb) {
+      function readdir(path22, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path24, options2, cb2, startTime) {
-          return fs$readdir(path24, fs$readdirCallback(
-            path24,
+        var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path23, options2, cb2, startTime) {
+          return fs$readdir(path23, fs$readdirCallback(
+            path23,
             options2,
             cb2,
             startTime
           ));
-        } : function go$readdir2(path24, options2, cb2, startTime) {
-          return fs$readdir(path24, options2, fs$readdirCallback(
-            path24,
+        } : function go$readdir2(path23, options2, cb2, startTime) {
+          return fs$readdir(path23, options2, fs$readdirCallback(
+            path23,
             options2,
             cb2,
             startTime
           ));
         };
-        return go$readdir(path23, options, cb);
-        function fs$readdirCallback(path24, options2, cb2, startTime) {
+        return go$readdir(path22, options, cb);
+        function fs$readdirCallback(path23, options2, cb2, startTime) {
           return function(err, files) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
               enqueue([
                 go$readdir,
-                [path24, options2, cb2],
+                [path23, options2, cb2],
                 err,
                 startTime || Date.now(),
                 Date.now()
@@ -1059,7 +999,7 @@ var require_graceful_fs = __commonJS({
         enumerable: true,
         configurable: true
       });
-      function ReadStream(path23, options) {
+      function ReadStream(path22, options) {
         if (this instanceof ReadStream)
           return fs$ReadStream.apply(this, arguments), this;
         else
@@ -1079,7 +1019,7 @@ var require_graceful_fs = __commonJS({
           }
         });
       }
-      function WriteStream(path23, options) {
+      function WriteStream(path22, options) {
         if (this instanceof WriteStream)
           return fs$WriteStream.apply(this, arguments), this;
         else
@@ -1097,22 +1037,22 @@ var require_graceful_fs = __commonJS({
           }
         });
       }
-      function createReadStream(path23, options) {
-        return new fs17.ReadStream(path23, options);
+      function createReadStream(path22, options) {
+        return new fs17.ReadStream(path22, options);
       }
-      function createWriteStream(path23, options) {
-        return new fs17.WriteStream(path23, options);
+      function createWriteStream(path22, options) {
+        return new fs17.WriteStream(path22, options);
       }
       var fs$open = fs17.open;
       fs17.open = open;
-      function open(path23, flags, mode, cb) {
+      function open(path22, flags, mode, cb) {
         if (typeof mode === "function")
           cb = mode, mode = null;
-        return go$open(path23, flags, mode, cb);
-        function go$open(path24, flags2, mode2, cb2, startTime) {
-          return fs$open(path24, flags2, mode2, function(err, fd) {
+        return go$open(path22, flags, mode, cb);
+        function go$open(path23, flags2, mode2, cb2, startTime) {
+          return fs$open(path23, flags2, mode2, function(err, fd) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$open, [path24, flags2, mode2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$open, [path23, flags2, mode2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -1641,7 +1581,7 @@ var require_mtime_precision = __commonJS({
 var require_lockfile = __commonJS({
   "../../node_modules/proper-lockfile/lib/lockfile.js"(exports, module) {
     "use strict";
-    var path23 = __require("path");
+    var path22 = __require("path");
     var fs16 = require_graceful_fs();
     var retry = require_retry2();
     var onExit = require_signal_exit();
@@ -1652,7 +1592,7 @@ var require_lockfile = __commonJS({
     }
     function resolveCanonicalPath(file, options, callback) {
       if (!options.realpath) {
-        return callback(null, path23.resolve(file));
+        return callback(null, path22.resolve(file));
       }
       options.fs.realpath(file, callback);
     }
@@ -2143,186 +2083,6 @@ var init_file_store_locks = __esm({
   }
 });
 
-// ../core/src/file-store-change-cursor.ts
-import fs6 from "node:fs";
-import { randomUUID as randomUUID2 } from "node:crypto";
-function parseLines(content) {
-  const records = [];
-  for (const line of content.split("\n")) {
-    if (!line.trim()) {
-      continue;
-    }
-    try {
-      const parsed = JSON.parse(line);
-      if (parsed && typeof parsed === "object" && "type" in parsed && (parsed.type === "epoch" || parsed.type === "reserve")) {
-        records.push(parsed);
-      }
-    } catch {
-    }
-  }
-  return records;
-}
-function readChangeLogRecords(changesLogPath) {
-  const content = readFileIfExists(changesLogPath);
-  return content ? parseLines(content) : [];
-}
-function firstEpoch(records) {
-  return records.find((record) => record.type === "epoch")?.epoch;
-}
-function lastCeiling(records) {
-  let base = 0;
-  for (const record of records) {
-    if (record.type === "reserve" && Number.isSafeInteger(record.ceiling) && record.ceiling > 0) {
-      base = record.ceiling;
-    }
-  }
-  return base;
-}
-function epochLine(epoch) {
-  return `${JSON.stringify({ type: "epoch", epoch })}
-`;
-}
-function reserveLine(ceiling) {
-  return `${JSON.stringify({ type: "reserve", ceiling })}
-`;
-}
-function reserveLocked(changesLogPath, count, guard) {
-  const records = readChangeLogRecords(changesLogPath);
-  const base = lastCeiling(records);
-  const existingEpoch = firstEpoch(records);
-  guard.assertHeld();
-  if (existingEpoch === void 0 || records.length >= CHANGE_LOG_COMPACT_THRESHOLD) {
-    const epoch = existingEpoch ?? randomUUID2();
-    writeFileAtomic(
-      changesLogPath,
-      `${epochLine(epoch)}${reserveLine(base + count)}`,
-      TASKFOLD_FILE_STORE_FILE_MODE,
-      guard.assertHeld
-    );
-    return { epoch, base };
-  }
-  fs6.appendFileSync(changesLogPath, reserveLine(base + count), { mode: TASKFOLD_FILE_STORE_FILE_MODE });
-  return { epoch: existingEpoch, base };
-}
-function ensureFileChangeEpoch(changesLogPath, locksDir, canWrite = true) {
-  const existing = firstEpoch(readChangeLogRecords(changesLogPath));
-  if (existing !== void 0) {
-    return existing;
-  }
-  if (!canWrite) {
-    return randomUUID2();
-  }
-  return withTaskfoldGlobalLockSync(locksDir, (guard) => {
-    const records = readChangeLogRecords(changesLogPath);
-    const raced = firstEpoch(records);
-    if (raced !== void 0) {
-      return raced;
-    }
-    const epoch = randomUUID2();
-    const ceiling = lastCeiling(records);
-    guard.assertHeld();
-    writeFileAtomic(
-      changesLogPath,
-      `${epochLine(epoch)}${ceiling > 0 ? reserveLine(ceiling) : ""}`,
-      TASKFOLD_FILE_STORE_FILE_MODE,
-      guard.assertHeld
-    );
-    return epoch;
-  });
-}
-function reserveFileChangeRevisions(changesLogPath, count, locksDir) {
-  return withTaskfoldGlobalLockSync(locksDir, (guard) => reserveLocked(changesLogPath, count, guard).base);
-}
-function readFileChangeHead(changesLogPath) {
-  const records = readChangeLogRecords(changesLogPath);
-  const epoch = firstEpoch(records);
-  const revision = lastCeiling(records);
-  return epoch !== void 0 && revision > 0 ? { epoch, revision } : void 0;
-}
-function isAhead(head, seen) {
-  return !seen || head.epoch !== seen.epoch || head.revision > seen.revision;
-}
-function createTaskfoldFileChangeSource(options) {
-  const { changesLogPath, locksDir, dataVersion } = options;
-  const canWrite = options.canWrite ?? (() => true);
-  let seen = readFileChangeHead(changesLogPath);
-  let externalDataVersion = dataVersion?.();
-  let recordPending = false;
-  function recorded({ epoch, base }) {
-    recordPending = false;
-    seen = { epoch, revision: base + 1 };
-    return seen;
-  }
-  function deferOnLockConflict(error) {
-    if (isTaskfoldLockConflictError(error)) {
-      recordPending = true;
-      return void 0;
-    }
-    throw error;
-  }
-  function recordOnce() {
-    if (!canWrite()) {
-      return void 0;
-    }
-    try {
-      return recorded(tryWithTaskfoldGlobalLockSync(locksDir, (guard) => reserveLocked(changesLogPath, 1, guard)));
-    } catch (error) {
-      return deferOnLockConflict(error);
-    }
-  }
-  return {
-    announce() {
-      const head = readFileChangeHead(changesLogPath);
-      if (head) {
-        seen = head;
-        return head;
-      }
-      return recordOnce();
-    },
-    async record() {
-      if (!canWrite()) {
-        return void 0;
-      }
-      try {
-        return recorded(await withTaskfoldGlobalLock(locksDir, (guard) => reserveLocked(changesLogPath, 1, guard)));
-      } catch (error) {
-        return deferOnLockConflict(error);
-      }
-    },
-    poll() {
-      if (dataVersion) {
-        const current = dataVersion();
-        if (current !== externalDataVersion) {
-          externalDataVersion = current;
-          recordPending = true;
-        }
-      }
-      if (recordPending) {
-        const change = recordOnce();
-        if (change) {
-          return change;
-        }
-      }
-      const head = readFileChangeHead(changesLogPath);
-      if (head && isAhead(head, seen)) {
-        seen = head;
-        return head;
-      }
-      return void 0;
-    }
-  };
-}
-var CHANGE_LOG_COMPACT_THRESHOLD;
-var init_file_store_change_cursor = __esm({
-  "../core/src/file-store-change-cursor.ts"() {
-    "use strict";
-    init_file_store_atomic();
-    init_file_store_locks();
-    init_file_store_paths();
-    CHANGE_LOG_COMPACT_THRESHOLD = 1e3;
-  }
-});
-
 // ../core/src/sdk-utils.ts
 import { timingSafeEqual } from "node:crypto";
 function asFiniteNumber(value) {
@@ -2490,104 +2250,6 @@ var init_store_constants = __esm({
   }
 });
 
-// ../core/src/file-store-card-runtime.ts
-import { createHash } from "node:crypto";
-import path5 from "node:path";
-function cardRuntimePath(runtimeCardsDir, cardKey) {
-  return path5.join(runtimeCardsDir, `${encodeURIComponent(cardKey)}.json`);
-}
-function hashCardFileContent(content) {
-  return `sha256:${createHash("sha256").update(content).digest("hex")}`;
-}
-function readCardRuntime(filePath) {
-  const content = readFileIfExists(filePath);
-  if (content === void 0) {
-    return void 0;
-  }
-  try {
-    const parsed = JSON.parse(content);
-    if (parsed?.version !== 1 || !Number.isSafeInteger(parsed.revision) || typeof parsed.contentHash !== "string" || typeof parsed.fields !== "object" || parsed.fields === null) {
-      return void 0;
-    }
-    return parsed;
-  } catch {
-    return void 0;
-  }
-}
-function writeCardRuntime(filePath, runtime, beforeRename) {
-  writeFileAtomic(filePath, `${JSON.stringify(runtime, null, 2)}
-`, void 0, beforeRename);
-}
-function removeCardRuntime(filePath) {
-  removeFileIfExists(filePath);
-}
-function splitCardRuntime(card) {
-  const mdCard = { ...card };
-  const fields = {};
-  delete mdCard.revision;
-  for (const key of TOP_LEVEL_RUNTIME_FIELDS) {
-    if (key in mdCard) {
-      if (mdCard[key] !== void 0) {
-        fields[key] = mdCard[key];
-      }
-      delete mdCard[key];
-    }
-  }
-  if (card.metadata && "claim" in card.metadata) {
-    const { claim, ...metadata } = card.metadata;
-    if (claim !== void 0) {
-      fields.claim = claim;
-    }
-    if (Object.keys(metadata).length > 0) {
-      mdCard.metadata = metadata;
-    } else {
-      delete mdCard.metadata;
-    }
-  }
-  return { mdCard, fields };
-}
-function mergeCardRuntime(parsed, runtime, revision) {
-  if (!runtime) {
-    return { ...parsed, revision };
-  }
-  const { mdCard } = splitCardRuntime(parsed);
-  const card = { ...mdCard, revision, updatedAt: Math.max(mdCard.updatedAt, runtime.updatedAt ?? 0) };
-  const { claim, ...topLevel } = runtime.fields;
-  Object.assign(card, topLevel);
-  if ("claim" in runtime.fields) {
-    card.metadata = { ...card.metadata, claim };
-  }
-  return card;
-}
-function resolveCardRuntime(mdContent, parsed, stored) {
-  const contentHash = hashCardFileContent(mdContent);
-  if (!stored) {
-    const legacyRevision = Number.isSafeInteger(parsed.revision) && parsed.revision > 0 ? nextTaskfoldCardRevision(parsed.revision) : TASKFOLD_INITIAL_CARD_REVISION;
-    return {
-      runtime: { version: 1, revision: legacyRevision, contentHash, fields: splitCardRuntime(parsed).fields },
-      changed: true,
-      external: true
-    };
-  }
-  if (stored.contentHash !== contentHash) {
-    return {
-      runtime: { ...stored, revision: nextTaskfoldCardRevision(stored.revision), contentHash },
-      changed: true,
-      external: true
-    };
-  }
-  return { runtime: stored, changed: false, external: false };
-}
-var TOP_LEVEL_RUNTIME_FIELDS;
-var init_file_store_card_runtime = __esm({
-  "../core/src/file-store-card-runtime.ts"() {
-    "use strict";
-    init_file_store_atomic();
-    init_store_constants();
-    TOP_LEVEL_RUNTIME_FIELDS = ["sessionKey", "runId", "taskId", "execution", "events"];
-  }
-});
-
 // ../core/src/contract/index.ts
 function isValidTaskfoldBoardId(value) {
   return typeof value === "string" && TASKFOLD_BOARD_ID_PATTERN.test(value);
@@ -2711,961 +2373,6 @@ var init_contract = __esm({
       "unknown"
     ];
     TASKFOLD_BOARD_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,79}$/;
-  }
-});
-
-// ../core/src/markdown-card-format.ts
-function stringValue(row, key) {
-  const value = row[key];
-  return typeof value === "string" && value.length > 0 ? value : void 0;
-}
-function numberValue(row, key) {
-  const value = row[key];
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : void 0;
-  }
-  if (typeof value === "bigint") {
-    return Number(value);
-  }
-  return void 0;
-}
-function requiredString(row, key) {
-  const value = stringValue(row, key);
-  if (!value) {
-    throw new Error(`markdown-card-format: \u7F3A\u5C11\u5FC5\u586B\u5B57\u6BB5 "${key}"`);
-  }
-  return value;
-}
-function optional(value) {
-  return Object.keys(value).length > 0 ? value : void 0;
-}
-function arrayOfStrings(row, key) {
-  const value = row[key];
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.filter((item) => typeof item === "string");
-}
-function unescapeDoubleQuotedYaml(text2) {
-  return text2.replace(/\\(.)/g, (_match, ch) => {
-    switch (ch) {
-      case "n":
-        return "\n";
-      case "t":
-        return "	";
-      case "r":
-        return "\r";
-      case "0":
-        return "\0";
-      case "\\":
-        return "\\";
-      case '"':
-        return '"';
-      default:
-        return ch;
-    }
-  });
-}
-function parseYamlScalar(raw) {
-  const text2 = raw.trim();
-  if (text2.length >= 2 && text2[0] === "'" && text2[text2.length - 1] === "'") {
-    return text2.slice(1, -1).replace(/''/g, "'");
-  }
-  if (text2.length >= 2 && text2[0] === '"' && text2[text2.length - 1] === '"') {
-    return unescapeDoubleQuotedYaml(text2.slice(1, -1));
-  }
-  if (text2 === "") {
-    return "";
-  }
-  if (YAML_NULL_PATTERN.test(text2)) {
-    return null;
-  }
-  if (YAML_BOOL_TRUE_PATTERN.test(text2)) {
-    return true;
-  }
-  if (YAML_BOOL_FALSE_PATTERN.test(text2)) {
-    return false;
-  }
-  if (YAML_INT_PATTERN.test(text2)) {
-    return Number(text2.replace(/_/g, ""));
-  }
-  if (YAML_FLOAT_PATTERN.test(text2)) {
-    return Number(text2.replace(/_/g, ""));
-  }
-  if (YAML_TIMESTAMP_DATE_PATTERN.test(text2) || YAML_TIMESTAMP_DATETIME_PATTERN.test(text2)) {
-    return text2;
-  }
-  return text2;
-}
-function isPlainSafeFirstChar(ch) {
-  if (ch === " " || ch === "	") {
-    return false;
-  }
-  return !"-?:,[]{}#&*!|=>'\"%@`".includes(ch);
-}
-function isPlainSafeChar(ch, prev) {
-  if (",[]{}:".includes(ch)) {
-    return false;
-  }
-  if (ch === "#") {
-    return prev !== void 0 && prev !== " " && prev !== "	";
-  }
-  return true;
-}
-function isPlainYamlScalar(text2) {
-  if (text2.length === 0 || text2.includes("\n")) {
-    return false;
-  }
-  const firstChar = text2[0] ?? "";
-  const lastChar = text2[text2.length - 1] ?? "";
-  if (!isPlainSafeFirstChar(firstChar) || lastChar === " " || lastChar === "	") {
-    return false;
-  }
-  for (let i = 0; i < text2.length; i += 1) {
-    const ch = text2[i] ?? "";
-    const prev = i > 0 ? text2[i - 1] : void 0;
-    if (!isPlainSafeChar(ch, prev)) {
-      return false;
-    }
-  }
-  return true;
-}
-function isAmbiguousYamlScalar(text2) {
-  return YAML_NULL_PATTERN.test(text2) || YAML_BOOL_TRUE_PATTERN.test(text2) || YAML_BOOL_FALSE_PATTERN.test(text2) || YAML_INT_PATTERN.test(text2) || YAML_FLOAT_PATTERN.test(text2) || YAML_TIMESTAMP_DATE_PATTERN.test(text2) || YAML_TIMESTAMP_DATETIME_PATTERN.test(text2) || YAML_DEPRECATED_BOOLEAN_WORDS.has(text2) || YAML_HEX_PATTERN.test(text2) || YAML_BINARY_PATTERN.test(text2) || YAML_LEADING_ZERO_OCTAL_PATTERN.test(text2) || YAML_INF_PATTERN.test(text2) || YAML_NAN_PATTERN.test(text2) || YAML_SEXAGESIMAL_PATTERN.test(text2);
-}
-function quoteYamlScalar(text2) {
-  return `'${text2.replace(/'/g, "''")}'`;
-}
-function stringifyYamlScalar(value) {
-  if (typeof value === "number") {
-    return String(value);
-  }
-  const normalized2 = value.replace(/\n/g, " ");
-  if (!isPlainYamlScalar(normalized2) || isAmbiguousYamlScalar(normalized2)) {
-    return quoteYamlScalar(normalized2);
-  }
-  return normalized2;
-}
-function stringifyFrontmatterBlock(entries) {
-  const lines = [];
-  for (const [key, value] of entries) {
-    if (value === void 0) {
-      continue;
-    }
-    if (Array.isArray(value)) {
-      if (value.length === 0) {
-        lines.push(`${key}: []`);
-      } else {
-        lines.push(`${key}:`);
-        for (const item of value) {
-          lines.push(`  - ${stringifyYamlScalar(item)}`);
-        }
-      }
-      continue;
-    }
-    lines.push(`${key}: ${stringifyYamlScalar(value)}`);
-  }
-  return lines.join("\n");
-}
-function parseFrontmatterBlock(text2) {
-  const lines = text2.split("\n");
-  const result = {};
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i] ?? "";
-    if (line.trim() === "") {
-      i += 1;
-      continue;
-    }
-    const match = FRONTMATTER_KEY_LINE_PATTERN.exec(line);
-    if (!match) {
-      i += 1;
-      continue;
-    }
-    const key = match[1] ?? "";
-    const rest = (match[2] ?? "").trim();
-    if (rest === "[]") {
-      result[key] = [];
-      i += 1;
-      continue;
-    }
-    if (rest !== "") {
-      result[key] = parseYamlScalar(rest);
-      i += 1;
-      continue;
-    }
-    const items = [];
-    let j = i + 1;
-    while (j < lines.length) {
-      const itemMatch = FRONTMATTER_LIST_ITEM_PATTERN.exec(lines[j] ?? "");
-      if (!itemMatch) {
-        break;
-      }
-      items.push(parseYamlScalar(itemMatch[1] ?? ""));
-      j += 1;
-    }
-    result[key] = items;
-    i = j;
-  }
-  return result;
-}
-function splitFrontmatter(markdown) {
-  const normalized2 = markdown.replace(/\r\n/g, "\n");
-  const lines = normalized2.split("\n");
-  if (lines[0] !== "---") {
-    throw new Error("markdown-card-format: \u6587\u4EF6\u5FC5\u987B\u4EE5 --- \u5F00\u5934\u7684 frontmatter \u5206\u9694\u7B26\u8D77\u59CB");
-  }
-  let closeIndex = -1;
-  for (let i = 1; i < lines.length; i += 1) {
-    if (lines[i] === "---") {
-      closeIndex = i;
-      break;
-    }
-  }
-  if (closeIndex === -1) {
-    throw new Error("markdown-card-format: frontmatter \u672A\u6B63\u786E\u4EE5 --- \u95ED\u5408");
-  }
-  const frontmatter = lines.slice(1, closeIndex).join("\n");
-  const body = lines.slice(closeIndex + 1).join("\n").replace(/^\n+/, "");
-  return { frontmatter, body };
-}
-function formatBacklogDateTime(epochMs) {
-  const date = new Date(epochMs);
-  const pad = (value) => String(value).padStart(2, "0");
-  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
-}
-function resolvePreciseTimestamp(payloadValue, backlogMinuteValue) {
-  if (typeof payloadValue !== "number" || !Number.isFinite(payloadValue)) {
-    return backlogMinuteValue;
-  }
-  return Math.floor(payloadValue / 6e4) * 6e4 === backlogMinuteValue ? payloadValue : backlogMinuteValue;
-}
-function parseBacklogDateTime(text2) {
-  const match = BACKLOG_DATETIME_PATTERN.exec(text2.trim());
-  if (!match) {
-    throw new Error(`markdown-card-format: \u65E0\u6CD5\u89E3\u6790\u65E5\u671F "${text2}"\uFF0Cbacklog \u5B58\u50A8\u683C\u5F0F\u987B\u4E3A "YYYY-MM-DD HH:mm"`);
-  }
-  const [, year, month, day, hour, minute] = match;
-  return Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), 0, 0);
-}
-function findSectionFamilyBlock(lines, headingTitle, markerId) {
-  const heading = `## ${headingTitle}`.toLowerCase();
-  const begin = `<!-- SECTION:${markerId}:BEGIN -->`;
-  const end = `<!-- SECTION:${markerId}:END -->`;
-  for (let index = 0; index < lines.length; index += 1) {
-    if ((lines[index] ?? "").trimEnd().toLowerCase() !== heading) {
-      continue;
-    }
-    let beginIndex = index + 1;
-    while (beginIndex < lines.length && (lines[beginIndex] ?? "").trim() === "") {
-      beginIndex += 1;
-    }
-    if ((lines[beginIndex] ?? "").trimEnd() !== begin) {
-      continue;
-    }
-    let depth = 1;
-    let endIndex = beginIndex + 1;
-    while (endIndex < lines.length) {
-      const candidate = (lines[endIndex] ?? "").trimEnd();
-      if (candidate === begin) {
-        depth += 1;
-      } else if (candidate === end) {
-        depth -= 1;
-        if (depth === 0) {
-          break;
-        }
-      }
-      endIndex += 1;
-    }
-    if (depth !== 0) {
-      continue;
-    }
-    return { headingLineIndex: index, beginLineIndex: beginIndex, endLineIndex: endIndex };
-  }
-  return void 0;
-}
-function findFlatMarkerBlock(lines, headingTitle, markerId) {
-  const heading = `## ${headingTitle}`.toLowerCase();
-  const begin = `<!-- ${markerId}:BEGIN -->`;
-  const end = `<!-- ${markerId}:END -->`;
-  for (let index = 0; index < lines.length; index += 1) {
-    if ((lines[index] ?? "").trimEnd().toLowerCase() !== heading) {
-      continue;
-    }
-    let beginIndex = index + 1;
-    while (beginIndex < lines.length && (lines[beginIndex] ?? "").trim() === "") {
-      beginIndex += 1;
-    }
-    if ((lines[beginIndex] ?? "").trimEnd() !== begin) {
-      continue;
-    }
-    let endIndex = beginIndex + 1;
-    while (endIndex < lines.length && (lines[endIndex] ?? "").trimEnd() !== end) {
-      endIndex += 1;
-    }
-    if (endIndex >= lines.length) {
-      continue;
-    }
-    return { headingLineIndex: index, beginLineIndex: beginIndex, endLineIndex: endIndex };
-  }
-  return void 0;
-}
-function buildSentinelSectionBlock(title, markerId, body) {
-  const begin = `<!-- SECTION:${markerId}:BEGIN -->`;
-  const end = `<!-- SECTION:${markerId}:END -->`;
-  const normalizedBody = body.replace(/[ \t]+$/gm, "").replace(/\s+$/, "");
-  const content = normalizedBody ? `${normalizedBody}
-` : "";
-  return `## ${title}
-
-${begin}
-${content}${end}`;
-}
-function buildFlatMarkerBlockText(title, markerId, body) {
-  const begin = `<!-- ${markerId}:BEGIN -->`;
-  const end = `<!-- ${markerId}:END -->`;
-  const normalizedBody = body.replace(/\s+$/, "");
-  if (!normalizedBody) {
-    return "";
-  }
-  return [`## ${title}`, begin, ...normalizedBody.split("\n"), end].join("\n");
-}
-function escapeTaskfoldBodyText(text2) {
-  return text2.split("\n").map((line) => {
-    const trimmed = line.replace(/[ \t]+$/, "");
-    if (GENERIC_SENTINEL_LINE_PATTERN.test(trimmed) || KNOWN_HEADING_LINE_PATTERN.test(trimmed)) {
-      return ` ${line}`;
-    }
-    return line;
-  }).join("\n");
-}
-function formatCardFrontmatterId(displayId) {
-  return `${displayId.prefix.toUpperCase()}-${displayId.numericId}`;
-}
-function formatCardDisplayIdText(displayId) {
-  return `${displayId.prefix.toLowerCase()}-${displayId.numericId}`;
-}
-function parseCardFrontmatterId(id) {
-  const match = FRONTMATTER_ID_PATTERN.exec(id.trim());
-  if (!match) {
-    return void 0;
-  }
-  return { prefix: (match[1] ?? "").toUpperCase(), numericId: Number(match[2]) };
-}
-function buildTaskfoldSectionJson(card) {
-  const payload = {
-    uuid: card.id,
-    revision: card.revision,
-    // 完整精度的排序值，见文件头决策 4。
-    position: card.position,
-    // 毫秒精度的创建时间（frontmatter 的 created_date 只到分钟），见 resolvePreciseTimestamp。
-    createdAt: card.createdAt
-  };
-  if (card.kind !== void 0) payload.kind = card.kind;
-  if (card.notes !== void 0) payload.notes = card.notes;
-  if (card.sessionKey !== void 0) payload.sessionKey = card.sessionKey;
-  if (card.runId !== void 0) payload.runId = card.runId;
-  if (card.taskId !== void 0) payload.taskId = card.taskId;
-  if (card.sourceUrl !== void 0) payload.sourceUrl = card.sourceUrl;
-  if (card.execution !== void 0) payload.execution = card.execution;
-  if (card.delivery !== void 0) payload.delivery = card.delivery;
-  if (card.sourceReferences !== void 0) payload.sourceReferences = card.sourceReferences;
-  if (card.startedAt !== void 0) payload.startedAt = card.startedAt;
-  if (card.completedAt !== void 0) payload.completedAt = card.completedAt;
-  if (card.events !== void 0) payload.events = card.events;
-  if (card.metadata !== void 0) payload.metadata = card.metadata;
-  return JSON.stringify(payload, null, 2);
-}
-function serializeMarkdownCard(doc) {
-  const { card, displayId, backlogOnly } = doc;
-  const frontmatterEntries = [
-    ["id", formatCardFrontmatterId(displayId)],
-    ["title", card.title],
-    ["status", card.status],
-    ["assignee", card.agentId ? [card.agentId] : []],
-    ["reporter", backlogOnly.reporter],
-    ["created_date", formatBacklogDateTime(card.createdAt)],
-    ["updated_date", formatBacklogDateTime(card.updatedAt)],
-    ["due_date", backlogOnly.dueDate],
-    ["labels", card.labels ?? []],
-    ["milestone", card.milestoneId],
-    ["dependencies", backlogOnly.dependencies ?? []],
-    [
-      "references",
-      backlogOnly.references && backlogOnly.references.length > 0 ? backlogOnly.references : void 0
-    ],
-    [
-      "documentation",
-      backlogOnly.documentation && backlogOnly.documentation.length > 0 ? backlogOnly.documentation : void 0
-    ],
-    [
-      "modified_files",
-      backlogOnly.modifiedFiles && backlogOnly.modifiedFiles.length > 0 ? backlogOnly.modifiedFiles : void 0
-    ],
-    ["parent_task_id", backlogOnly.parentTaskId],
-    ["subtasks", backlogOnly.subtasks && backlogOnly.subtasks.length > 0 ? backlogOnly.subtasks : void 0],
-    ["priority", card.priority],
-    ["type", backlogOnly.type],
-    ["project", backlogOnly.project],
-    // ⚠️ `position` 在 contract 里是必填 number，但外部写入者（人手工编辑 .md）可能让它
-    // 变成非有限值。写出 `ordinal: NaN` 会产生真 js-yaml 读不回来的非法 YAML
-    // （YAML 1.1 的非数只认 `.nan`），属静默且不可逆的文件损坏。非有限值时省略该键——
-    // 与 backlog 自己 `task.ordinal !== undefined && { ordinal }` 的白名单规则一致；
-    // 完整精度的 position 另存于 TASKFOLD 区块，信息不丢。
-    ["ordinal", Number.isFinite(card.position) ? Math.round(card.position) : void 0],
-    ["onStatusChange", backlogOnly.onStatusChange]
-  ];
-  const frontmatterText = stringifyFrontmatterBlock(frontmatterEntries);
-  const bodyParts = [];
-  bodyParts.push(buildSentinelSectionBlock("Description", "DESCRIPTION", escapeTaskfoldBodyText(doc.descriptionBody)));
-  if (doc.acceptanceCriteriaBody !== void 0) {
-    const acBlock = buildFlatMarkerBlockText("Acceptance Criteria", "AC", doc.acceptanceCriteriaBody);
-    if (acBlock) bodyParts.push(acBlock);
-  }
-  if (doc.definitionOfDoneBody !== void 0) {
-    const dodBlock = buildFlatMarkerBlockText("Definition of Done", "DOD", doc.definitionOfDoneBody);
-    if (dodBlock) bodyParts.push(dodBlock);
-  }
-  if (doc.trailing.trim()) {
-    bodyParts.push(doc.trailing.trim());
-  }
-  bodyParts.push(buildSentinelSectionBlock("Taskfold", "TASKFOLD", buildTaskfoldSectionJson(card)));
-  const body = bodyParts.filter((part) => part.length > 0).join("\n\n");
-  return `---
-${frontmatterText}
----
-
-${body}
-`;
-}
-function parseMarkdownCard(markdown) {
-  const { frontmatter, body } = splitFrontmatter(markdown);
-  const fm = parseFrontmatterBlock(frontmatter);
-  const lines = body.split("\n");
-  const displayIdRaw = requiredString(fm, "id");
-  const displayId = parseCardFrontmatterId(displayIdRaw);
-  if (!displayId) {
-    throw new Error(`markdown-card-format: \u65E0\u6CD5\u89E3\u6790 frontmatter id "${displayIdRaw}"`);
-  }
-  const taskfoldBlock = findSectionFamilyBlock(lines, "Taskfold", "TASKFOLD");
-  if (!taskfoldBlock) {
-    throw new Error(
-      "markdown-card-format: \u7F3A\u5C11 <!-- SECTION:TASKFOLD:BEGIN/END --> \u533A\u5757\u2014\u2014\u8BE5\u6587\u4EF6\u5C1A\u672A\u88AB Taskfold \u5199\u5165\u8FC7\u3002\u628A\u4E00\u5F20\u7EAF backlog \u5361\u7247\u6536\u7F16\u4E3A Taskfold \u5361\u7247\uFF08\u5206\u914D UUID/revision \u5E76\u9996\u6B21\u5199\u5165 TASKFOLD \u533A\u5757\uFF09\u5C5E\u4E8E\u5B58\u50A8\u540E\u7AEF\u5C42\u7684\u804C\u8D23\uFF0C\u4E0D\u5728\u683C\u5F0F\u5C42\u8303\u56F4\u5185\uFF0C\u672C\u51FD\u6570\u5BF9\u6B64\u76F4\u63A5\u629B\u9519\u3002"
-    );
-  }
-  const taskfoldJsonText = lines.slice(taskfoldBlock.beginLineIndex + 1, taskfoldBlock.endLineIndex).join("\n");
-  const payload = JSON.parse(taskfoldJsonText);
-  const status = requiredString(fm, "status");
-  const title = requiredString(fm, "title");
-  const priorityRaw = stringValue(fm, "priority");
-  const priority = priorityRaw && TASKFOLD_PRIORITIES.includes(priorityRaw) ? priorityRaw : DEFAULT_PRIORITY;
-  const assignee = arrayOfStrings(fm, "assignee");
-  const agentId = assignee[0];
-  const labels = arrayOfStrings(fm, "labels");
-  const milestoneId = stringValue(fm, "milestone");
-  const createdAt = resolvePreciseTimestamp(
-    payload.createdAt,
-    parseBacklogDateTime(requiredString(fm, "created_date"))
-  );
-  const updatedDateRaw = stringValue(fm, "updated_date");
-  const updatedAt = updatedDateRaw ? parseBacklogDateTime(updatedDateRaw) : createdAt;
-  const positionFromPayload = typeof payload.position === "number" ? payload.position : void 0;
-  const ordinal = numberValue(fm, "ordinal");
-  const position = positionFromPayload ?? ordinal ?? 0;
-  const uuid = typeof payload.uuid === "string" && payload.uuid ? payload.uuid : displayIdRaw;
-  const revision = typeof payload.revision === "number" ? payload.revision : 0;
-  const card = {
-    id: uuid,
-    title,
-    status,
-    priority,
-    labels,
-    position,
-    createdAt,
-    updatedAt,
-    revision,
-    ...agentId ? { agentId } : {},
-    ...milestoneId ? { milestoneId } : {},
-    ...payload.kind !== void 0 ? { kind: payload.kind } : {},
-    ...payload.notes !== void 0 ? { notes: payload.notes } : {},
-    ...payload.sessionKey !== void 0 ? { sessionKey: payload.sessionKey } : {},
-    ...payload.runId !== void 0 ? { runId: payload.runId } : {},
-    ...payload.taskId !== void 0 ? { taskId: payload.taskId } : {},
-    ...payload.sourceUrl !== void 0 ? { sourceUrl: payload.sourceUrl } : {},
-    ...payload.execution !== void 0 ? { execution: payload.execution } : {},
-    ...payload.delivery !== void 0 ? { delivery: payload.delivery } : {},
-    ...payload.sourceReferences !== void 0 ? { sourceReferences: payload.sourceReferences } : {},
-    ...payload.startedAt !== void 0 ? { startedAt: payload.startedAt } : {},
-    ...payload.completedAt !== void 0 ? { completedAt: payload.completedAt } : {},
-    ...payload.events !== void 0 ? { events: payload.events } : {},
-    ...payload.metadata !== void 0 ? { metadata: payload.metadata } : {}
-  };
-  const backlogOnlyRaw = {
-    ...stringValue(fm, "reporter") ? { reporter: stringValue(fm, "reporter") } : {},
-    ...stringValue(fm, "due_date") ? { dueDate: stringValue(fm, "due_date") } : {},
-    ...arrayOfStrings(fm, "references").length ? { references: arrayOfStrings(fm, "references") } : {},
-    ...arrayOfStrings(fm, "documentation").length ? { documentation: arrayOfStrings(fm, "documentation") } : {},
-    ...arrayOfStrings(fm, "modified_files").length ? { modifiedFiles: arrayOfStrings(fm, "modified_files") } : {},
-    ...stringValue(fm, "parent_task_id") ? { parentTaskId: stringValue(fm, "parent_task_id") } : {},
-    ...arrayOfStrings(fm, "subtasks").length ? { subtasks: arrayOfStrings(fm, "subtasks") } : {},
-    ...stringValue(fm, "type") ? { type: stringValue(fm, "type") } : {},
-    ...stringValue(fm, "project") ? { project: stringValue(fm, "project") } : {},
-    ...stringValue(fm, "onStatusChange") ? { onStatusChange: stringValue(fm, "onStatusChange") } : {},
-    ...arrayOfStrings(fm, "dependencies").length ? { dependencies: arrayOfStrings(fm, "dependencies") } : {}
-  };
-  const backlogOnly = optional(backlogOnlyRaw) ?? {};
-  const descriptionBlock = findSectionFamilyBlock(lines, "Description", "DESCRIPTION");
-  const descriptionBody = descriptionBlock ? lines.slice(descriptionBlock.beginLineIndex + 1, descriptionBlock.endLineIndex).join("\n") : "";
-  const acBlock = findFlatMarkerBlock(lines, "Acceptance Criteria", "AC");
-  const acceptanceCriteriaBody = acBlock ? lines.slice(acBlock.beginLineIndex + 1, acBlock.endLineIndex).join("\n") : void 0;
-  const dodBlock = findFlatMarkerBlock(lines, "Definition of Done", "DOD");
-  const definitionOfDoneBody = dodBlock ? lines.slice(dodBlock.beginLineIndex + 1, dodBlock.endLineIndex).join("\n") : void 0;
-  const consumedLineIndexes = /* @__PURE__ */ new Set();
-  const markConsumed = (block) => {
-    if (!block) return;
-    for (let i = block.headingLineIndex; i <= block.endLineIndex; i += 1) {
-      consumedLineIndexes.add(i);
-    }
-  };
-  markConsumed(descriptionBlock);
-  markConsumed(acBlock);
-  markConsumed(dodBlock);
-  markConsumed(taskfoldBlock);
-  const trailing = lines.filter((_line, index) => !consumedLineIndexes.has(index)).join("\n").trim();
-  return {
-    card,
-    displayId,
-    backlogOnly,
-    descriptionBody,
-    acceptanceCriteriaBody,
-    definitionOfDoneBody,
-    trailing
-  };
-}
-function extractTaskfoldSectionUuid(markdown) {
-  try {
-    const { body } = splitFrontmatter(markdown);
-    const lines = body.split("\n");
-    const block = findSectionFamilyBlock(lines, "Taskfold", "TASKFOLD");
-    if (!block) {
-      return void 0;
-    }
-    const jsonText = lines.slice(block.beginLineIndex + 1, block.endLineIndex).join("\n");
-    const payload = JSON.parse(jsonText);
-    return typeof payload.uuid === "string" && payload.uuid ? payload.uuid : void 0;
-  } catch {
-    return void 0;
-  }
-}
-var YAML_NULL_PATTERN, YAML_BOOL_TRUE_PATTERN, YAML_BOOL_FALSE_PATTERN, YAML_INT_PATTERN, YAML_FLOAT_PATTERN, YAML_TIMESTAMP_DATE_PATTERN, YAML_TIMESTAMP_DATETIME_PATTERN, YAML_HEX_PATTERN, YAML_BINARY_PATTERN, YAML_LEADING_ZERO_OCTAL_PATTERN, YAML_INF_PATTERN, YAML_NAN_PATTERN, YAML_SEXAGESIMAL_PATTERN, YAML_DEPRECATED_BOOLEAN_WORDS, FRONTMATTER_KEY_LINE_PATTERN, FRONTMATTER_LIST_ITEM_PATTERN, BACKLOG_DATETIME_PATTERN, GENERIC_SENTINEL_LINE_PATTERN, KNOWN_HEADING_LINE_PATTERN, FRONTMATTER_ID_PATTERN, DEFAULT_PRIORITY;
-var init_markdown_card_format = __esm({
-  "../core/src/markdown-card-format.ts"() {
-    "use strict";
-    init_contract();
-    YAML_NULL_PATTERN = /^(~|null|Null|NULL)$/;
-    YAML_BOOL_TRUE_PATTERN = /^(true|True|TRUE)$/;
-    YAML_BOOL_FALSE_PATTERN = /^(false|False|FALSE)$/;
-    YAML_INT_PATTERN = /^[-+]?(0|[1-9][0-9_]*)$/;
-    YAML_FLOAT_PATTERN = /^[-+]?(?:[0-9][0-9_]*)?\.[0-9_]+(?:[eE][-+]?[0-9]+)?$|^[-+]?[0-9][0-9_]*[eE][-+]?[0-9]+$/;
-    YAML_TIMESTAMP_DATE_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
-    YAML_TIMESTAMP_DATETIME_PATTERN = /^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}[Tt ][0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]*)?([ \t]*(Z|[-+][0-9]{1,2}(?::[0-9]{2})?))?$/;
-    YAML_HEX_PATTERN = /^[-+]?0x[0-9a-fA-F_]+$/;
-    YAML_BINARY_PATTERN = /^[-+]?0b[01_]+$/;
-    YAML_LEADING_ZERO_OCTAL_PATTERN = /^[-+]?0[0-7_]+$/;
-    YAML_INF_PATTERN = /^[-+]?\.(inf|Inf|INF)$/;
-    YAML_NAN_PATTERN = /^\.(nan|NaN|NAN)$/;
-    YAML_SEXAGESIMAL_PATTERN = /^[-+]?[0-9][0-9_]*(:[0-5]?[0-9])+(\.[0-9_]*)?$/;
-    YAML_DEPRECATED_BOOLEAN_WORDS = /* @__PURE__ */ new Set([
-      "y",
-      "Y",
-      "yes",
-      "Yes",
-      "YES",
-      "n",
-      "N",
-      "no",
-      "No",
-      "NO",
-      "on",
-      "On",
-      "ON",
-      "off",
-      "Off",
-      "OFF"
-    ]);
-    FRONTMATTER_KEY_LINE_PATTERN = /^([A-Za-z_][A-Za-z0-9_]*):[ \t]?(.*)$/;
-    FRONTMATTER_LIST_ITEM_PATTERN = /^ {2}- (.*)$/;
-    BACKLOG_DATETIME_PATTERN = /^([0-9]{4})-([0-9]{2})-([0-9]{2}) ([0-9]{2}):([0-9]{2})$/;
-    GENERIC_SENTINEL_LINE_PATTERN = /^<!-- (SECTION:[A-Z][A-Z0-9_]*|COMMENTS|COMMENT|AC|DOD):(BEGIN|END) -->[\t ]*$/;
-    KNOWN_HEADING_LINE_PATTERN = /^## (Description|Acceptance Criteria|Acceptance Criteria \(Optional\)|Definition of Done|Implementation Plan|Implementation Plan \(Optional\)|Implementation Notes|Implementation Notes \(Optional\)|Notes|Notes & Comments \(Optional\)|Comments|Final Summary)\s*$/i;
-    FRONTMATTER_ID_PATTERN = /^([A-Za-z]+)-([0-9]+)$/;
-    DEFAULT_PRIORITY = "normal";
-  }
-});
-
-// ../core/src/file-store-reconcile.ts
-import fs7 from "node:fs";
-import path6 from "node:path";
-function listFilesWithExtension(dir, extension) {
-  return listFileNamesSafe(dir).filter((name) => name.endsWith(extension));
-}
-function statFingerprint(filePath) {
-  try {
-    const stat2 = fs7.statSync(filePath);
-    return `${stat2.mtimeMs}:${stat2.size}`;
-  } catch (err) {
-    if (err.code === "ENOENT") {
-      return void 0;
-    }
-    throw err;
-  }
-}
-function computeFingerprint(dir, extension) {
-  const snapshot = /* @__PURE__ */ new Map();
-  for (const fileName of listFilesWithExtension(dir, extension)) {
-    const fingerprint = statFingerprint(path6.join(dir, fileName));
-    if (fingerprint !== void 0) {
-      snapshot.set(fileName, fingerprint);
-    }
-  }
-  return snapshot;
-}
-function fingerprintsEqual(a, b) {
-  if (a.size !== b.size) {
-    return false;
-  }
-  for (const [fileName, value] of a) {
-    if (b.get(fileName) !== value) {
-      return false;
-    }
-  }
-  return true;
-}
-function cardIdOfRuntimeFile(fileName) {
-  try {
-    return decodeURIComponent(fileName.slice(0, -RUNTIME_EXTENSION.length));
-  } catch {
-    return void 0;
-  }
-}
-function cardIdOf(content, codec) {
-  const uuid = extractTaskfoldSectionUuid(content);
-  if (uuid !== void 0) {
-    return uuid;
-  }
-  try {
-    return codec.parse(content).id;
-  } catch {
-    return void 0;
-  }
-}
-function createTaskfoldExternalChangeReconciler(options) {
-  const { cardsDir, runtimeCardsDir, locksDir, codec } = options;
-  const canWrite = options.canWrite ?? (() => true);
-  let version = 0;
-  let mdSnapshot = /* @__PURE__ */ new Map();
-  let runtimeFingerprint = /* @__PURE__ */ new Map();
-  let orphanIds = /* @__PURE__ */ new Set();
-  let rescanPending = false;
-  function restampUnderLock(cardId, filePath) {
-    try {
-      return tryWithTaskfoldCardLockSync(locksDir, cardId, filePath, (guard) => {
-        const content = readFileIfExists(filePath);
-        if (content === void 0) {
-          return false;
-        }
-        let parsed;
-        try {
-          parsed = codec.parse(content);
-        } catch {
-          return false;
-        }
-        const runtimePath = cardRuntimePath(runtimeCardsDir, cardId);
-        const { runtime, changed } = resolveCardRuntime(content, parsed, readCardRuntime(runtimePath));
-        if (changed) {
-          writeCardRuntime(runtimePath, runtime, guard.assertHeld);
-        }
-        return changed;
-      });
-    } catch (error) {
-      if (isTaskfoldLockConflictError(error)) {
-        return void 0;
-      }
-      throw error;
-    }
-  }
-  function scanAndRestamp() {
-    let external = false;
-    let incomplete = false;
-    let writable;
-    const nextSnapshot = /* @__PURE__ */ new Map();
-    for (const fileName of listFilesWithExtension(cardsDir, CARD_EXTENSION)) {
-      const filePath = path6.join(cardsDir, fileName);
-      const fingerprint = statFingerprint(filePath);
-      const content = readFileIfExists(filePath);
-      if (fingerprint === void 0 || content === void 0) {
-        continue;
-      }
-      const cardId = cardIdOf(content, codec);
-      nextSnapshot.set(fileName, { fingerprint, cardId });
-      if (cardId === void 0) {
-        if (mdSnapshot.get(fileName)?.fingerprint !== fingerprint) {
-          external = true;
-        }
-        continue;
-      }
-      const stored = readCardRuntime(cardRuntimePath(runtimeCardsDir, cardId));
-      if (stored && stored.contentHash === hashCardFileContent(content)) {
-        continue;
-      }
-      writable ??= canWrite();
-      if (!writable) {
-        continue;
-      }
-      const restamped = restampUnderLock(cardId, filePath);
-      if (restamped === void 0) {
-        incomplete = true;
-      } else if (restamped) {
-        external = true;
-      }
-    }
-    const liveIds = new Set([...nextSnapshot.values()].map((entry) => entry.cardId));
-    const nextOrphanIds = /* @__PURE__ */ new Set();
-    for (const fileName of listFilesWithExtension(runtimeCardsDir, RUNTIME_EXTENSION)) {
-      const cardId = cardIdOfRuntimeFile(fileName);
-      if (cardId === void 0 || liveIds.has(cardId)) {
-        continue;
-      }
-      nextOrphanIds.add(cardId);
-      if (!orphanIds.has(cardId)) {
-        external = true;
-      }
-    }
-    orphanIds = nextOrphanIds;
-    mdSnapshot = nextSnapshot;
-    runtimeFingerprint = computeFingerprint(runtimeCardsDir, RUNTIME_EXTENSION);
-    rescanPending = incomplete;
-    return external;
-  }
-  function mdFingerprintUnchanged() {
-    const current = computeFingerprint(cardsDir, CARD_EXTENSION);
-    if (current.size !== mdSnapshot.size) {
-      return false;
-    }
-    for (const [fileName, value] of current) {
-      if (mdSnapshot.get(fileName)?.fingerprint !== value) {
-        return false;
-      }
-    }
-    return true;
-  }
-  scanAndRestamp();
-  return {
-    dataVersion() {
-      if (!rescanPending && mdFingerprintUnchanged() && fingerprintsEqual(computeFingerprint(runtimeCardsDir, RUNTIME_EXTENSION), runtimeFingerprint)) {
-        return version;
-      }
-      if (scanAndRestamp()) {
-        version += 1;
-      }
-      return version;
-    }
-  };
-}
-var CARD_EXTENSION, RUNTIME_EXTENSION;
-var init_file_store_reconcile = __esm({
-  "../core/src/file-store-reconcile.ts"() {
-    "use strict";
-    init_file_store_atomic();
-    init_file_store_card_runtime();
-    init_file_store_locks();
-    init_markdown_card_format();
-    CARD_EXTENSION = ".md";
-    RUNTIME_EXTENSION = ".json";
-  }
-});
-
-// ../core/src/markdown-milestone-format.ts
-function buildTaskfoldMilestoneSectionJson(milestone) {
-  const payload = {
-    uuid: milestone.id,
-    boardId: milestone.boardId,
-    // 完整精度的排序值，同卡片的「决策 4」：frontmatter 的 ordinal 只是四舍五入的整数
-    // 投影，给人看/给未来的排序 UI 用；权威值存在这里。
-    position: milestone.position,
-    // 毫秒精度的创建时间，同卡片（markdown-card-format.ts 的 resolvePreciseTimestamp）。
-    createdAt: milestone.createdAt
-  };
-  if (milestone.color !== void 0) payload.color = milestone.color;
-  if (milestone.completedAt !== void 0) payload.completedAt = milestone.completedAt;
-  if (milestone.archivedAt !== void 0) payload.archivedAt = milestone.archivedAt;
-  return JSON.stringify(payload, null, 2);
-}
-function serializeMarkdownMilestone(doc) {
-  const { milestone } = doc;
-  const frontmatterEntries = [
-    ["title", milestone.title],
-    // state 不校验值域，照抄卡片格式层「决策 7」对 status 的做法。
-    ["state", milestone.state],
-    ["created_date", formatBacklogDateTime(milestone.createdAt)],
-    ["updated_date", formatBacklogDateTime(milestone.updatedAt)],
-    ["ordinal", Math.round(milestone.position)]
-  ];
-  const frontmatterText = stringifyFrontmatterBlock(frontmatterEntries);
-  const bodyParts = [];
-  bodyParts.push(
-    buildSentinelSectionBlock(
-      "Description",
-      "DESCRIPTION",
-      escapeTaskfoldBodyText(milestone.description ?? "")
-    )
-  );
-  if (doc.trailing.trim()) {
-    bodyParts.push(doc.trailing.trim());
-  }
-  bodyParts.push(buildSentinelSectionBlock("Taskfold", "TASKFOLD", buildTaskfoldMilestoneSectionJson(milestone)));
-  const body = bodyParts.filter((part) => part.length > 0).join("\n\n");
-  return `---
-${frontmatterText}
----
-
-${body}
-`;
-}
-function parseMarkdownMilestone(markdown) {
-  const { frontmatter, body } = splitFrontmatter(markdown);
-  const fm = parseFrontmatterBlock(frontmatter);
-  const lines = body.split("\n");
-  const taskfoldBlock = findSectionFamilyBlock(lines, "Taskfold", "TASKFOLD");
-  if (!taskfoldBlock) {
-    throw new Error(
-      "markdown-milestone-format: \u7F3A\u5C11 <!-- SECTION:TASKFOLD:BEGIN/END --> \u533A\u5757\u2014\u2014\u8BE5\u6587\u4EF6\u5C1A\u672A\u88AB Taskfold \u5199\u5165\u8FC7\u3002\u628A\u4E00\u4EFD\u975E Taskfold \u5199\u5165\u7684\u6587\u4EF6\u6536\u7F16\u4E3A\u91CC\u7A0B\u7891\u6587\u4EF6\u4E0D\u5728\u683C\u5F0F\u5C42\u8303\u56F4\u5185\uFF0C\u672C\u51FD\u6570\u5BF9\u6B64\u76F4\u63A5\u629B\u9519\u3002"
-    );
-  }
-  const taskfoldJsonText = lines.slice(taskfoldBlock.beginLineIndex + 1, taskfoldBlock.endLineIndex).join("\n");
-  const payload = JSON.parse(taskfoldJsonText);
-  const title = requiredString(fm, "title");
-  const state = requiredString(fm, "state");
-  const createdAt = resolvePreciseTimestamp(
-    payload.createdAt,
-    parseBacklogDateTime(requiredString(fm, "created_date"))
-  );
-  const updatedDateRaw = stringValue(fm, "updated_date");
-  const updatedAt = updatedDateRaw ? parseBacklogDateTime(updatedDateRaw) : createdAt;
-  const positionFromPayload = typeof payload.position === "number" ? payload.position : void 0;
-  const ordinal = numberValue(fm, "ordinal");
-  const position = positionFromPayload ?? ordinal ?? 0;
-  const legacyId = stringValue(fm, "id");
-  const uuid = typeof payload.uuid === "string" && payload.uuid ? payload.uuid : legacyId && parseCardFrontmatterId(legacyId) ? legacyId : void 0;
-  if (!uuid) {
-    throw new Error("markdown-milestone-format: \u7F3A\u5C11 UUID \u6216\u6709\u6548\u7684\u65E7\u683C\u5F0F id");
-  }
-  const boardId = typeof payload.boardId === "string" && payload.boardId ? payload.boardId : "default";
-  const descriptionBlock = findSectionFamilyBlock(lines, "Description", "DESCRIPTION");
-  const descriptionBody = descriptionBlock ? lines.slice(descriptionBlock.beginLineIndex + 1, descriptionBlock.endLineIndex).join("\n") : "";
-  const milestone = {
-    id: uuid,
-    boardId,
-    title,
-    ...descriptionBody !== "" ? { description: descriptionBody } : {},
-    position,
-    state,
-    createdAt,
-    updatedAt,
-    ...typeof payload.color === "string" ? { color: payload.color } : {},
-    ...typeof payload.completedAt === "number" ? { completedAt: payload.completedAt } : {},
-    ...typeof payload.archivedAt === "number" ? { archivedAt: payload.archivedAt } : {}
-  };
-  const consumedLineIndexes = /* @__PURE__ */ new Set();
-  const markConsumed = (block) => {
-    if (!block) return;
-    for (let i = block.headingLineIndex; i <= block.endLineIndex; i += 1) {
-      consumedLineIndexes.add(i);
-    }
-  };
-  markConsumed(descriptionBlock);
-  markConsumed(taskfoldBlock);
-  const trailing = lines.filter((_line, index) => !consumedLineIndexes.has(index)).join("\n").trim();
-  return { milestone, trailing };
-}
-var init_markdown_milestone_format = __esm({
-  "../core/src/markdown-milestone-format.ts"() {
-    "use strict";
-    init_markdown_card_format();
-  }
-});
-
-// ../core/src/file-store-codec.ts
-function fallbackCardDisplayId(card) {
-  return parseCardFrontmatterId(card.id) ?? { prefix: "CARD", numericId: 0 };
-}
-function createMarkdownCardCodec() {
-  return {
-    serialize(card, previousContent, displayIdHint) {
-      const previous = previousContent === void 0 ? void 0 : parseMarkdownCard(previousContent);
-      const doc = {
-        card,
-        displayId: previous?.displayId ?? displayIdHint ?? fallbackCardDisplayId(card),
-        backlogOnly: previous?.backlogOnly ?? {},
-        descriptionBody: previous?.descriptionBody ?? "",
-        acceptanceCriteriaBody: previous?.acceptanceCriteriaBody,
-        definitionOfDoneBody: previous?.definitionOfDoneBody,
-        trailing: previous?.trailing ?? ""
-      };
-      return serializeMarkdownCard(doc);
-    },
-    parse(content) {
-      const doc = parseMarkdownCard(content);
-      return { ...doc.card, displayId: formatCardDisplayIdText(doc.displayId) };
-    }
-  };
-}
-function createMarkdownMilestoneCodec() {
-  return {
-    serialize(milestone, previousContent) {
-      const previous = previousContent === void 0 ? void 0 : parseMarkdownMilestone(previousContent);
-      const doc = {
-        milestone,
-        trailing: previous?.trailing ?? ""
-      };
-      return serializeMarkdownMilestone(doc);
-    },
-    parse(content) {
-      return parseMarkdownMilestone(content).milestone;
-    }
-  };
-}
-var init_file_store_codec = __esm({
-  "../core/src/file-store-codec.ts"() {
-    "use strict";
-    init_markdown_card_format();
-    init_markdown_milestone_format();
-  }
-});
-
-// ../core/src/file-store-card-id.ts
-import path7 from "node:path";
-function allocateNextOrdinalId(options) {
-  const canonicalPrefix = options.prefix.toUpperCase();
-  let max = 0;
-  for (const dir of options.directories) {
-    for (const fileName of listFileNamesSafe(dir)) {
-      const stem = fileName.slice(0, fileName.length - path7.extname(fileName).length);
-      const parsed = parseCanonicalOrdinalId(filenameIdToken(stem));
-      if (parsed && parsed.prefix === canonicalPrefix) {
-        max = Math.max(max, parsed.number);
-      }
-    }
-  }
-  return `${canonicalPrefix}-${max + 1}`;
-}
-function allocateNextTaskfoldCardId(cardsDir, archiveCardsDir) {
-  return allocateNextOrdinalId({ prefix: "CARD", directories: [cardsDir, archiveCardsDir] });
-}
-var init_file_store_card_id = __esm({
-  "../core/src/file-store-card-id.ts"() {
-    "use strict";
-    init_file_store_atomic();
   }
 });
 
@@ -3832,719 +2539,13 @@ var init_file_store_card_images = __esm({
   }
 });
 
-// ../core/src/file-store-cards.ts
-import path9 from "node:path";
-function assertValidCardPayload(key, value) {
-  if (value.version !== 1 || value.card.id !== key) {
-    throw new Error("invalid taskfold card payload");
-  }
+// ../core/src/workspace-path.ts
+function isAbsoluteWorkspacePath(value) {
+  return value.startsWith("/") || /^[A-Za-z]:[\\/]/.test(value) || /^\\\\[^\\]+\\[^\\]+/.test(value);
 }
-function cardFileName(displayId, title) {
-  return `${displayId.toLowerCase()} - ${sanitizeFilenameSegment(title)}${CARD_EXTENSION2}`;
-}
-function findCardFilePath(cardsDir, id) {
-  for (const fileName of listFileNamesSafe(cardsDir)) {
-    if (!fileName.endsWith(CARD_EXTENSION2)) {
-      continue;
-    }
-    const filePath = path9.join(cardsDir, fileName);
-    const content = readFileIfExists(filePath);
-    if (content === void 0) {
-      continue;
-    }
-    const uuid = extractTaskfoldSectionUuid(content);
-    if (uuid !== void 0 && sameEntityId(uuid, id)) {
-      return filePath;
-    }
-  }
-  return void 0;
-}
-function allocateNewCardFile(cardsDir, archiveCardsDir, card) {
-  const displayIdText = allocateNextTaskfoldCardId(cardsDir, archiveCardsDir);
-  const displayId = parseCardFrontmatterId(displayIdText);
-  if (!displayId) {
-    throw new Error(`taskfold file store: \u5206\u914D\u5668\u8FD4\u56DE\u4E86\u65E0\u6CD5\u89E3\u6790\u7684\u5C55\u793A ID "${displayIdText}"`);
-  }
-  return { path: path9.join(cardsDir, cardFileName(displayIdText, card.title)), displayId };
-}
-function readCardStateFromContent(content, codec, runtimeCardsDir, key) {
-  const parsed = codec.parse(content);
-  const stored = readCardRuntime(cardRuntimePath(runtimeCardsDir, key ?? parsed.id));
-  const { runtime, changed } = resolveCardRuntime(content, parsed, stored);
-  return {
-    content,
-    card: mergeCardRuntime(parsed, stored, runtime.revision),
-    runtime,
-    runtimeChanged: changed
-  };
-}
-function readCardState(filePath, codec, runtimeCardsDir, key) {
-  const content = readFileIfExists(filePath);
-  return content === void 0 ? void 0 : readCardStateFromContent(content, codec, runtimeCardsDir, key);
-}
-function writeCard(cardsDir, archiveCardsDir, runtimeCardsDir, value, codec, existingPath, guard, previousContent) {
-  const { mdCard, fields } = splitCardRuntime(value.card);
-  let written;
-  if (existingPath) {
-    const baseline = previousContent ?? readFileIfExists(existingPath);
-    const unchanged = baseline !== void 0 && codec.serialize({ ...mdCard, updatedAt: codec.parse(baseline).updatedAt }, baseline) === baseline;
-    if (unchanged) {
-      written = { path: existingPath, content: baseline };
-    } else {
-      const content = codec.serialize(mdCard, baseline);
-      writeFileAtomic(existingPath, content, void 0, guard.assertHeld);
-      written = { path: existingPath, content };
-    }
-  } else {
-    const { path: newPath, displayId } = allocateNewCardFile(cardsDir, archiveCardsDir, value.card);
-    const content = codec.serialize(mdCard, previousContent, displayId);
-    writeFileAtomic(newPath, content, void 0, guard.assertHeld);
-    written = { path: newPath, content };
-  }
-  writeCardRuntime(
-    cardRuntimePath(runtimeCardsDir, value.card.id),
-    {
-      version: 1,
-      revision: value.card.revision,
-      contentHash: hashCardFileContent(written.content),
-      updatedAt: value.card.updatedAt,
-      fields
-    },
-    guard.assertHeld
-  );
-  return written;
-}
-function createTaskfoldFileCardStore(options) {
-  const { cardsDir, archiveCardsDir, attachmentsDir, codec, locksDir, runtimeCardsDir } = options;
-  async function overwriteExistingCard(key, filePath, value) {
-    await withTaskfoldCardLock(locksDir, key, filePath, (guard) => {
-      const current = readCardState(filePath, codec, runtimeCardsDir, key);
-      if (current) {
-        value.card.revision = Math.max(value.card.revision, current.runtime.revision + 1);
-      }
-      writeCard(cardsDir, archiveCardsDir, runtimeCardsDir, value, codec, filePath, guard, current?.content);
-    });
-  }
-  return {
-    async register(key, value) {
-      assertValidCardPayload(key, value);
-      const existingPath = findCardFilePath(cardsDir, key);
-      if (existingPath) {
-        await overwriteExistingCard(key, existingPath, value);
-        return;
-      }
-      const racedPath = await withTaskfoldGlobalLock(locksDir, (guard) => {
-        const raced = findCardFilePath(cardsDir, key);
-        if (raced) {
-          return raced;
-        }
-        writeCard(cardsDir, archiveCardsDir, runtimeCardsDir, value, codec, void 0, guard);
-        return void 0;
-      });
-      if (racedPath) {
-        await overwriteExistingCard(key, racedPath, value);
-      }
-    },
-    async lookup(key) {
-      const filePath = findCardFilePath(cardsDir, key);
-      if (!filePath) {
-        return void 0;
-      }
-      const state = readCardState(filePath, codec, runtimeCardsDir, key);
-      return state ? { version: 1, card: state.card } : void 0;
-    },
-    async delete(key) {
-      const filePath = findCardFilePath(cardsDir, key);
-      if (!filePath) {
-        return false;
-      }
-      const card = await withTaskfoldCardLock(locksDir, key, filePath, (guard) => {
-        const current = readCardState(filePath, codec, runtimeCardsDir, key)?.card;
-        guard.assertHeld();
-        if (!removeFileIfExists(filePath)) {
-          return void 0;
-        }
-        removeCardRuntime(cardRuntimePath(runtimeCardsDir, key));
-        return { card: current };
-      });
-      if (!card) {
-        return false;
-      }
-      for (const attachment of card.card?.metadata?.attachments ?? []) {
-        removeFileIfExists(path9.join(attachmentsDir, attachment.id));
-      }
-      removeTaskfoldCardImageDir(attachmentsDir, key);
-      return true;
-    },
-    async entries() {
-      const results = [];
-      for (const fileName of listFileNamesSafe(cardsDir)) {
-        if (!fileName.endsWith(CARD_EXTENSION2)) {
-          continue;
-        }
-        const filePath = path9.join(cardsDir, fileName);
-        const content = readFileIfExists(filePath);
-        if (content === void 0) {
-          continue;
-        }
-        let card;
-        try {
-          card = readCardStateFromContent(content, codec, runtimeCardsDir).card;
-        } catch (error) {
-          console.warn(
-            `taskfold file store: \u8DF3\u8FC7\u65E0\u6CD5\u89E3\u6790\u7684\u5361\u7247\u6587\u4EF6 "${fileName}": ${error.message}`
-          );
-          continue;
-        }
-        results.push({ key: card.id, value: { version: 1, card } });
-      }
-      return results;
-    },
-    async compareAndSwap(key, expectedRevision, value, onReject) {
-      assertValidCardPayload(key, value);
-      const filePath = findCardFilePath(cardsDir, key);
-      if (!filePath) {
-        onReject?.("missing");
-        return false;
-      }
-      try {
-        return await withTaskfoldCardLock(locksDir, key, filePath, (guard) => {
-          const current = readCardState(filePath, codec, runtimeCardsDir, key);
-          if (current === void 0) {
-            onReject?.("missing");
-            return false;
-          }
-          if (current.runtimeChanged) {
-            writeCardRuntime(cardRuntimePath(runtimeCardsDir, key), current.runtime, guard.assertHeld);
-          }
-          if (current.runtime.revision !== expectedRevision) {
-            onReject?.("revision");
-            return false;
-          }
-          writeCard(cardsDir, archiveCardsDir, runtimeCardsDir, value, codec, filePath, guard, current.content);
-          return true;
-        });
-      } catch (error) {
-        if (isTaskfoldLockConflictError(error)) {
-          onReject?.(error instanceof TaskfoldLockTimeoutError ? "lock-timeout" : "lock-compromised");
-          return false;
-        }
-        throw error;
-      }
-    },
-    async registerIfAbsent(key, value) {
-      assertValidCardPayload(key, value);
-      if (findCardFilePath(cardsDir, key)) {
-        return false;
-      }
-      return await withTaskfoldGlobalLock(locksDir, (guard) => {
-        if (findCardFilePath(cardsDir, key)) {
-          return false;
-        }
-        const { path: newPath, displayId } = allocateNewCardFile(cardsDir, archiveCardsDir, value.card);
-        const { mdCard, fields } = splitCardRuntime(value.card);
-        const content = codec.serialize(mdCard, void 0, displayId);
-        guard.assertHeld();
-        const created = createFileExclusive(newPath, content);
-        if (created) {
-          writeCardRuntime(
-            cardRuntimePath(runtimeCardsDir, key),
-            {
-              version: 1,
-              revision: value.card.revision,
-              contentHash: hashCardFileContent(content),
-              updatedAt: value.card.updatedAt,
-              fields
-            },
-            guard.assertHeld
-          );
-        }
-        return created;
-      });
-    }
-  };
-}
-var CARD_EXTENSION2;
-var init_file_store_cards = __esm({
-  "../core/src/file-store-cards.ts"() {
+var init_workspace_path = __esm({
+  "../core/src/workspace-path.ts"() {
     "use strict";
-    init_file_store_atomic();
-    init_file_store_card_id();
-    init_file_store_card_images();
-    init_file_store_card_runtime();
-    init_file_store_locks();
-    init_markdown_card_format();
-    CARD_EXTENSION2 = ".md";
-  }
-});
-
-// ../core/src/file-store-project-paths.ts
-import path10 from "node:path";
-function projectPath(root, value, direction) {
-  if (direction === "read") {
-    if (!value.startsWith("./")) return value;
-    const resolved = path10.resolve(root, value);
-    const relative2 = path10.relative(root, resolved);
-    if (relative2 === ".." || relative2.startsWith(`..${path10.sep}`)) {
-      throw new Error("project-relative path escapes the project root.");
-    }
-    return resolved;
-  }
-  if (!path10.isAbsolute(value)) return value;
-  const relative = path10.relative(root, value);
-  return relative !== ".." && !relative.startsWith(`..${path10.sep}`) ? `./${relative.split(path10.sep).join("/")}` : value;
-}
-function mapCardProjectPaths(root, card, direction) {
-  const references = card.sourceReferences?.map((reference) => ({
-    ...reference,
-    target: projectPath(root, reference.target, direction)
-  }));
-  const automation = card.metadata?.automation;
-  const workspace = automation?.workspace;
-  return {
-    ...card,
-    ...references ? { sourceReferences: references } : {},
-    ...workspace ? {
-      metadata: {
-        ...card.metadata,
-        automation: {
-          ...automation,
-          workspace: {
-            ...workspace,
-            ...workspace.path ? { path: projectPath(root, workspace.path, direction) } : {},
-            ...workspace.sourcePath ? { sourcePath: projectPath(root, workspace.sourcePath, direction) } : {}
-          }
-        }
-      }
-    } : {}
-  };
-}
-function mapDocumentProjectPath(root, document, direction) {
-  return document.type === "path" && document.target ? { ...document, target: projectPath(root, document.target, direction) } : document;
-}
-function withProjectPaths(codec, root) {
-  return {
-    parse: (content) => mapCardProjectPaths(root, codec.parse(content), "read"),
-    serialize: (card, previousContent, displayIdHint) => codec.serialize(mapCardProjectPaths(root, card, "write"), previousContent, displayIdHint)
-  };
-}
-var init_file_store_project_paths = __esm({
-  "../core/src/file-store-project-paths.ts"() {
-    "use strict";
-  }
-});
-
-// ../core/src/file-store-cas.ts
-function unsupportedTaskfoldCompareAndSwap(_key, _expectedRevision, _value, onReject) {
-  onReject?.("unsupported");
-  return Promise.resolve(false);
-}
-var init_file_store_cas = __esm({
-  "../core/src/file-store-cas.ts"() {
-    "use strict";
-  }
-});
-
-// ../core/src/file-store-milestones.ts
-import fs9 from "node:fs";
-import path11 from "node:path";
-import { createHash as createHash2 } from "node:crypto";
-function milestoneFileStem(title) {
-  let stem = "";
-  for (const char of sanitizeFilenameSegment(title)) {
-    if (Buffer.byteLength(stem + char) > 140) break;
-    stem += char;
-  }
-  stem = stem.replace(/[. ]+$/, "") || "untitled";
-  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem) ? `_${stem}` : stem;
-}
-function collisionToken(id) {
-  return /^[0-9a-f]{8}-[0-9a-f-]+$/i.test(id) ? id.replaceAll("-", "").toLowerCase() : createHash2("sha256").update(id).digest("hex");
-}
-function selectMilestoneFileName(milestone, occupied, existingName, previousTitle) {
-  const stem = milestoneFileStem(milestone.title);
-  const token = collisionToken(milestone.id);
-  const candidates = [`${stem}.md`];
-  for (let length = 8; length <= token.length; length += 4) {
-    candidates.push(`${stem} - ${token.slice(0, length)}.md`);
-  }
-  if (previousTitle === milestone.title && existingName && candidates.includes(existingName)) {
-    return existingName;
-  }
-  const occupiedFolded = new Set([...occupied].filter((name) => name !== existingName).map((name) => name.toLowerCase()));
-  const available = candidates.find((name) => !occupiedFolded.has(name.toLowerCase()));
-  if (!available) throw new Error(`\u65E0\u6CD5\u4E3A\u9636\u6BB5\u5206\u914D\u4E0D\u51B2\u7A81\u7684\u6587\u4EF6\u540D\uFF1A${milestone.title}`);
-  return available;
-}
-function findMilestoneFilePath(milestonesDir, id, codec) {
-  for (const fileName of listFileNamesSafe(milestonesDir)) {
-    if (!fileName.endsWith(MILESTONE_EXTENSION)) continue;
-    const filePath = path11.join(milestonesDir, fileName);
-    const content = readFileIfExists(filePath);
-    if (content === void 0) continue;
-    try {
-      if (sameEntityId(codec.parse(content).id, id)) return filePath;
-    } catch {
-    }
-  }
-  return void 0;
-}
-function writeTaskfoldMilestoneFile(options) {
-  const { milestonesDir, milestone, codec, existingPath, guard } = options;
-  const baseline = existingPath ? readFileIfExists(existingPath) : void 0;
-  const content = codec.serialize(milestone, baseline);
-  const fileName = selectMilestoneFileName(
-    milestone,
-    new Set(fs9.readdirSync(milestonesDir)),
-    existingPath && path11.basename(existingPath),
-    baseline === void 0 ? void 0 : codec.parse(baseline).title
-  );
-  const target = path11.join(milestonesDir, fileName);
-  guard.assertHeld();
-  if (!existingPath) {
-    if (!createFileExclusive(target, content)) throw new Error(`\u9636\u6BB5\u6587\u4EF6\u5DF2\u5B58\u5728\uFF1A${target}`);
-    return;
-  }
-  if (existingPath !== target) {
-    if (fs9.existsSync(target)) throw new Error(`\u9636\u6BB5\u6587\u4EF6\u5DF2\u5B58\u5728\uFF1A${target}`);
-    fs9.renameSync(existingPath, target);
-  }
-  writeFileAtomic(target, content, void 0, guard.assertHeld);
-}
-function createTaskfoldFileMilestoneStore(options) {
-  const { milestonesDir, codec, locksDir, configPath } = options;
-  return {
-    async register(key, value) {
-      if (value.version !== 1 || value.milestone.id !== key) throw new Error("invalid taskfold milestone payload");
-      await withTaskfoldGlobalLock(locksDir, (guard) => {
-        const existingPath = findMilestoneFilePath(milestonesDir, key, codec);
-        upgradeTaskfoldFormatVersion(configPath, guard.assertHeld);
-        writeTaskfoldMilestoneFile({ milestonesDir, milestone: value.milestone, codec, existingPath, guard });
-      });
-    },
-    async lookup(key) {
-      const filePath = findMilestoneFilePath(milestonesDir, key, codec);
-      const content = filePath ? readFileIfExists(filePath) : void 0;
-      return content === void 0 ? void 0 : { version: 1, milestone: codec.parse(content) };
-    },
-    async delete(key) {
-      return await withTaskfoldGlobalLock(locksDir, (guard) => {
-        assertTaskfoldFormatWritable(configPath);
-        const filePath = findMilestoneFilePath(milestonesDir, key, codec);
-        guard.assertHeld();
-        return filePath ? removeFileIfExists(filePath) : false;
-      });
-    },
-    async entries() {
-      const results = [];
-      for (const fileName of listFileNamesSafe(milestonesDir)) {
-        if (!fileName.endsWith(MILESTONE_EXTENSION)) {
-          continue;
-        }
-        const filePath = path11.join(milestonesDir, fileName);
-        const content = readFileIfExists(filePath);
-        if (content === void 0) {
-          continue;
-        }
-        let milestone;
-        try {
-          milestone = codec.parse(content);
-        } catch (error) {
-          console.warn(
-            `taskfold file store: \u8DF3\u8FC7\u65E0\u6CD5\u89E3\u6790\u7684\u91CC\u7A0B\u7891\u6587\u4EF6 "${fileName}": ${error.message}`
-          );
-          continue;
-        }
-        results.push({ key: milestone.id, value: { version: 1, milestone } });
-      }
-      return results;
-    },
-    // 没有条件写的调用方（需求/16 R1 只要求卡片）；显式拒绝，绝不静默穿透成无条件写。
-    compareAndSwap: unsupportedTaskfoldCompareAndSwap
-  };
-}
-var MILESTONE_EXTENSION;
-var init_file_store_milestones = __esm({
-  "../core/src/file-store-milestones.ts"() {
-    "use strict";
-    init_file_store_cas();
-    init_file_store_atomic();
-    init_file_store_format();
-    init_file_store_locks();
-    MILESTONE_EXTENSION = ".md";
-  }
-});
-
-// ../core/src/file-store-documents.ts
-import path12 from "node:path";
-function assertValidDocumentPayload(key, value) {
-  if (value.version !== 1 || value.document.id !== key) {
-    throw new Error("invalid taskfold project document payload");
-  }
-}
-function documentFileName(document) {
-  return `${document.key}${DOCUMENT_EXTENSION}`;
-}
-function readDocumentAt(filePath, projectRoot) {
-  const content = readFileIfExists(filePath);
-  if (content === void 0) {
-    return void 0;
-  }
-  return mapDocumentProjectPath(projectRoot, JSON.parse(content), "read");
-}
-function listDocumentFiles(documentsDir) {
-  return listFileNamesSafe(documentsDir).filter(
-    (fileName) => fileName.endsWith(DOCUMENT_EXTENSION)
-  );
-}
-function findDocumentFilePathById(documentsDir, projectRoot, id) {
-  for (const fileName of listDocumentFiles(documentsDir)) {
-    const filePath = path12.join(documentsDir, fileName);
-    if (readDocumentAt(filePath, projectRoot)?.id === id) {
-      return filePath;
-    }
-  }
-  return void 0;
-}
-function createTaskfoldFileDocumentStore(options) {
-  const { documentsDir, projectRoot } = options;
-  return {
-    async register(key, value) {
-      assertValidDocumentPayload(key, value);
-      const existingPath = findDocumentFilePathById(documentsDir, projectRoot, key);
-      const newPath = path12.join(documentsDir, documentFileName(value.document));
-      writeFileAtomic(newPath, JSON.stringify(mapDocumentProjectPath(projectRoot, value.document, "write"), null, 2));
-      if (existingPath && existingPath !== newPath) {
-        removeFileIfExists(existingPath);
-      }
-    },
-    async lookup(key) {
-      const filePath = findDocumentFilePathById(documentsDir, projectRoot, key);
-      if (!filePath) {
-        return void 0;
-      }
-      const document = readDocumentAt(filePath, projectRoot);
-      return document ? { version: 1, document } : void 0;
-    },
-    async delete(key) {
-      const filePath = findDocumentFilePathById(documentsDir, projectRoot, key);
-      return filePath ? removeFileIfExists(filePath) : false;
-    },
-    async entries() {
-      const results = [];
-      for (const fileName of listDocumentFiles(documentsDir)) {
-        const document = readDocumentAt(path12.join(documentsDir, fileName), projectRoot);
-        if (document) {
-          results.push({ key: document.id, value: { version: 1, document } });
-        }
-      }
-      return results;
-    },
-    // 没有条件写的调用方（需求/16 R1 只要求卡片）；显式拒绝，绝不静默穿透成无条件写。
-    compareAndSwap: unsupportedTaskfoldCompareAndSwap
-  };
-}
-var DOCUMENT_EXTENSION;
-var init_file_store_documents = __esm({
-  "../core/src/file-store-documents.ts"() {
-    "use strict";
-    init_file_store_cas();
-    init_file_store_project_paths();
-    init_file_store_atomic();
-    DOCUMENT_EXTENSION = ".json";
-  }
-});
-
-// ../core/src/file-store-subscriptions.ts
-import path13 from "node:path";
-function assertValidSubscriptionPayload(key, value) {
-  if (value.version !== 1 || value.subscription.id !== key) {
-    throw new Error("invalid taskfold notification subscription payload");
-  }
-}
-function subscriptionFilePath(subscriptionsDir, id) {
-  return path13.join(subscriptionsDir, `${id}${SUBSCRIPTION_EXTENSION}`);
-}
-function createTaskfoldFileSubscriptionStore(options) {
-  const { subscriptionsDir } = options;
-  return {
-    async register(key, value) {
-      assertValidSubscriptionPayload(key, value);
-      writeFileAtomic(
-        subscriptionFilePath(subscriptionsDir, key),
-        JSON.stringify(value.subscription, null, 2)
-      );
-    },
-    async lookup(key) {
-      const content = readFileIfExists(subscriptionFilePath(subscriptionsDir, key));
-      return content === void 0 ? void 0 : { version: 1, subscription: JSON.parse(content) };
-    },
-    async delete(key) {
-      return removeFileIfExists(subscriptionFilePath(subscriptionsDir, key));
-    },
-    async entries() {
-      const results = [];
-      for (const fileName of listFileNamesSafe(subscriptionsDir)) {
-        if (!fileName.endsWith(SUBSCRIPTION_EXTENSION)) {
-          continue;
-        }
-        const content = readFileIfExists(path13.join(subscriptionsDir, fileName));
-        if (content !== void 0) {
-          const subscription = JSON.parse(content);
-          results.push({ key: subscription.id, value: { version: 1, subscription } });
-        }
-      }
-      return results;
-    },
-    // 没有条件写的调用方（需求/16 R1 只要求卡片）；显式拒绝，绝不静默穿透成无条件写。
-    compareAndSwap: unsupportedTaskfoldCompareAndSwap
-  };
-}
-var SUBSCRIPTION_EXTENSION;
-var init_file_store_subscriptions = __esm({
-  "../core/src/file-store-subscriptions.ts"() {
-    "use strict";
-    init_file_store_cas();
-    init_file_store_atomic();
-    SUBSCRIPTION_EXTENSION = ".json";
-  }
-});
-
-// ../core/src/file-store-attachments.ts
-import path14 from "node:path";
-function assertValidAttachmentPayload(key, value) {
-  if (value.version !== 1 || value.attachment.id !== key) {
-    throw new Error("invalid taskfold attachment payload");
-  }
-}
-function findAttachmentMetadata(cardsDir, cardCodec, attachmentId) {
-  for (const fileName of listFileNamesSafe(cardsDir)) {
-    if (!fileName.endsWith(".md")) {
-      continue;
-    }
-    const content = readBufferIfExists(path14.join(cardsDir, fileName))?.toString("utf8");
-    if (content === void 0) {
-      continue;
-    }
-    let card;
-    try {
-      card = cardCodec.parse(content);
-    } catch {
-      continue;
-    }
-    const match = card.metadata?.attachments?.find((attachment) => attachment.id === attachmentId);
-    if (match) {
-      return match;
-    }
-  }
-  return void 0;
-}
-function createTaskfoldFileAttachmentStore(options) {
-  const { attachmentsDir, cardsDir, cardCodec } = options;
-  function blobPath(id) {
-    return path14.join(attachmentsDir, id);
-  }
-  function lookupJoined(id) {
-    const blob = readBufferIfExists(blobPath(id));
-    if (!blob) {
-      return void 0;
-    }
-    const attachment = findAttachmentMetadata(cardsDir, cardCodec, id);
-    if (!attachment) {
-      return void 0;
-    }
-    return { version: 1, attachment, contentBase64: blobToBase64(blob) };
-  }
-  return {
-    async register(key, value) {
-      assertValidAttachmentPayload(key, value);
-      writeFileAtomic(blobPath(key), asBlobContent(value.contentBase64));
-    },
-    async lookup(key) {
-      return lookupJoined(key);
-    },
-    async delete(key) {
-      return removeFileIfExists(blobPath(key));
-    },
-    async entries() {
-      const results = [];
-      for (const id of listFileNamesSafe(attachmentsDir)) {
-        const joined = lookupJoined(id);
-        if (joined) {
-          results.push({ key: id, value: joined });
-        }
-      }
-      return results;
-    },
-    // 没有条件写的调用方（需求/16 R1 只要求卡片）；显式拒绝，绝不静默穿透成无条件写。
-    compareAndSwap: unsupportedTaskfoldCompareAndSwap
-  };
-}
-var init_file_store_attachments = __esm({
-  "../core/src/file-store-attachments.ts"() {
-    "use strict";
-    init_file_store_cas();
-    init_file_store_atomic();
-  }
-});
-
-// ../core/src/file-store-boards.ts
-function assertValidBoardPayload(key, value) {
-  if (value.version !== 1 || value.board.id !== key) {
-    throw new Error("invalid taskfold board payload");
-  }
-}
-function readRegistry(projectsJsonPath) {
-  const content = readFileIfExists(projectsJsonPath);
-  if (content === void 0) {
-    return {};
-  }
-  try {
-    const parsed = JSON.parse(content);
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-function writeRegistry(projectsJsonPath, registry) {
-  writeFileAtomic(projectsJsonPath, JSON.stringify(registry, null, 2));
-}
-function createTaskfoldFileBoardStore(options) {
-  const { projectsJsonPath } = options;
-  return {
-    async register(key, value) {
-      assertValidBoardPayload(key, value);
-      const registry = readRegistry(projectsJsonPath);
-      registry[key] = value;
-      writeRegistry(projectsJsonPath, registry);
-    },
-    async lookup(key) {
-      return readRegistry(projectsJsonPath)[key];
-    },
-    async delete(key) {
-      const registry = readRegistry(projectsJsonPath);
-      if (!(key in registry)) {
-        return false;
-      }
-      delete registry[key];
-      writeRegistry(projectsJsonPath, registry);
-      return true;
-    },
-    async entries() {
-      return Object.entries(readRegistry(projectsJsonPath)).map(([key, value]) => ({
-        key,
-        value
-      }));
-    },
-    // 没有条件写的调用方（需求/16 R1 只要求卡片）；显式拒绝，绝不静默穿透成无条件写。
-    compareAndSwap: unsupportedTaskfoldCompareAndSwap
-  };
-}
-var init_file_store_boards = __esm({
-  "../core/src/file-store-boards.ts"() {
-    "use strict";
-    init_file_store_cas();
-    init_file_store_atomic();
   }
 });
 
@@ -4729,410 +2730,6 @@ var init_status_registry = __esm({
   }
 });
 
-// ../core/src/file-store-statuses.ts
-import fs10 from "node:fs";
-import path15 from "node:path";
-function unquote(raw) {
-  const value = raw.trim();
-  if (value.startsWith('"')) {
-    const match = /^("(?:[^"\\]|\\.)*")\s*(#.*)?$/.exec(value);
-    if (match) {
-      try {
-        const parsed = JSON.parse(match[1]);
-        if (typeof parsed === "string") return parsed;
-      } catch {
-      }
-    }
-    throw new TaskfoldStatusConfigError(`cannot parse quoted value ${value}.`);
-  }
-  if (value.startsWith("'")) {
-    const match = /^'((?:[^']|'')*)'\s*(#.*)?$/.exec(value);
-    if (match) return match[1].replaceAll("''", "'");
-    throw new TaskfoldStatusConfigError(`cannot parse quoted value ${value}.`);
-  }
-  return value.replace(/\s+#.*$/, "").trim();
-}
-function findStatusesBlock(lines) {
-  const start = lines.findIndex((line) => STATUSES_KEY.test(line));
-  if (start === -1) return void 0;
-  let end = start + 1;
-  while (end < lines.length && !TOP_LEVEL_KEY.test(lines[end])) {
-    end += 1;
-  }
-  while (end > start + 1 && /^\s*(#.*)?$/.test(lines[end - 1])) {
-    end -= 1;
-  }
-  return { start, end };
-}
-function parseStatusesBlock(blockLines) {
-  const items = [];
-  for (const line of blockLines) {
-    if (/^\s*(#.*)?$/.test(line)) continue;
-    const item = /^\s*-\s+([A-Za-z_]+):\s*(.*)$/.exec(line);
-    if (item) {
-      items.push({ [item[1]]: unquote(item[2]) });
-      continue;
-    }
-    const field = /^\s+([A-Za-z_]+):\s*(.*)$/.exec(line);
-    if (field && items.length > 0) {
-      items[items.length - 1][field[1]] = unquote(field[2]);
-      continue;
-    }
-    throw new TaskfoldStatusConfigError(`unsupported line in statuses: ${line.trim()}`);
-  }
-  return items;
-}
-function parseTaskfoldStatusesConfig(content) {
-  const lines = content.split(/\r?\n/);
-  const block = findStatusesBlock(lines);
-  if (!block) return void 0;
-  const header = lines[block.start];
-  if (!/^statuses:\s*(#.*)?$/.test(header)) {
-    throw new TaskfoldStatusConfigError("inline values are not supported; use a block list.");
-  }
-  return validateStatusDefinitions(parseStatusesBlock(lines.slice(block.start + 1, block.end)));
-}
-function renderStatusesBlock(definitions) {
-  const lines = ["statuses:"];
-  for (const definition of definitions) {
-    lines.push(`  - id: ${definition.id}`);
-    if (definition.name !== void 0) lines.push(`    name: ${JSON.stringify(definition.name)}`);
-    lines.push(`    category: ${definition.category}`);
-    if (definition.color !== void 0) lines.push(`    color: ${JSON.stringify(definition.color)}`);
-    if (definition.role !== void 0) lines.push(`    role: ${definition.role}`);
-    if (definition.default) lines.push("    default: true");
-  }
-  return lines;
-}
-function renderTaskfoldStatusesConfig(content, definitions) {
-  const lines = content.length === 0 ? [] : content.replace(/\n$/, "").split(/\r?\n/);
-  const block = findStatusesBlock(lines);
-  const rendered = renderStatusesBlock(definitions);
-  if (block) {
-    lines.splice(block.start, block.end - block.start, ...rendered);
-  } else {
-    lines.push(...rendered);
-  }
-  return `${lines.join("\n")}
-`;
-}
-function createTaskfoldFileStatusConfigStore(options) {
-  const { configPath, locksDir } = options;
-  const dataDir = path15.dirname(configPath);
-  let cache;
-  const stampOf = () => {
-    try {
-      const stat2 = fs10.statSync(configPath);
-      return `${stat2.mtimeMs}:${stat2.size}`;
-    } catch {
-      return "missing";
-    }
-  };
-  return {
-    read() {
-      const stamp = stampOf();
-      if (cache && cache.stamp === stamp) {
-        return cache.value ? structuredClone(cache.value) : void 0;
-      }
-      const content = readFileIfExists(configPath);
-      const value = content === void 0 ? void 0 : parseTaskfoldStatusesConfig(content);
-      cache = { stamp, value };
-      return value ? structuredClone(value) : void 0;
-    },
-    async write(definitions) {
-      const validated = validateStatusDefinitions(definitions);
-      assertTaskfoldFormatWritable(configPath);
-      await withTaskfoldGlobalLock(locksDir, (guard) => {
-        upgradeTaskfoldFormatVersion(configPath, guard.assertHeld, TASKFOLD_STATUS_MODEL_FORMAT_VERSION);
-        const existing = readFileIfExists(configPath) ?? "";
-        writeFileAtomic(configPath, renderTaskfoldStatusesConfig(existing, validated), void 0, guard.assertHeld);
-      });
-      cache = void 0;
-      return validated;
-    },
-    async backup(label) {
-      const safeLabel = label.replace(/[^A-Za-z0-9._-]/g, "-");
-      const base = path15.join(dataDir, ".runtime", `backup-${safeLabel}`);
-      let target = base;
-      for (let attempt = 2; fs10.existsSync(target); attempt += 1) {
-        target = `${base}-${attempt}`;
-      }
-      fs10.mkdirSync(target, { recursive: true, mode: 448 });
-      for (const entry of BACKUP_ENTRIES) {
-        const from = path15.join(dataDir, entry);
-        if (fs10.existsSync(from)) {
-          fs10.cpSync(from, path15.join(target, entry), { recursive: true, preserveTimestamps: true });
-        }
-      }
-      return target;
-    }
-  };
-}
-function needsStatusModelFormat(value) {
-  const card = value?.card;
-  return Boolean(
-    card && (!LEGACY_STATUS_IDS.has(card.status) || card.metadata?.blocked || card.metadata?.dispatchReady)
-  );
-}
-function upgradeFormatForStatusModelWrites(options, store) {
-  const { configPath, locksDir } = options;
-  const ensure = async (value) => {
-    if (!needsStatusModelFormat(value) || taskfoldFormatVersionAtLeast(configPath, TASKFOLD_STATUS_MODEL_FORMAT_VERSION)) {
-      return;
-    }
-    assertTaskfoldFormatWritable(configPath);
-    await withTaskfoldGlobalLock(locksDir, (guard) => {
-      upgradeTaskfoldFormatVersion(configPath, guard.assertHeld, TASKFOLD_STATUS_MODEL_FORMAT_VERSION);
-    });
-  };
-  return {
-    ...store,
-    register: async (key, value) => {
-      await ensure(value);
-      await store.register(key, value);
-    },
-    compareAndSwap: async (key, expectedRevision, value, onReject) => {
-      await ensure(value);
-      return await store.compareAndSwap(key, expectedRevision, value, onReject);
-    },
-    ...store.registerIfAbsent ? {
-      registerIfAbsent: async (key, value) => {
-        await ensure(value);
-        return await store.registerIfAbsent(key, value);
-      }
-    } : {}
-  };
-}
-var STATUSES_KEY, TOP_LEVEL_KEY, BACKUP_ENTRIES, LEGACY_STATUS_IDS;
-var init_file_store_statuses = __esm({
-  "../core/src/file-store-statuses.ts"() {
-    "use strict";
-    init_file_store_atomic();
-    init_file_store_format();
-    init_file_store_locks();
-    init_status_registry();
-    STATUSES_KEY = /^statuses:/;
-    TOP_LEVEL_KEY = /^[^\s#-][^:]*:/;
-    BACKUP_ENTRIES = ["cards", "milestones", "config.yml", path15.join(".runtime", "cards")];
-    LEGACY_STATUS_IDS = new Set(LEGACY_TASKFOLD_STATUSES.map((status) => status.id));
-  }
-});
-
-// ../core/src/file-store-questions-format.ts
-function needsQuestionsFormat(value) {
-  const questions = value?.card?.metadata?.questions;
-  return Array.isArray(questions) && questions.length > 0;
-}
-function upgradeFormatForQuestionWrites(options, store) {
-  const { configPath, locksDir } = options;
-  const ensure = async (value) => {
-    if (!needsQuestionsFormat(value) || taskfoldFormatVersionAtLeast(configPath, TASKFOLD_QUESTIONS_FORMAT_VERSION)) {
-      return;
-    }
-    assertTaskfoldFormatWritable(configPath);
-    await withTaskfoldGlobalLock(locksDir, (guard) => {
-      upgradeTaskfoldFormatVersion(configPath, guard.assertHeld, TASKFOLD_QUESTIONS_FORMAT_VERSION);
-    });
-  };
-  return {
-    ...store,
-    register: async (key, value) => {
-      await ensure(value);
-      await store.register(key, value);
-    },
-    compareAndSwap: async (key, expectedRevision, value, onReject) => {
-      await ensure(value);
-      return await store.compareAndSwap(key, expectedRevision, value, onReject);
-    },
-    ...store.registerIfAbsent ? {
-      registerIfAbsent: async (key, value) => {
-        await ensure(value);
-        return await store.registerIfAbsent(key, value);
-      }
-    } : {}
-  };
-}
-var init_file_store_questions_format = __esm({
-  "../core/src/file-store-questions-format.ts"() {
-    "use strict";
-    init_file_store_format();
-    init_file_store_locks();
-  }
-});
-
-// ../core/src/file-store.ts
-import path16 from "node:path";
-function createTaskfoldFileStores(options) {
-  const layout = resolveTaskfoldFileStoreLayout({
-    dataDir: resolveTaskfoldMainCheckoutPath(options.dataDir),
-    ...options.pluginDir === void 0 ? {} : { pluginDir: options.pluginDir }
-  });
-  const projectRoot = path16.basename(layout.dataDir) === ".taskfold" ? path16.dirname(layout.dataDir) : layout.dataDir;
-  const canWrite = () => isTaskfoldFormatWritable(layout.configPath);
-  const assertWritable = () => assertTaskfoldFormatWritable(layout.configPath);
-  const writableAtOpen = canWrite();
-  if (writableAtOpen) {
-    ensureTaskfoldDataDirectories(layout);
-    ensureTaskfoldFormatVersion(layout.configPath);
-  }
-  ensureTaskfoldPluginDirectories(layout);
-  const cardCodec = withProjectPaths(options.cardCodec ?? createMarkdownCardCodec(), projectRoot);
-  const milestoneCodec = options.milestoneCodec ?? createMarkdownMilestoneCodec();
-  const externalChangeReconciler = createTaskfoldExternalChangeReconciler({
-    cardsDir: layout.cardsDir,
-    runtimeCardsDir: layout.runtimeCardsDir,
-    locksDir: layout.locksDir,
-    codec: cardCodec,
-    canWrite
-  });
-  const formatUpgradeOptions = { configPath: layout.configPath, locksDir: layout.locksDir };
-  const cards = rejectWritesUnlessFormatWritable(
-    assertWritable,
-    upgradeFormatForQuestionWrites(
-      formatUpgradeOptions,
-      upgradeFormatForStatusModelWrites(
-        formatUpgradeOptions,
-        createTaskfoldFileCardStore({
-          cardsDir: layout.cardsDir,
-          archiveCardsDir: layout.archiveCardsDir,
-          attachmentsDir: layout.attachmentsDir,
-          codec: cardCodec,
-          locksDir: layout.locksDir,
-          runtimeCardsDir: layout.runtimeCardsDir
-        })
-      )
-    )
-  );
-  const boards = layout.projectsJsonPath === void 0 ? createProcessLocalStore() : createTaskfoldFileBoardStore({ projectsJsonPath: layout.projectsJsonPath });
-  const milestones = rejectWritesUnlessFormatWritable(assertWritable, createTaskfoldFileMilestoneStore({
-    milestonesDir: layout.milestonesDir,
-    configPath: layout.configPath,
-    codec: milestoneCodec,
-    locksDir: layout.locksDir
-  }));
-  const documents = rejectWritesUnlessFormatWritable(
-    assertWritable,
-    createTaskfoldFileDocumentStore({ documentsDir: layout.documentsDir, projectRoot })
-  );
-  const subscriptions = layout.subscriptionsDir === void 0 ? createProcessLocalStore() : createTaskfoldFileSubscriptionStore({ subscriptionsDir: layout.subscriptionsDir });
-  const attachments = rejectWritesUnlessFormatWritable(assertWritable, createTaskfoldFileAttachmentStore({
-    attachmentsDir: layout.attachmentsDir,
-    cardsDir: layout.cardsDir,
-    cardCodec
-  }));
-  const cardImages = createTaskfoldFileCardImageStore({
-    attachmentsDir: layout.attachmentsDir,
-    locksDir: layout.locksDir,
-    configPath: layout.configPath
-  });
-  const statusConfigStore = createTaskfoldFileStatusConfigStore({
-    configPath: layout.configPath,
-    locksDir: layout.locksDir
-  });
-  const statusConfig = {
-    scope: "project",
-    read: async () => statusConfigStore.read(),
-    write: async (_boardId, definitions) => await statusConfigStore.write(definitions),
-    backup: async (_boardId, label) => await statusConfigStore.backup(label)
-  };
-  const changeEpoch = ensureFileChangeEpoch(layout.changesLogPath, layout.locksDir, writableAtOpen);
-  const changeSource = createTaskfoldFileChangeSource({
-    changesLogPath: layout.changesLogPath,
-    locksDir: layout.locksDir,
-    dataVersion: externalChangeReconciler.dataVersion,
-    canWrite
-  });
-  return {
-    cards,
-    boards,
-    milestones,
-    documents,
-    subscriptions,
-    attachments,
-    cardImages,
-    statusConfig,
-    dataVersion: externalChangeReconciler.dataVersion,
-    changeEpoch,
-    reserveChangeRevisions: (count) => {
-      assertWritable();
-      return reserveFileChangeRevisions(layout.changesLogPath, count, layout.locksDir);
-    },
-    changeSource,
-    // Nothing to release: this backend holds no open file descriptors or watchers
-    // between calls (every read/write in this skeleton opens and closes its own fd).
-    // Kept for shape parity with createTaskfoldSqliteStores, and as the seam a future
-    // fs.watch-based R3/R4 detector would close.
-    close: () => {
-    }
-  };
-}
-function createProcessLocalStore() {
-  const values = /* @__PURE__ */ new Map();
-  return {
-    register: async (key, value) => {
-      values.set(key, structuredClone(value));
-    },
-    lookup: async (key) => {
-      const value = values.get(key);
-      return value === void 0 ? void 0 : structuredClone(value);
-    },
-    delete: async (key) => values.delete(key),
-    entries: async () => [...values].map(([key, value]) => ({ key, value: structuredClone(value) })),
-    // 没有条件写的调用方；显式拒绝（file-store-cas.ts），绝不静默穿透成无条件写。
-    compareAndSwap: unsupportedTaskfoldCompareAndSwap
-  };
-}
-function rejectWritesUnlessFormatWritable(assertWritable, store) {
-  return {
-    register: async (key, value) => {
-      assertWritable();
-      await store.register(key, value);
-    },
-    lookup: async (key) => await store.lookup(key),
-    delete: async (key) => {
-      assertWritable();
-      return await store.delete(key);
-    },
-    entries: async () => await store.entries(),
-    compareAndSwap: async (key, expectedRevision, value, onReject) => {
-      assertWritable();
-      return await store.compareAndSwap(key, expectedRevision, value, onReject);
-    },
-    ...store.registerIfAbsent ? {
-      registerIfAbsent: async (key, value) => {
-        assertWritable();
-        return await store.registerIfAbsent(key, value);
-      }
-    } : {}
-  };
-}
-var init_file_store = __esm({
-  "../core/src/file-store.ts"() {
-    "use strict";
-    init_file_store_paths();
-    init_file_store_path_resolver();
-    init_file_store_format();
-    init_file_store_change_cursor();
-    init_file_store_reconcile();
-    init_file_store_codec();
-    init_file_store_cards();
-    init_file_store_project_paths();
-    init_file_store_cas();
-    init_file_store_milestones();
-    init_file_store_documents();
-    init_file_store_subscriptions();
-    init_file_store_attachments();
-    init_file_store_boards();
-    init_file_store_card_images();
-    init_file_store_statuses();
-    init_file_store_questions_format();
-    init_file_store_paths();
-    init_file_store_card_id();
-    init_file_store_path_resolver();
-    init_file_store_format();
-  }
-});
-
 // ../core/src/card-redaction.ts
 function redactClaimToken(card) {
   const claim = card.metadata?.claim;
@@ -5234,16 +2831,6 @@ var init_card_phase = __esm({
   "../core/src/card-phase.ts"() {
     "use strict";
     init_status_registry();
-  }
-});
-
-// ../core/src/workspace-path.ts
-function isAbsoluteWorkspacePath(value) {
-  return value.startsWith("/") || /^[A-Za-z]:[\\/]/.test(value) || /^\\\\[^\\]+\\[^\\]+/.test(value);
-}
-var init_workspace_path = __esm({
-  "../core/src/workspace-path.ts"() {
-    "use strict";
   }
 });
 
@@ -5453,7 +3040,7 @@ function normalizeBoardViewSettings(value) {
     };
   }
   const seen = /* @__PURE__ */ new Set();
-  const normalized2 = views.filter((view) => Boolean(view) && typeof view === "object").slice(0, MAX_TASKFOLD_BOARD_VIEWS).map((view) => {
+  const normalized = views.filter((view) => Boolean(view) && typeof view === "object").slice(0, MAX_TASKFOLD_BOARD_VIEWS).map((view) => {
     const candidateId = typeof view.id === "string" && TASKFOLD_BOARD_VIEW_ID_PATTERN.test(view.id) && !seen.has(view.id) ? view.id : nextTaskfoldBoardViewId(seen);
     seen.add(candidateId);
     return normalizeTaskfoldBoardViewEntry(view, {
@@ -5461,11 +3048,11 @@ function normalizeBoardViewSettings(value) {
       id: candidateId
     });
   });
-  if (normalized2.length === 0) {
+  if (normalized.length === 0) {
     return defaultTaskfoldBoardView();
   }
-  const activeViewId = typeof value.activeViewId === "string" && normalized2.some((view) => view.id === value.activeViewId) ? value.activeViewId : normalized2[0].id;
-  return { views: normalized2, activeViewId };
+  const activeViewId = typeof value.activeViewId === "string" && normalized.some((view) => view.id === value.activeViewId) ? value.activeViewId : normalized[0].id;
+  return { views: normalized, activeViewId };
 }
 var TASKFOLD_DEFAULT_BOARD_VIEW_ID, TASKFOLD_BOARD_VIEW_ID_PATTERN, MAX_TASKFOLD_BOARD_VIEWS, MAX_BOARD_VIEW_NAME;
 var init_board_view = __esm({
@@ -5479,10 +3066,87 @@ var init_board_view = __esm({
   }
 });
 
-// ../core/src/store-normalizers.ts
+// ../core/src/normalizers-board.ts
 import { randomUUID as randomUUID3 } from "node:crypto";
 function normalizeOptionalString(value) {
   return typeof value === "string" && value.trim() ? value.trim() : void 0;
+}
+function normalizeOptionalBoundedString(value, maxLength, fieldName) {
+  const normalized = normalizeOptionalString(value);
+  if (!normalized) {
+    return void 0;
+  }
+  if (normalized.length > maxLength) {
+    throw new Error(`${fieldName} must be ${maxLength} characters or fewer.`);
+  }
+  return normalized;
+}
+function normalizeBoundedString(value, fallback, maxLength, fieldName) {
+  const normalized = normalizeOptionalString(value);
+  if (!normalized) {
+    return fallback;
+  }
+  if (normalized.length > maxLength) {
+    throw new Error(`${fieldName} must be ${maxLength} characters or fewer.`);
+  }
+  return normalized;
+}
+function normalizeExternalUrl(value, fallback, fieldName) {
+  const normalized = normalizeBoundedString(value, fallback, 2e3, fieldName);
+  if (!normalized) {
+    return void 0;
+  }
+  let parsed;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    throw new Error(`${fieldName} must be a valid http or https URL.`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`${fieldName} must be a valid http or https URL.`);
+  }
+  return parsed.toString();
+}
+function normalizeStringList(value, fieldName, maxLength = 80) {
+  if (value == null) {
+    return [];
+  }
+  const entries = typeof value === "string" ? value.split(",") : Array.isArray(value) ? value : void 0;
+  if (!entries) {
+    throw new Error(`${fieldName} must be an array or comma-separated string.`);
+  }
+  const values = [];
+  for (const entry of entries) {
+    if (Array.isArray(value) && typeof entry !== "string") {
+      throw new Error(`${fieldName} entries must be strings.`);
+    }
+    const normalized = normalizeBoundedString(entry, void 0, maxLength, fieldName);
+    if (normalized && !values.includes(normalized)) {
+      values.push(normalized);
+    }
+    if (values.length > 20) {
+      throw new Error(`${fieldName} supports at most 20 entries.`);
+    }
+  }
+  return values;
+}
+function normalizePosition(value, fallback) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.max(0, Math.trunc(value));
+}
+function normalizePositiveInteger(value, fieldName) {
+  if (value == null || value === "") {
+    return void 0;
+  }
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`${fieldName} must be a number.`);
+  }
+  return Math.max(1, Math.trunc(value));
+}
+function normalizeTimestamp(value, fallback) {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : fallback;
 }
 function normalizeBoardId(value, fallback) {
   const raw = normalizeBoundedString(value, fallback, 80, "board id");
@@ -5498,60 +3162,51 @@ function normalizeBoardId(value, fallback) {
 function normalizeBoardIdRequired(value) {
   return normalizeBoardId(value) ?? "default";
 }
-function normalizeBoardMetadata(input, fallback, now = Date.now()) {
-  const id = normalizeBoardId(input.id, fallback?.id) ?? "default";
-  const name = normalizeBoundedString(input.name, fallback?.name, 120, "board name");
-  const description = normalizeBoundedString(
-    input.description,
-    fallback?.description,
-    1e3,
-    "board description"
-  );
-  const icon = normalizeBoundedString(input.icon, fallback?.icon, 40, "board icon");
-  const color = normalizeBoundedString(input.color, fallback?.color, 40, "board color");
-  const position = Object.hasOwn(input, "position") ? normalizePosition(input.position, fallback?.position ?? 0) : fallback?.position;
-  const version = normalizeBoundedString(input.version, fallback?.version, 120, "project version");
-  const currentObjective = normalizeBoundedString(
-    input.currentObjective,
-    fallback?.currentObjective,
+function normalizeWorkspace(value, fallback) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return fallback;
+  }
+  const record = value;
+  const kind = record.kind === "scratch" || record.kind === "dir" || record.kind === "worktree" ? record.kind : fallback?.kind;
+  if (!kind) {
+    throw new Error("workspace kind must be scratch, dir, or worktree.");
+  }
+  const workspacePath = normalizeBoundedString(record.path, fallback?.path, 2e3, "workspace path");
+  if (kind === "dir" && (!workspacePath || !isAbsoluteWorkspacePath(workspacePath))) {
+    throw new Error("dir workspace path must be absolute.");
+  }
+  const branch = normalizeBoundedString(record.branch, fallback?.branch, 160, "workspace branch");
+  const sourcePath = normalizeBoundedString(
+    record.sourcePath,
+    fallback?.sourcePath,
     2e3,
-    "current objective"
+    "workspace source path"
   );
-  const coreValue = normalizeBoundedString(input.coreValue, fallback?.coreValue, 2e3, "core value");
-  const sourceOfTruth = Object.hasOwn(input, "sourceOfTruth") ? normalizeExternalUrl(input.sourceOfTruth, fallback?.sourceOfTruth, "source of truth") : fallback?.sourceOfTruth;
-  const repositoryUrl = Object.hasOwn(input, "repositoryUrl") ? normalizeExternalUrl(input.repositoryUrl, fallback?.repositoryUrl, "repository URL") : fallback?.repositoryUrl;
-  const planningPath = normalizeBoundedString(
-    input.planningPath,
-    fallback?.planningPath,
-    2e3,
-    "planning path"
+  if (sourcePath && !isAbsoluteWorkspacePath(sourcePath)) {
+    throw new Error("workspace source path must be absolute.");
+  }
+  const sourceBranch = normalizeBoundedString(
+    record.sourceBranch,
+    fallback?.sourceBranch,
+    160,
+    "workspace source branch"
   );
-  const homepageUrl = Object.hasOwn(input, "homepageUrl") ? normalizeExternalUrl(input.homepageUrl, fallback?.homepageUrl, "homepage URL") : fallback?.homepageUrl;
-  const defaultWorkspace = Object.hasOwn(input, "defaultWorkspace") ? normalizeWorkspace(input.defaultWorkspace, fallback?.defaultWorkspace) : fallback?.defaultWorkspace;
-  const orchestration = Object.hasOwn(input, "orchestration") ? normalizeOrchestration(input.orchestration, fallback?.orchestration) : fallback?.orchestration;
-  const boardView = Object.hasOwn(input, "boardView") ? normalizeBoardView(input.boardView, fallback?.boardView) : fallback?.boardView;
-  const archivedAt = Object.hasOwn(input, "archived") ? input.archived === false ? void 0 : now : fallback?.archivedAt;
   return {
-    id,
-    ...name ? { name } : {},
-    ...description ? { description } : {},
-    ...icon ? { icon } : {},
-    ...color ? { color } : {},
-    ...position !== void 0 ? { position } : {},
-    ...version ? { version } : {},
-    ...currentObjective ? { currentObjective } : {},
-    ...coreValue ? { coreValue } : {},
-    ...sourceOfTruth ? { sourceOfTruth } : {},
-    ...repositoryUrl ? { repositoryUrl } : {},
-    ...planningPath ? { planningPath } : {},
-    ...homepageUrl ? { homepageUrl } : {},
-    ...defaultWorkspace ? { defaultWorkspace } : {},
-    ...orchestration ? { orchestration } : {},
-    ...boardView ? { boardView } : {},
-    createdAt: fallback?.createdAt ?? now,
-    updatedAt: now,
-    ...archivedAt ? { archivedAt } : {}
+    kind,
+    ...workspacePath ? { path: workspacePath } : {},
+    ...branch ? { branch } : {},
+    ...kind === "worktree" && sourcePath ? { sourcePath } : {},
+    ...kind === "worktree" && sourceBranch ? { sourceBranch } : {}
   };
+}
+function hasExplicitInputField(input, key) {
+  return Object.hasOwn(input, key) && input[key] !== void 0;
+}
+function resolveOptionalBoardText(input, fallback, key, maxLength, fieldName) {
+  return hasExplicitInputField(input, key) ? normalizeOptionalBoundedString(input[key], maxLength, fieldName) : fallback?.[key];
+}
+function resolveOptionalBoardUrl(input, fallback, key, fieldName) {
+  return hasExplicitInputField(input, key) ? normalizeExternalUrl(input[key], void 0, fieldName) : fallback?.[key];
 }
 function normalizeOrchestration(value, fallback) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -5579,6 +3234,74 @@ function normalizeOrchestration(value, fallback) {
     ...orchestratorProfile ? { orchestratorProfile } : {}
   };
   return Object.keys(next).length ? next : void 0;
+}
+function normalizeBoardMetadata(input, fallback, now = Date.now()) {
+  const id = normalizeBoardId(input.id, fallback?.id) ?? "default";
+  const name = normalizeBoundedString(input.name, fallback?.name, 120, "board name");
+  const description = resolveOptionalBoardText(
+    input,
+    fallback,
+    "description",
+    1e3,
+    "board description"
+  );
+  const icon = resolveOptionalBoardText(input, fallback, "icon", 40, "board icon");
+  const color = resolveOptionalBoardText(input, fallback, "color", 40, "board color");
+  const position = hasExplicitInputField(input, "position") ? normalizePosition(input.position, fallback?.position ?? 0) : fallback?.position;
+  const version = resolveOptionalBoardText(input, fallback, "version", 120, "project version");
+  const currentObjective = resolveOptionalBoardText(
+    input,
+    fallback,
+    "currentObjective",
+    2e3,
+    "current objective"
+  );
+  const coreValue = resolveOptionalBoardText(input, fallback, "coreValue", 2e3, "core value");
+  const sourceOfTruth = resolveOptionalBoardUrl(
+    input,
+    fallback,
+    "sourceOfTruth",
+    "source of truth"
+  );
+  const repositoryUrl = resolveOptionalBoardUrl(
+    input,
+    fallback,
+    "repositoryUrl",
+    "repository URL"
+  );
+  const planningPath = resolveOptionalBoardText(
+    input,
+    fallback,
+    "planningPath",
+    2e3,
+    "planning path"
+  );
+  const homepageUrl = resolveOptionalBoardUrl(input, fallback, "homepageUrl", "homepage URL");
+  const defaultWorkspace = hasExplicitInputField(input, "defaultWorkspace") ? normalizeWorkspace(input.defaultWorkspace, fallback?.defaultWorkspace) : fallback?.defaultWorkspace;
+  const orchestration = hasExplicitInputField(input, "orchestration") ? normalizeOrchestration(input.orchestration, fallback?.orchestration) : fallback?.orchestration;
+  const boardView = hasExplicitInputField(input, "boardView") ? normalizeBoardView(input.boardView, fallback?.boardView) : fallback?.boardView;
+  const archivedAt = hasExplicitInputField(input, "archived") ? input.archived === false ? void 0 : now : fallback?.archivedAt;
+  return {
+    id,
+    ...name ? { name } : {},
+    ...description ? { description } : {},
+    ...icon ? { icon } : {},
+    ...color ? { color } : {},
+    ...position !== void 0 ? { position } : {},
+    ...version ? { version } : {},
+    ...currentObjective ? { currentObjective } : {},
+    ...coreValue ? { coreValue } : {},
+    ...sourceOfTruth ? { sourceOfTruth } : {},
+    ...repositoryUrl ? { repositoryUrl } : {},
+    ...planningPath ? { planningPath } : {},
+    ...homepageUrl ? { homepageUrl } : {},
+    ...defaultWorkspace ? { defaultWorkspace } : {},
+    ...orchestration ? { orchestration } : {},
+    ...boardView ? { boardView } : {},
+    createdAt: fallback?.createdAt ?? now,
+    updatedAt: now,
+    ...archivedAt ? { archivedAt } : {}
+  };
 }
 function normalizeNotificationKinds(value) {
   if (value == null) {
@@ -5643,36 +3366,18 @@ function normalizeNotificationSubscription(input, fallback, now = Date.now()) {
     updatedAt: now
   };
 }
-function normalizeTitle(value) {
-  const title = normalizeOptionalString(value);
-  if (!title) {
-    throw new Error("title is required.");
+var init_normalizers_board = __esm({
+  "../core/src/normalizers-board.ts"() {
+    "use strict";
+    init_contract();
+    init_workspace_path();
+    init_board_view();
+    init_board_view();
   }
-  if (title.length > 180) {
-    throw new Error("title must be 180 characters or fewer.");
-  }
-  return title;
-}
-function normalizeNotes(value) {
-  const notes = normalizeOptionalString(value);
-  if (!notes) {
-    return void 0;
-  }
-  if (notes.length > 4e3) {
-    throw new Error("notes must be 4000 characters or fewer.");
-  }
-  return notes;
-}
-function normalizeOptionalBoundedString(value, maxLength, fieldName) {
-  const normalized2 = normalizeOptionalString(value);
-  if (!normalized2) {
-    return void 0;
-  }
-  if (normalized2.length > maxLength) {
-    throw new Error(`${fieldName} must be ${maxLength} characters or fewer.`);
-  }
-  return normalized2;
-}
+});
+
+// ../core/src/normalizers-execution.ts
+import { randomUUID as randomUUID4 } from "node:crypto";
 function normalizeDeliveryState(value, allowed, fieldName) {
   if (typeof value !== "string" || !value.trim()) {
     return void 0;
@@ -5716,160 +3421,73 @@ function normalizeDelivery(value, fallback, now = Date.now()) {
   };
   return Object.keys(delivery).length ? { ...delivery, updatedAt: now } : void 0;
 }
-function normalizeBoundedString(value, fallback, maxLength, fieldName) {
-  const normalized2 = normalizeOptionalString(value);
-  if (!normalized2) {
-    return fallback;
-  }
-  if (normalized2.length > maxLength) {
-    throw new Error(`${fieldName} must be ${maxLength} characters or fewer.`);
-  }
-  return normalized2;
+function normalizeLaunchTimestamp(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : void 0;
 }
-function normalizeExternalUrl(value, fallback, fieldName) {
-  const normalized2 = normalizeBoundedString(value, fallback, 2e3, fieldName);
-  if (!normalized2) {
-    return void 0;
-  }
-  let parsed;
-  try {
-    parsed = new URL(normalized2);
-  } catch {
-    throw new Error(`${fieldName} must be a valid http or https URL.`);
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error(`${fieldName} must be a valid http or https URL.`);
-  }
-  return parsed.toString();
+function normalizeLaunchString(value, maxLength) {
+  const normalized = normalizeOptionalString(value);
+  return normalized && normalized.length <= maxLength ? normalized : void 0;
 }
-function optionalStatusInput(value) {
-  return typeof value === "string" && value.trim() ? value.trim() : void 0;
-}
-function normalizeStatus(value, fallback, registry = UNCONFIGURED_STATUS_REGISTRY) {
-  if (typeof value !== "string" || !value.trim()) {
-    return fallback;
-  }
-  if (registry.has(value)) {
-    return value;
-  }
-  throw new Error(`status must be one of: ${registry.ids.join(", ")}.`);
-}
-function normalizeCardKind(value, fallback = "task") {
-  if (value === void 0 || value === null || value === "") {
-    return fallback;
-  }
-  if (typeof value === "string" && TASKFOLD_CARD_KINDS.includes(value)) {
-    return value;
-  }
-  throw new Error(`card kind must be one of: ${TASKFOLD_CARD_KINDS.join(", ")}.`);
-}
-function normalizePriority(value, fallback) {
-  if (typeof value !== "string" || !value.trim()) {
-    return fallback;
-  }
-  if (TASKFOLD_PRIORITIES.includes(value)) {
-    return value;
-  }
-  throw new Error(`priority must be one of: ${TASKFOLD_PRIORITIES.join(", ")}.`);
-}
-function normalizeLabels(value, fallback = []) {
-  if (value == null) {
-    return fallback;
-  }
-  const entries = typeof value === "string" ? value.split(",") : Array.isArray(value) ? value : void 0;
-  if (!entries) {
-    throw new Error("labels must be an array or comma-separated string.");
-  }
-  const labels = [];
-  for (const entry of entries) {
-    const label = normalizeOptionalString(entry);
-    if (!label || labels.includes(label)) {
-      continue;
-    }
-    if (label.length > 40) {
-      throw new Error("labels must be 40 characters or fewer.");
-    }
-    labels.push(label);
-    if (labels.length >= 12) {
-      break;
-    }
-  }
-  return labels;
-}
-function normalizeStringList(value, fieldName, maxLength = 80) {
-  if (value == null) {
-    return [];
-  }
-  const entries = typeof value === "string" ? value.split(",") : Array.isArray(value) ? value : void 0;
-  if (!entries) {
-    throw new Error(`${fieldName} must be an array or comma-separated string.`);
-  }
-  const values = [];
-  for (const entry of entries) {
-    if (Array.isArray(value) && typeof entry !== "string") {
-      throw new Error(`${fieldName} entries must be strings.`);
-    }
-    const normalized2 = normalizeBoundedString(entry, void 0, maxLength, fieldName);
-    if (normalized2 && !values.includes(normalized2)) {
-      values.push(normalized2);
-    }
-    if (values.length > 20) {
-      throw new Error(`${fieldName} supports at most 20 entries.`);
-    }
-  }
-  return values;
-}
-function normalizePosition(value, fallback) {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    return fallback;
-  }
-  return Math.max(0, Math.trunc(value));
-}
-function normalizePositiveInteger(value, fieldName) {
-  if (value == null || value === "") {
-    return void 0;
-  }
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new Error(`${fieldName} must be a number.`);
-  }
-  return Math.max(1, Math.trunc(value));
-}
-function normalizeWorkspace(value, fallback) {
+function normalizeLaunchState(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return fallback;
+    return void 0;
   }
   const record = value;
-  const kind = record.kind === "scratch" || record.kind === "dir" || record.kind === "worktree" ? record.kind : fallback?.kind;
-  if (!kind) {
-    throw new Error("workspace kind must be scratch, dir, or worktree.");
+  const requestedSessionKey = normalizeLaunchString(record.requestedSessionKey, 240);
+  const provisionalRunId = normalizeLaunchString(record.provisionalRunId, 160);
+  const preparedAt = normalizeLaunchTimestamp(record.preparedAt);
+  const preparedBy = normalizeLaunchString(record.preparedBy, 160);
+  if (!requestedSessionKey || !provisionalRunId || preparedAt === void 0 || !preparedBy) {
+    return void 0;
   }
-  const workspacePath = normalizeBoundedString(record.path, fallback?.path, 2e3, "workspace path");
-  if (kind === "dir" && (!workspacePath || !isAbsoluteWorkspacePath(workspacePath))) {
-    throw new Error("dir workspace path must be absolute.");
+  const identity = { requestedSessionKey, provisionalRunId, preparedAt, preparedBy };
+  if (record.phase === "prepared") {
+    return { phase: "prepared", ...identity };
   }
-  const branch = normalizeBoundedString(record.branch, fallback?.branch, 160, "workspace branch");
-  const sourcePath = normalizeBoundedString(
-    record.sourcePath,
-    fallback?.sourcePath,
-    2e3,
-    "workspace source path"
-  );
-  if (sourcePath && !isAbsoluteWorkspacePath(sourcePath)) {
-    throw new Error("workspace source path must be absolute.");
+  if (record.phase === "accepted") {
+    const acceptedAt = normalizeLaunchTimestamp(record.acceptedAt);
+    const acceptedSessionKey = normalizeLaunchString(record.acceptedSessionKey, 240);
+    const acceptedRunId = normalizeLaunchString(record.acceptedRunId, 160);
+    return acceptedAt === void 0 || !acceptedSessionKey ? void 0 : {
+      phase: "accepted",
+      ...identity,
+      acceptedAt,
+      acceptedSessionKey,
+      ...acceptedRunId ? { acceptedRunId } : {}
+    };
   }
-  const sourceBranch = normalizeBoundedString(
-    record.sourceBranch,
-    fallback?.sourceBranch,
-    160,
-    "workspace source branch"
-  );
-  return {
-    kind,
-    ...workspacePath ? { path: workspacePath } : {},
-    ...branch ? { branch } : {},
-    ...kind === "worktree" && sourcePath ? { sourcePath } : {},
-    ...kind === "worktree" && sourceBranch ? { sourceBranch } : {}
-  };
+  if (record.phase === "failed") {
+    const failedAt = normalizeLaunchTimestamp(record.failedAt);
+    const reason = normalizeLaunchString(record.reason, 800);
+    return failedAt === void 0 || !reason ? void 0 : { phase: "failed", ...identity, failedAt, reason };
+  }
+  return void 0;
+}
+function removeUndefinedAutomationFields(automation) {
+  const next = { ...automation };
+  for (const key of [
+    "tenant",
+    "boardId",
+    "createdByCardId",
+    "idempotencyKey",
+    "skills",
+    "workspace",
+    "workspaceAccess",
+    "maxRuntimeSeconds",
+    "maxRetries",
+    "scheduledAt",
+    "summary",
+    "createdCardIds",
+    "dispatchCount",
+    "lastDispatchAt",
+    "launch"
+  ]) {
+    const value = next[key];
+    if (value === void 0 || Array.isArray(value) && value.length === 0 || typeof value === "object" && value !== null && Object.keys(value).length === 0) {
+      delete next[key];
+    }
+  }
+  return next;
 }
 function normalizeAutomation(value, fallback = {}, options = {}) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -5922,48 +3540,6 @@ function normalizeAutomation(value, fallback = {}, options = {}) {
   });
   return Object.keys(next).length ? next : void 0;
 }
-function normalizeLaunchTimestamp(value) {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : void 0;
-}
-function normalizeLaunchString(value, maxLength) {
-  const normalized2 = normalizeOptionalString(value);
-  return normalized2 && normalized2.length <= maxLength ? normalized2 : void 0;
-}
-function normalizeLaunchState(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return void 0;
-  }
-  const record = value;
-  const requestedSessionKey = normalizeLaunchString(record.requestedSessionKey, 240);
-  const provisionalRunId = normalizeLaunchString(record.provisionalRunId, 160);
-  const preparedAt = normalizeLaunchTimestamp(record.preparedAt);
-  const preparedBy = normalizeLaunchString(record.preparedBy, 160);
-  if (!requestedSessionKey || !provisionalRunId || preparedAt === void 0 || !preparedBy) {
-    return void 0;
-  }
-  const identity = { requestedSessionKey, provisionalRunId, preparedAt, preparedBy };
-  if (record.phase === "prepared") {
-    return { phase: "prepared", ...identity };
-  }
-  if (record.phase === "accepted") {
-    const acceptedAt = normalizeLaunchTimestamp(record.acceptedAt);
-    const acceptedSessionKey = normalizeLaunchString(record.acceptedSessionKey, 240);
-    const acceptedRunId = normalizeLaunchString(record.acceptedRunId, 160);
-    return acceptedAt === void 0 || !acceptedSessionKey ? void 0 : {
-      phase: "accepted",
-      ...identity,
-      acceptedAt,
-      acceptedSessionKey,
-      ...acceptedRunId ? { acceptedRunId } : {}
-    };
-  }
-  if (record.phase === "failed") {
-    const failedAt = normalizeLaunchTimestamp(record.failedAt);
-    const reason = normalizeLaunchString(record.reason, 800);
-    return failedAt === void 0 || !reason ? void 0 : { phase: "failed", ...identity, failedAt, reason };
-  }
-  return void 0;
-}
 function deriveChildIdempotencyKey(parentKey, index) {
   if (!parentKey) {
     return void 0;
@@ -5989,68 +3565,11 @@ function normalizeAttemptStatus(value, fallback) {
   }
   return fallback;
 }
-function normalizeLinkType(value, fallback) {
-  if (typeof value === "string" && TASKFOLD_LINK_TYPES.includes(value)) {
-    return value;
-  }
-  return fallback;
-}
 function normalizeProofStatus(value, fallback) {
   if (typeof value === "string" && TASKFOLD_PROOF_STATUSES.includes(value)) {
     return value;
   }
   return fallback;
-}
-function normalizeTemplateId(value) {
-  return typeof value === "string" && TASKFOLD_TEMPLATE_IDS.includes(value) ? value : void 0;
-}
-function normalizeTimestamp(value, fallback) {
-  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : fallback;
-}
-function normalizeEvent(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  const record = value;
-  const id = normalizeOptionalString(record.id);
-  const kind = TASKFOLD_EVENT_KINDS.includes(record.kind) ? record.kind : null;
-  const at = normalizeTimestamp(record.at, 0);
-  if (!id || !kind || !at) {
-    return null;
-  }
-  const fromStatus = typeof record.fromStatus === "string" && TASKFOLD_STATUS_ID_PATTERN.test(record.fromStatus) ? record.fromStatus : void 0;
-  const toStatus = typeof record.toStatus === "string" && TASKFOLD_STATUS_ID_PATTERN.test(record.toStatus) ? record.toStatus : void 0;
-  const fromMilestoneId = normalizeBoundedString(
-    record.fromMilestoneId,
-    void 0,
-    120,
-    "event source milestone"
-  );
-  const toMilestoneId = normalizeBoundedString(
-    record.toMilestoneId,
-    void 0,
-    120,
-    "event target milestone"
-  );
-  const sessionKey = normalizeOptionalString(record.sessionKey);
-  const runId = normalizeOptionalString(record.runId);
-  return {
-    id,
-    kind,
-    at,
-    ...fromStatus ? { fromStatus } : {},
-    ...toStatus ? { toStatus } : {},
-    ...fromMilestoneId ? { fromMilestoneId } : {},
-    ...toMilestoneId ? { toMilestoneId } : {},
-    ...sessionKey ? { sessionKey } : {},
-    ...runId ? { runId } : {}
-  };
-}
-function normalizeEvents(value) {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.map(normalizeEvent).filter((event) => event !== null).slice(-MAX_CARD_EVENTS);
 }
 function normalizeAttempt(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -6083,48 +3602,6 @@ function normalizeAttempt(value) {
     ...promptVersion !== void 0 ? { promptVersion } : {}
   };
 }
-function normalizeComment(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  const record = value;
-  const id = normalizeOptionalString(record.id);
-  const body = normalizeBoundedString(record.body, void 0, 2e3, "comment body");
-  const createdAt = normalizeTimestamp(record.createdAt, 0);
-  if (!id || !body || !createdAt) {
-    return null;
-  }
-  const updatedAt = normalizeTimestamp(record.updatedAt, 0);
-  return { id, body, createdAt, ...updatedAt ? { updatedAt } : {} };
-}
-function normalizeLink(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  const record = value;
-  const id = normalizeOptionalString(record.id);
-  const createdAt = normalizeTimestamp(record.createdAt, 0);
-  if (!id || !createdAt) {
-    return null;
-  }
-  const targetCardId = normalizeBoundedString(record.targetCardId, void 0, 120, "link target");
-  const title = normalizeBoundedString(record.title, void 0, 180, "link title");
-  const url = normalizeBoundedString(record.url, void 0, 2e3, "link URL");
-  if (!targetCardId && !url) {
-    return null;
-  }
-  return {
-    id,
-    type: normalizeLinkType(record.type, "relates_to"),
-    createdAt,
-    ...targetCardId ? { targetCardId } : {},
-    ...title ? { title } : {},
-    ...url ? { url } : {}
-  };
-}
-function isDependencyLink(link) {
-  return link.type === "parent" || link.type === "child" || link.type === "contains" || link.type === "contained_by";
-}
 function normalizeProof(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return null;
@@ -6154,7 +3631,7 @@ function normalizeArtifact(value) {
     return null;
   }
   const record = value;
-  const id = normalizeOptionalString(record.id) ?? randomUUID3();
+  const id = normalizeOptionalString(record.id) ?? randomUUID4();
   const createdAt = normalizeTimestamp(record.createdAt, Date.now());
   const label = normalizeBoundedString(record.label, void 0, 160, "artifact label");
   const url = normalizeBoundedString(record.url, void 0, 2e3, "artifact URL");
@@ -6260,7 +3737,7 @@ function normalizeAttachmentInput(cardId, input, now) {
   const mimeType = normalizeBoundedString(input.mimeType, void 0, 160, "attachment MIME type");
   const note = normalizeBoundedString(input.note, void 0, 400, "attachment note");
   const attachment = {
-    id: randomUUID3(),
+    id: randomUUID4(),
     cardId,
     createdAt: now,
     fileName,
@@ -6358,7 +3835,7 @@ function normalizeNotification(value) {
     return null;
   }
   const record = value;
-  const id = normalizeOptionalString(record.id) ?? randomUUID3();
+  const id = normalizeOptionalString(record.id) ?? randomUUID4();
   const kind = TASKFOLD_NOTIFICATION_KINDS.includes(record.kind) ? record.kind : void 0;
   const createdAt = normalizeTimestamp(record.createdAt, Date.now());
   const sequence = normalizeTimestamp(record.sequence, 0) || void 0;
@@ -6384,7 +3861,7 @@ function normalizeProofInput(input, now) {
   const url = normalizeBoundedString(input.url, void 0, 2e3, "proof URL");
   const note = normalizeBoundedString(input.note, void 0, 2e3, "proof note");
   return {
-    id: randomUUID3(),
+    id: randomUUID4(),
     status: normalizeProofStatus(input.status, "unknown"),
     createdAt: now,
     ...label ? { label } : {},
@@ -6423,6 +3900,257 @@ function appendCompletionProof(existing, proof, proofId) {
   entries[index] = { ...pending, status: proof.status };
   return entries.slice(-MAX_CARD_PROOF);
 }
+function removeUndefinedExecutionFields(execution) {
+  const next = { ...execution };
+  if (next.engine === void 0) {
+    delete next.engine;
+  }
+  if (next.model === void 0) {
+    delete next.model;
+  }
+  if (next.sessionKey === void 0) {
+    delete next.sessionKey;
+  }
+  if (next.runId === void 0) {
+    delete next.runId;
+  }
+  return next;
+}
+function normalizeExecution(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return void 0;
+  }
+  const record = value;
+  const now = Date.now();
+  const engine = normalizeBoundedString(record.engine, void 0, 160, "execution engine");
+  const model = normalizeBoundedString(record.model, void 0, 160, "execution model");
+  const normalizedId = normalizeOptionalString(record.id);
+  const sessionKey = normalizeOptionalString(record.sessionKey);
+  const runId = normalizeOptionalString(record.runId);
+  if (!normalizedId && !engine && !model && !sessionKey && !runId) {
+    return void 0;
+  }
+  const id = normalizedId ?? randomUUID4();
+  const startedAt = normalizeTimestamp(record.startedAt, now);
+  const updatedAt = normalizeTimestamp(record.updatedAt, startedAt);
+  return {
+    id,
+    kind: "agent-session",
+    mode: normalizeExecutionMode(record.mode, "autonomous"),
+    status: normalizeExecutionStatus(record.status, "idle"),
+    startedAt,
+    updatedAt,
+    ...engine ? { engine } : {},
+    ...model ? { model } : {},
+    ...sessionKey ? { sessionKey } : {},
+    ...runId ? { runId } : {}
+  };
+}
+function syncExecutionSessionKey(execution, sessionKey) {
+  if (!execution) {
+    return void 0;
+  }
+  return removeUndefinedExecutionFields({
+    ...execution,
+    sessionKey,
+    updatedAt: Date.now()
+  });
+}
+function clearDiagnostics(metadata, kinds) {
+  if (!metadata?.diagnostics) {
+    return metadata ?? {};
+  }
+  return {
+    ...metadata,
+    diagnostics: metadata.diagnostics.filter((entry) => !kinds.includes(entry.kind))
+  };
+}
+var init_normalizers_execution = __esm({
+  "../core/src/normalizers-execution.ts"() {
+    "use strict";
+    init_contract();
+    init_file_store_card_images();
+    init_normalizers_board();
+    init_store_constants();
+  }
+});
+
+// ../core/src/store-normalizers.ts
+function normalizeTitle(value) {
+  const title = normalizeOptionalString(value);
+  if (!title) {
+    throw new Error("title is required.");
+  }
+  if (title.length > 180) {
+    throw new Error("title must be 180 characters or fewer.");
+  }
+  return title;
+}
+function normalizeNotes(value) {
+  const notes = normalizeOptionalString(value);
+  if (!notes) {
+    return void 0;
+  }
+  if (notes.length > 4e3) {
+    throw new Error("notes must be 4000 characters or fewer.");
+  }
+  return notes;
+}
+function optionalStatusInput(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : void 0;
+}
+function normalizeStatus(value, fallback, registry = UNCONFIGURED_STATUS_REGISTRY) {
+  if (typeof value !== "string" || !value.trim()) {
+    return fallback;
+  }
+  if (registry.has(value)) {
+    return value;
+  }
+  throw new Error(`status must be one of: ${registry.ids.join(", ")}.`);
+}
+function normalizeCardKind(value, fallback = "task") {
+  if (value === void 0 || value === null || value === "") {
+    return fallback;
+  }
+  if (typeof value === "string" && TASKFOLD_CARD_KINDS.includes(value)) {
+    return value;
+  }
+  throw new Error(`card kind must be one of: ${TASKFOLD_CARD_KINDS.join(", ")}.`);
+}
+function normalizePriority(value, fallback) {
+  if (typeof value !== "string" || !value.trim()) {
+    return fallback;
+  }
+  if (TASKFOLD_PRIORITIES.includes(value)) {
+    return value;
+  }
+  throw new Error(`priority must be one of: ${TASKFOLD_PRIORITIES.join(", ")}.`);
+}
+function normalizeLabels(value, fallback = []) {
+  if (value == null) {
+    return fallback;
+  }
+  const entries = typeof value === "string" ? value.split(",") : Array.isArray(value) ? value : void 0;
+  if (!entries) {
+    throw new Error("labels must be an array or comma-separated string.");
+  }
+  const labels = [];
+  for (const entry of entries) {
+    const label = normalizeOptionalString(entry);
+    if (!label || labels.includes(label)) {
+      continue;
+    }
+    if (label.length > 40) {
+      throw new Error("labels must be 40 characters or fewer.");
+    }
+    labels.push(label);
+    if (labels.length >= 12) {
+      break;
+    }
+  }
+  return labels;
+}
+function normalizeLinkType(value, fallback) {
+  if (typeof value === "string" && TASKFOLD_LINK_TYPES.includes(value)) {
+    return value;
+  }
+  return fallback;
+}
+function normalizeTemplateId(value) {
+  return typeof value === "string" && TASKFOLD_TEMPLATE_IDS.includes(value) ? value : void 0;
+}
+function normalizeEvent(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const record = value;
+  const id = normalizeOptionalString(record.id);
+  const kind = TASKFOLD_EVENT_KINDS.includes(record.kind) ? record.kind : null;
+  const at = normalizeTimestamp(record.at, 0);
+  if (!id || !kind || !at) {
+    return null;
+  }
+  const fromStatus = typeof record.fromStatus === "string" && TASKFOLD_STATUS_ID_PATTERN.test(record.fromStatus) ? record.fromStatus : void 0;
+  const toStatus = typeof record.toStatus === "string" && TASKFOLD_STATUS_ID_PATTERN.test(record.toStatus) ? record.toStatus : void 0;
+  const fromMilestoneId = normalizeBoundedString(
+    record.fromMilestoneId,
+    void 0,
+    120,
+    "event source milestone"
+  );
+  const toMilestoneId = normalizeBoundedString(
+    record.toMilestoneId,
+    void 0,
+    120,
+    "event target milestone"
+  );
+  const sessionKey = normalizeOptionalString(record.sessionKey);
+  const runId = normalizeOptionalString(record.runId);
+  return {
+    id,
+    kind,
+    at,
+    ...fromStatus ? { fromStatus } : {},
+    ...toStatus ? { toStatus } : {},
+    ...fromMilestoneId ? { fromMilestoneId } : {},
+    ...toMilestoneId ? { toMilestoneId } : {},
+    ...sessionKey ? { sessionKey } : {},
+    ...runId ? { runId } : {}
+  };
+}
+function normalizeEvents(value) {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.map(normalizeEvent).filter((event) => event !== null).slice(-MAX_CARD_EVENTS);
+}
+function normalizeComment(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const record = value;
+  const id = normalizeOptionalString(record.id);
+  const body = normalizeBoundedString(record.body, void 0, 2e3, "comment body");
+  const createdAt = normalizeTimestamp(record.createdAt, 0);
+  if (!id || !body || !createdAt) {
+    return null;
+  }
+  const updatedAt = normalizeTimestamp(record.updatedAt, 0);
+  return { id, body, createdAt, ...updatedAt ? { updatedAt } : {} };
+}
+function normalizeLink(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const record = value;
+  const id = normalizeOptionalString(record.id);
+  const createdAt = normalizeTimestamp(record.createdAt, 0);
+  if (!id || !createdAt) {
+    return null;
+  }
+  const targetCardId = normalizeBoundedString(record.targetCardId, void 0, 120, "link target");
+  const title = normalizeBoundedString(record.title, void 0, 180, "link title");
+  const url = normalizeBoundedString(record.url, void 0, 2e3, "link URL");
+  if (!targetCardId && !url) {
+    return null;
+  }
+  return {
+    id,
+    type: normalizeLinkType(record.type, "relates_to"),
+    createdAt,
+    ...targetCardId ? { targetCardId } : {},
+    ...title ? { title } : {},
+    ...url ? { url } : {}
+  };
+}
+function isDependencyLink(link) {
+  return link.type === "parent" || link.type === "child" || link.type === "contains" || link.type === "contained_by";
+}
+function normalizeQuestions(value) {
+  return capCardQuestions(
+    value.map(parseTaskfoldQuestion).filter((question) => question !== null)
+  );
+}
 function normalizeMetadata(value, fallback = {}, options = {}) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return trimMetadataToBudget(fallback, options);
@@ -6444,7 +4172,7 @@ function normalizeMetadata(value, fallback = {}, options = {}) {
       ...ordinaryCapacity > 0 ? links.filter((link) => !isDependencyLink(link)).slice(-ordinaryCapacity) : []
     ];
   })() : links.slice(-MAX_CARD_LINKS);
-  const normalized2 = {
+  const normalized = {
     attempts: Array.isArray(record.attempts) ? record.attempts.map(normalizeAttempt).filter((attempt) => attempt !== null).slice(-MAX_CARD_ATTEMPTS) : fallback.attempts,
     comments: Array.isArray(record.comments) ? record.comments.map(normalizeComment).filter((comment) => comment !== null).slice(-MAX_CARD_COMMENTS) : fallback.comments,
     links: normalizedLinks,
@@ -6478,94 +4206,7 @@ function normalizeMetadata(value, fallback = {}, options = {}) {
     dispatchReady: hasDispatchReady ? record.dispatchReady === true ? true : void 0 : fallback.dispatchReady,
     questions: options.allowQuestionWrites && Array.isArray(record.questions) ? normalizeQuestions(record.questions) : fallback.questions
   };
-  return trimMetadataToBudget(normalized2, options);
-}
-function normalizeQuestions(value) {
-  return capCardQuestions(
-    value.map(parseTaskfoldQuestion).filter((question) => question !== null)
-  );
-}
-function normalizeExecution(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return void 0;
-  }
-  const record = value;
-  const now = Date.now();
-  const engine = normalizeBoundedString(record.engine, void 0, 160, "execution engine");
-  const model = normalizeBoundedString(record.model, void 0, 160, "execution model");
-  const normalizedId = normalizeOptionalString(record.id);
-  const sessionKey = normalizeOptionalString(record.sessionKey);
-  const runId = normalizeOptionalString(record.runId);
-  if (!normalizedId && !engine && !model && !sessionKey && !runId) {
-    return void 0;
-  }
-  const id = normalizedId ?? randomUUID3();
-  const startedAt = normalizeTimestamp(record.startedAt, now);
-  const updatedAt = normalizeTimestamp(record.updatedAt, startedAt);
-  return {
-    id,
-    kind: "agent-session",
-    mode: normalizeExecutionMode(record.mode, "autonomous"),
-    status: normalizeExecutionStatus(record.status, "idle"),
-    startedAt,
-    updatedAt,
-    ...engine ? { engine } : {},
-    ...model ? { model } : {},
-    ...sessionKey ? { sessionKey } : {},
-    ...runId ? { runId } : {}
-  };
-}
-function syncExecutionSessionKey(execution, sessionKey) {
-  if (!execution) {
-    return void 0;
-  }
-  return removeUndefinedExecutionFields({
-    ...execution,
-    sessionKey,
-    updatedAt: Date.now()
-  });
-}
-function removeUndefinedExecutionFields(execution) {
-  const next = { ...execution };
-  if (next.engine === void 0) {
-    delete next.engine;
-  }
-  if (next.model === void 0) {
-    delete next.model;
-  }
-  if (next.sessionKey === void 0) {
-    delete next.sessionKey;
-  }
-  if (next.runId === void 0) {
-    delete next.runId;
-  }
-  return next;
-}
-function removeUndefinedAutomationFields(automation) {
-  const next = { ...automation };
-  for (const key of [
-    "tenant",
-    "boardId",
-    "createdByCardId",
-    "idempotencyKey",
-    "skills",
-    "workspace",
-    "workspaceAccess",
-    "maxRuntimeSeconds",
-    "maxRetries",
-    "scheduledAt",
-    "summary",
-    "createdCardIds",
-    "dispatchCount",
-    "lastDispatchAt",
-    "launch"
-  ]) {
-    const value = next[key];
-    if (value === void 0 || Array.isArray(value) && value.length === 0 || typeof value === "object" && value !== null && Object.keys(value).length === 0) {
-      delete next[key];
-    }
-  }
-  return next;
+  return trimMetadataToBudget(normalized, options);
 }
 function removeUndefinedMetadataFields(metadata) {
   const next = { ...metadata };
@@ -6597,15 +4238,6 @@ function removeUndefinedMetadataFields(metadata) {
     }
   }
   return next;
-}
-function clearDiagnostics(metadata, kinds) {
-  if (!metadata?.diagnostics) {
-    return metadata ?? {};
-  }
-  return {
-    ...metadata,
-    diagnostics: metadata.diagnostics.filter((entry) => !kinds.includes(entry.kind))
-  };
 }
 function metadataIsEmpty(metadata) {
   return !metadata || Object.keys(metadata).length === 0;
@@ -6711,18 +4343,18 @@ var init_store_normalizers = __esm({
   "../core/src/store-normalizers.ts"() {
     "use strict";
     init_contract();
-    init_store_constants();
-    init_file_store_card_images();
-    init_workspace_path();
     init_card_questions();
+    init_normalizers_board();
+    init_normalizers_execution();
     init_status_registry();
-    init_board_view();
-    init_board_view();
+    init_store_constants();
+    init_normalizers_board();
+    init_normalizers_execution();
   }
 });
 
 // ../core/src/store-card-helpers.ts
-import { randomUUID as randomUUID4 } from "node:crypto";
+import { randomUUID as randomUUID5 } from "node:crypto";
 function compareCards(left, right, statusRank = UNCONFIGURED_STATUS_REGISTRY.rank) {
   if (left.status !== right.status) {
     return statusRank(left.status) - statusRank(right.status);
@@ -6797,7 +4429,7 @@ function appendEvent(card, event, at = Date.now()) {
   return [
     ...normalizeEvents(card.events),
     {
-      id: randomUUID4(),
+      id: randomUUID5(),
       at,
       ...event
     }
@@ -7021,7 +4653,6 @@ function computeCardDiagnostics(card, now, registry = UNCONFIGURED_STATUS_REGIST
     ];
   }
   const diagnostics = [];
-  const claim = card.metadata?.claim;
   const lastHeartbeatAt = taskfoldLastActivityAt(card);
   if ((phase === "todo" || phase === "ready") && card.agentId && now - card.updatedAt > READY_STRANDED_MS) {
     diagnostics.push(
@@ -7235,1689 +4866,6 @@ var init_card_lookup = __esm({
   }
 });
 
-// src/backend/src/change-aggregator.ts
-import { randomUUID as randomUUID8 } from "node:crypto";
-var TaskfoldAggregatedChangeSource;
-var init_change_aggregator = __esm({
-  "src/backend/src/change-aggregator.ts"() {
-    "use strict";
-    TaskfoldAggregatedChangeSource = class {
-      /**
-       * @param discover 找出新出现的项目目录并打开（组合 store 给出）；返回是否打开了新项目。
-       *   poll 是同步契约，这里只把它发起、不等它：新项目在下一次 poll 时算作一次变化。
-       */
-      constructor(discover, warn) {
-        this.discover = discover;
-        this.warn = warn;
-      }
-      epoch = randomUUID8();
-      revision = 0;
-      projects = /* @__PURE__ */ new Set();
-      dirty = /* @__PURE__ */ new Set();
-      discovering = false;
-      discovered = false;
-      addProject(source) {
-        this.projects.add(source);
-      }
-      /** 本进程刚往这个项目写过：下一次 record() 在它的 changes.log 里记一笔。 */
-      markDirty(source) {
-        this.dirty.add(source);
-      }
-      announce() {
-        this.startDiscovery();
-        return this.next();
-      }
-      async record() {
-        const dirty = [...this.dirty];
-        this.dirty.clear();
-        for (const source of dirty) {
-          await source.record();
-        }
-        return this.next();
-      }
-      poll() {
-        let changed = this.discovered;
-        this.discovered = false;
-        for (const source of this.projects) {
-          changed = source.poll() !== void 0 || changed;
-        }
-        this.startDiscovery();
-        return changed ? this.next() : void 0;
-      }
-      startDiscovery() {
-        if (!this.discover || this.discovering) {
-          return;
-        }
-        this.discovering = true;
-        this.discover().then(
-          (found) => {
-            this.discovering = false;
-            this.discovered ||= found;
-          },
-          (error) => {
-            this.discovering = false;
-            this.warn?.(`taskfold: project discovery failed: ${String(error)}`);
-          }
-        );
-      }
-      next() {
-        this.revision += 1;
-        return { epoch: this.epoch, revision: this.revision };
-      }
-    };
-  }
-});
-
-// src/backend/src/project-routed-stores.ts
-import fs12 from "node:fs";
-import path19 from "node:path";
-function taskfoldPluginProjectDataDir(pluginDir, boardId) {
-  return path19.join(pluginDir, "projects", boardId);
-}
-function taskfoldProjectDataDir(pluginDir, boardId, board) {
-  const workspace = board?.defaultWorkspace;
-  if (workspace && (workspace.kind === "dir" || workspace.kind === "worktree") && (workspace.sourcePath ?? workspace.path)) {
-    return resolveTaskfoldDataDir(workspace);
-  }
-  return taskfoldPluginProjectDataDir(pluginDir, boardId);
-}
-function isDirectory(target) {
-  try {
-    return fs12.statSync(target).isDirectory();
-  } catch {
-    return false;
-  }
-}
-function listDirectoryNames(dir) {
-  try {
-    return fs12.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
-  } catch {
-    return [];
-  }
-}
-function cardBoardId2(value) {
-  return value.card.metadata?.automation?.boardId ?? "default";
-}
-function createTaskfoldProjectRoutedStores(options) {
-  const pluginDir = path19.resolve(options.pluginDir);
-  const warn = options.warn ?? ((message) => console.warn(message));
-  const projectsRootDir = path19.join(pluginDir, "projects");
-  const pluginLayout = resolveTaskfoldFileStoreLayout({ dataDir: projectsRootDir, pluginDir });
-  const ensurePluginDir = () => ensureTaskfoldPluginDirectories(pluginLayout);
-  const rawBoards = createTaskfoldFileBoardStore({ projectsJsonPath: pluginLayout.projectsJsonPath });
-  const rawSubscriptions = createTaskfoldFileSubscriptionStore({ subscriptionsDir: pluginLayout.subscriptionsDir });
-  const roots = /* @__PURE__ */ new Map();
-  const mainCheckoutCache = /* @__PURE__ */ new Map();
-  const warned = /* @__PURE__ */ new Set();
-  const changeSource = new TaskfoldAggregatedChangeSource(discoverRoots, warn);
-  function mainCheckout(dataDir) {
-    let resolved = mainCheckoutCache.get(dataDir);
-    if (resolved === void 0) {
-      resolved = resolveTaskfoldMainCheckoutPath(dataDir);
-      mainCheckoutCache.set(dataDir, resolved);
-    }
-    return resolved;
-  }
-  async function dataDirForBoardId(boardId) {
-    const board = await rawBoards.lookup(boardId);
-    return mainCheckout(taskfoldProjectDataDir(pluginDir, boardId, board?.version === 1 ? board.board : void 0));
-  }
-  async function knownDataDirs() {
-    const dirs = new Set(roots.keys());
-    for (const { value } of await rawBoards.entries()) {
-      if (value?.version === 1 && value.board?.id) {
-        dirs.add(mainCheckout(taskfoldProjectDataDir(pluginDir, value.board.id, value.board)));
-      }
-    }
-    for (const name of listDirectoryNames(projectsRootDir)) {
-      if (BOARD_DIR_NAME.test(name)) {
-        dirs.add(path19.join(projectsRootDir, name));
-      }
-    }
-    return [...dirs];
-  }
-  function openRoot(dataDir, create) {
-    const existing = roots.get(dataDir);
-    if (existing) {
-      return existing;
-    }
-    if (!create && !isDirectory(dataDir)) {
-      return void 0;
-    }
-    if (dataDir.startsWith(`${projectsRootDir}${path19.sep}`)) {
-      ensurePluginDir();
-    }
-    const stores = createTaskfoldFileStores({ dataDir });
-    const root = {
-      dataDir,
-      attachmentsDir: resolveTaskfoldFileStoreLayout({ dataDir }).attachmentsDir,
-      stores
-    };
-    roots.set(dataDir, root);
-    changeSource.addProject(stores.changeSource);
-    return root;
-  }
-  async function openRoots() {
-    for (const dataDir of await knownDataDirs()) {
-      openRoot(dataDir, false);
-    }
-    return [...roots.values()];
-  }
-  async function discoverRoots() {
-    let opened = false;
-    for (const dataDir of await knownDataDirs()) {
-      if (!roots.has(dataDir) && openRoot(dataDir, false)) {
-        opened = true;
-      }
-    }
-    return opened;
-  }
-  async function targetRoot(boardId) {
-    return openRoot(await dataDirForBoardId(boardId), true);
-  }
-  function markDirty(root) {
-    changeSource.markDirty(root.stores.changeSource);
-  }
-  async function locate(spec, key) {
-    const found = [];
-    for (const root of await openRoots()) {
-      const value = await spec.pick(root.stores).lookup(key);
-      if (value !== void 0) {
-        found.push({ root, value });
-      }
-    }
-    return found;
-  }
-  async function choose(spec, key, found) {
-    if (found.length === 1) {
-      return found[0];
-    }
-    const scored = await Promise.all(
-      found.map(async (candidate, index) => ({
-        candidate,
-        index,
-        revision: spec.revisionOf?.(candidate.value) ?? 0,
-        home: await dataDirForBoardId(spec.boardOf(candidate.value)) === candidate.root.dataDir
-      }))
-    );
-    scored.sort((a, b) => b.revision - a.revision || Number(b.home) - Number(a.home) || a.index - b.index);
-    const chosen = scored[0].candidate;
-    const places = scored.map(({ candidate, revision }) => `${candidate.root.dataDir}${spec.revisionOf ? ` (revision ${revision})` : ""}`).join(", ");
-    const signature = `${spec.label}:${key}:${places}`;
-    if (!warned.has(signature)) {
-      warned.add(signature);
-      warn(
-        `taskfold: ${spec.label} ${key} exists in ${found.length} project data roots: ${places}; using the copy in ${chosen.root.dataDir}. Remove the other copy once you have checked it.`
-      );
-    }
-    return chosen;
-  }
-  async function removeOtherCopies(spec, key, found, keep) {
-    for (const { root } of found) {
-      if (root === keep) {
-        continue;
-      }
-      try {
-        if (await spec.pick(root.stores).delete(key)) {
-          markDirty(root);
-        }
-      } catch (error) {
-        warn(
-          `taskfold: ${spec.label} ${key} was written to ${keep.dataDir}, but its old copy in ${root.dataDir} could not be removed (${String(error)}); both copies exist until it is removed by hand.`
-        );
-      }
-    }
-  }
-  function copyAttachmentBlobs(card, from, to) {
-    copyTaskfoldCardImageDir(from.attachmentsDir, to.attachmentsDir, card.id);
-    for (const attachment of card.metadata?.attachments ?? []) {
-      const target = path19.join(to.attachmentsDir, attachment.id);
-      const content = readBufferIfExists(path19.join(from.attachmentsDir, attachment.id));
-      if (content !== void 0 && !fs12.existsSync(target)) {
-        writeFileAtomic(target, content);
-      }
-    }
-  }
-  async function writeTarget(spec, current, value) {
-    if (current && spec.boardOf(current.value) === spec.boardOf(value)) {
-      return current.root;
-    }
-    return await targetRoot(spec.boardOf(value));
-  }
-  function routedEntityStore(spec) {
-    return {
-      async register(key, value) {
-        const found = await locate(spec, key);
-        const current = found.length > 0 ? await choose(spec, key, found) : void 0;
-        const target = await writeTarget(spec, current, value);
-        await spec.pick(target.stores).register(key, value);
-        markDirty(target);
-        await removeOtherCopies(spec, key, found, target);
-      },
-      async lookup(key) {
-        const found = await locate(spec, key);
-        return found.length > 0 ? (await choose(spec, key, found)).value : void 0;
-      },
-      async delete(key) {
-        let deleted = false;
-        for (const { root } of await locate(spec, key)) {
-          if (await spec.pick(root.stores).delete(key)) {
-            deleted = true;
-            markDirty(root);
-          }
-        }
-        return deleted;
-      },
-      async entries() {
-        const byKey = /* @__PURE__ */ new Map();
-        for (const root of await openRoots()) {
-          for (const { key, value } of await spec.pick(root.stores).entries()) {
-            const list = byKey.get(key) ?? [];
-            list.push({ root, value });
-            byKey.set(key, list);
-          }
-        }
-        const result = [];
-        for (const [key, found] of byKey) {
-          result.push({ key, value: (await choose(spec, key, found)).value });
-        }
-        return result;
-      },
-      // 里程碑/文档没有条件写的调用方（需求/16 R1 只要求卡片）；显式拒绝，绝不静默穿透。
-      compareAndSwap: unsupportedTaskfoldCompareAndSwap
-    };
-  }
-  const cardSpec = {
-    label: "card",
-    pick: (stores) => stores.cards,
-    boardOf: cardBoardId2,
-    revisionOf: (value) => value.card.revision
-  };
-  const routedCards = routedEntityStore(cardSpec);
-  const cards = {
-    ...routedCards,
-    async register(key, value) {
-      const found = await locate(cardSpec, key);
-      const current = found.length > 0 ? await choose(cardSpec, key, found) : void 0;
-      const target = await writeTarget(cardSpec, current, value);
-      if (current && target !== current.root) {
-        copyAttachmentBlobs(value.card, current.root, target);
-      }
-      await target.stores.cards.register(key, value);
-      markDirty(target);
-      await removeOtherCopies(cardSpec, key, found, target);
-    },
-    async compareAndSwap(key, expectedRevision, value, onReject) {
-      const found = await locate(cardSpec, key);
-      if (found.length === 0) {
-        onReject?.("missing");
-        return false;
-      }
-      const current = await choose(cardSpec, key, found);
-      const target = await writeTarget(cardSpec, current, value);
-      if (target === current.root) {
-        const swapped = await current.root.stores.cards.compareAndSwap(key, expectedRevision, value, onReject);
-        if (swapped) {
-          markDirty(current.root);
-          await removeOtherCopies(cardSpec, key, found, current.root);
-        }
-        return swapped;
-      }
-      if (current.value.card.revision !== expectedRevision) {
-        onReject?.("revision");
-        return false;
-      }
-      copyAttachmentBlobs(value.card, current.root, target);
-      await target.stores.cards.register(key, value);
-      markDirty(target);
-      await removeOtherCopies(cardSpec, key, found, target);
-      return true;
-    },
-    async registerIfAbsent(key, value) {
-      if ((await locate(cardSpec, key)).length > 0) {
-        return false;
-      }
-      const target = await targetRoot(cardBoardId2(value));
-      const inserted = await target.stores.cards.registerIfAbsent(key, value);
-      if (inserted) {
-        markDirty(target);
-      }
-      return inserted;
-    }
-  };
-  const milestones = routedEntityStore({
-    label: "milestone",
-    pick: (stores) => stores.milestones,
-    boardOf: (value) => value.milestone.boardId
-  });
-  const documents = routedEntityStore({
-    label: "project document",
-    pick: (stores) => stores.documents,
-    boardOf: (value) => value.document.boardId
-  });
-  const attachments = {
-    async register(key, value) {
-      const owners = await locate(cardSpec, value.attachment.cardId);
-      if (owners.length === 0) {
-        throw new Error(`taskfold: card ${value.attachment.cardId} not found for attachment ${key}`);
-      }
-      const owner = await choose(cardSpec, value.attachment.cardId, owners);
-      await owner.root.stores.attachments.register(key, value);
-    },
-    async lookup(key) {
-      for (const root of await openRoots()) {
-        const value = await root.stores.attachments.lookup(key);
-        if (value !== void 0) {
-          return value;
-        }
-      }
-      return void 0;
-    },
-    async delete(key) {
-      let deleted = false;
-      for (const root of await openRoots()) {
-        deleted = await root.stores.attachments.delete(key) || deleted;
-      }
-      return deleted;
-    },
-    async entries() {
-      const seen = /* @__PURE__ */ new Set();
-      const result = [];
-      for (const root of await openRoots()) {
-        for (const entry of await root.stores.attachments.entries()) {
-          if (!seen.has(entry.key)) {
-            seen.add(entry.key);
-            result.push(entry);
-          }
-        }
-      }
-      return result;
-    },
-    // 附件没有条件写的调用方（需求/16 R1 只要求卡片）；显式拒绝，绝不静默穿透。
-    compareAndSwap: unsupportedTaskfoldCompareAndSwap
-  };
-  async function cardImageOwner(cardId) {
-    const owners = await locate(cardSpec, cardId);
-    if (owners.length === 0) {
-      throw new Error(`taskfold: card ${cardId} not found for card image`);
-    }
-    return (await choose(cardSpec, cardId, owners)).root;
-  }
-  const cardImages = {
-    async put(cardId, extension, bytes) {
-      return await (await cardImageOwner(cardId)).stores.cardImages.put(cardId, extension, bytes);
-    },
-    async get(cardId, name) {
-      return await (await cardImageOwner(cardId)).stores.cardImages.get(cardId, name);
-    },
-    async list(cardId) {
-      return await (await cardImageOwner(cardId)).stores.cardImages.list(cardId);
-    },
-    async removeCard(cardId) {
-      let removed = false;
-      for (const root of await openRoots()) {
-        removed = await root.stores.cardImages.removeCard(cardId) || removed;
-      }
-      return removed;
-    }
-  };
-  const statusConfig = {
-    async read(boardId) {
-      const root = openRoot(await dataDirForBoardId(boardId), false);
-      return root ? await root.stores.statusConfig.read(boardId) : void 0;
-    },
-    async write(boardId, definitions) {
-      const root = await targetRoot(boardId);
-      const saved = await root.stores.statusConfig.write(boardId, definitions);
-      markDirty(root);
-      return saved;
-    },
-    async backup(boardId, label) {
-      const root = openRoot(await dataDirForBoardId(boardId), false);
-      return root ? await root.stores.statusConfig.backup?.(boardId, label) : void 0;
-    }
-  };
-  const boards = {
-    ...rawBoards,
-    async register(key, value) {
-      ensurePluginDir();
-      await rawBoards.register(key, value);
-    }
-  };
-  const subscriptions = {
-    ...rawSubscriptions,
-    async register(key, value) {
-      ensurePluginDir();
-      await rawSubscriptions.register(key, value);
-    }
-  };
-  return { cards, boards, milestones, documents, subscriptions, attachments, cardImages, statusConfig, changeSource };
-}
-var BOARD_DIR_NAME;
-var init_project_routed_stores = __esm({
-  "src/backend/src/project-routed-stores.ts"() {
-    "use strict";
-    init_file_store_atomic();
-    init_file_store_boards();
-    init_file_store_cas();
-    init_file_store();
-    init_file_store_paths();
-    init_file_store_subscriptions();
-    init_file_store_card_images();
-    init_change_aggregator();
-    BOARD_DIR_NAME = /^[a-z0-9][a-z0-9._-]{0,79}$/;
-  }
-});
-
-// src/backend/src/sqlite-store.ts
-import { DatabaseSync } from "node:sqlite";
-function parseJson(value) {
-  if (typeof value !== "string" || !value) {
-    return void 0;
-  }
-  return JSON.parse(value);
-}
-function stringValue2(row, key) {
-  const value = row[key];
-  return typeof value === "string" && value.length > 0 ? value : void 0;
-}
-function numberValue2(row, key) {
-  const value = row[key];
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : void 0;
-  }
-  if (typeof value === "bigint") {
-    return Number(value);
-  }
-  return void 0;
-}
-function requiredString2(row, key) {
-  const value = stringValue2(row, key);
-  if (!value) {
-    throw new Error(`taskfold sqlite row missing ${key}`);
-  }
-  return value;
-}
-function requiredNumber(row, key) {
-  const value = numberValue2(row, key);
-  if (value === void 0) {
-    throw new Error(`taskfold sqlite row missing ${key}`);
-  }
-  return value;
-}
-function optional2(value) {
-  return Object.keys(value).length > 0 ? value : void 0;
-}
-function blobToBase642(value) {
-  if (value instanceof Uint8Array) {
-    return Buffer.from(value).toString("base64");
-  }
-  if (typeof value === "string") {
-    return Buffer.from(value).toString("base64");
-  }
-  return "";
-}
-function childRows(db, table, cardId) {
-  return db.prepare(`SELECT * FROM ${table} WHERE card_id = ? ORDER BY ordinal ASC`).all(cardId);
-}
-function readLabels(db, cardId) {
-  return childRows(db, "taskfold_card_labels", cardId).flatMap((row) => {
-    const label = stringValue2(row, "label");
-    return label ? [label] : [];
-  });
-}
-function readEvents(db, cardId) {
-  const events = childRows(db, "taskfold_card_events", cardId).map((row) => {
-    const event = {
-      id: requiredString2(row, "id"),
-      kind: requiredString2(row, "kind"),
-      at: requiredNumber(row, "at")
-    };
-    const fromStatus = stringValue2(row, "from_status");
-    const toStatus = stringValue2(row, "to_status");
-    const fromMilestoneId = stringValue2(row, "from_milestone_id");
-    const toMilestoneId = stringValue2(row, "to_milestone_id");
-    const sessionKey = stringValue2(row, "session_key");
-    const runId = stringValue2(row, "run_id");
-    if (fromStatus) {
-      event.fromStatus = fromStatus;
-    }
-    if (toStatus) {
-      event.toStatus = toStatus;
-    }
-    if (fromMilestoneId) {
-      event.fromMilestoneId = fromMilestoneId;
-    }
-    if (toMilestoneId) {
-      event.toMilestoneId = toMilestoneId;
-    }
-    if (sessionKey) {
-      event.sessionKey = sessionKey;
-    }
-    if (runId) {
-      event.runId = runId;
-    }
-    return event;
-  });
-  return events.length > 0 ? events : void 0;
-}
-function readExecution(row) {
-  const id = stringValue2(row, "execution_id");
-  if (!id) {
-    return void 0;
-  }
-  return {
-    id,
-    kind: "agent-session",
-    mode: requiredString2(row, "execution_mode"),
-    status: requiredString2(row, "execution_status"),
-    ...stringValue2(row, "execution_engine") ? { engine: stringValue2(row, "execution_engine") } : {},
-    ...stringValue2(row, "execution_model") ? { model: stringValue2(row, "execution_model") } : {},
-    ...stringValue2(row, "execution_session_key") ? { sessionKey: stringValue2(row, "execution_session_key") } : {},
-    ...stringValue2(row, "execution_run_id") ? { runId: stringValue2(row, "execution_run_id") } : {},
-    startedAt: requiredNumber(row, "execution_started_at"),
-    updatedAt: requiredNumber(row, "execution_updated_at")
-  };
-}
-function readMetadata(db, row) {
-  const cardId = requiredString2(row, "id");
-  const attempts = childRows(db, "taskfold_card_attempts", cardId).map((child) => {
-    const entry = {
-      id: requiredString2(child, "id"),
-      status: requiredString2(child, "status"),
-      startedAt: requiredNumber(child, "started_at")
-    };
-    const endedAt = numberValue2(child, "ended_at");
-    const engine = stringValue2(child, "engine");
-    const mode = stringValue2(child, "mode");
-    const model = stringValue2(child, "model");
-    const sessionKey = stringValue2(child, "session_key");
-    const runId = stringValue2(child, "run_id");
-    const error = stringValue2(child, "error");
-    const promptVersion = numberValue2(child, "prompt_version");
-    if (promptVersion !== void 0) {
-      entry.promptVersion = promptVersion;
-    }
-    if (endedAt !== void 0) {
-      entry.endedAt = endedAt;
-    }
-    if (engine) {
-      entry.engine = engine;
-    }
-    if (mode) {
-      entry.mode = mode;
-    }
-    if (model) {
-      entry.model = model;
-    }
-    if (sessionKey) {
-      entry.sessionKey = sessionKey;
-    }
-    if (runId) {
-      entry.runId = runId;
-    }
-    if (error) {
-      entry.error = error;
-    }
-    return entry;
-  });
-  const comments = childRows(db, "taskfold_card_comments", cardId).map((child) => {
-    const entry = {
-      id: requiredString2(child, "id"),
-      body: requiredString2(child, "body"),
-      createdAt: requiredNumber(child, "created_at")
-    };
-    const updatedAt = numberValue2(child, "updated_at");
-    if (updatedAt !== void 0) {
-      entry.updatedAt = updatedAt;
-    }
-    return entry;
-  });
-  const links = childRows(db, "taskfold_card_links", cardId).map((child) => {
-    const entry = {
-      id: requiredString2(child, "id"),
-      type: requiredString2(child, "type"),
-      createdAt: requiredNumber(child, "created_at")
-    };
-    const targetCardId = stringValue2(child, "target_card_id");
-    const title = stringValue2(child, "title");
-    const url = stringValue2(child, "url");
-    if (targetCardId) {
-      entry.targetCardId = targetCardId;
-    }
-    if (title) {
-      entry.title = title;
-    }
-    if (url) {
-      entry.url = url;
-    }
-    return entry;
-  });
-  const proof = childRows(db, "taskfold_card_proof", cardId).map((child) => {
-    const entry = {
-      id: requiredString2(child, "id"),
-      status: requiredString2(child, "status"),
-      createdAt: requiredNumber(child, "created_at")
-    };
-    const label = stringValue2(child, "label");
-    const command = stringValue2(child, "command");
-    const url = stringValue2(child, "url");
-    const note = stringValue2(child, "note");
-    if (label) {
-      entry.label = label;
-    }
-    if (command) {
-      entry.command = command;
-    }
-    if (url) {
-      entry.url = url;
-    }
-    if (note) {
-      entry.note = note;
-    }
-    return entry;
-  });
-  const artifacts = childRows(db, "taskfold_card_artifacts", cardId).map((child) => {
-    const entry = {
-      id: requiredString2(child, "id"),
-      createdAt: requiredNumber(child, "created_at")
-    };
-    const label = stringValue2(child, "label");
-    const url = stringValue2(child, "url");
-    const artifactPath = stringValue2(child, "path");
-    const mimeType = stringValue2(child, "mime_type");
-    if (label) {
-      entry.label = label;
-    }
-    if (url) {
-      entry.url = url;
-    }
-    if (artifactPath) {
-      entry.path = artifactPath;
-    }
-    if (mimeType) {
-      entry.mimeType = mimeType;
-    }
-    return entry;
-  });
-  const attachments = childRows(db, "taskfold_card_attachments", cardId).map((child) => {
-    const entry = {
-      id: requiredString2(child, "id"),
-      cardId: requiredString2(child, "card_id"),
-      createdAt: requiredNumber(child, "created_at"),
-      fileName: requiredString2(child, "file_name"),
-      byteSize: requiredNumber(child, "byte_size")
-    };
-    const mimeType = stringValue2(child, "mime_type");
-    const note = stringValue2(child, "note");
-    if (mimeType) {
-      entry.mimeType = mimeType;
-    }
-    if (note) {
-      entry.note = note;
-    }
-    return entry;
-  });
-  const workerLogs = childRows(db, "taskfold_worker_logs", cardId).map((child) => {
-    const entry = {
-      id: requiredString2(child, "id"),
-      createdAt: requiredNumber(child, "created_at"),
-      level: requiredString2(child, "level"),
-      message: requiredString2(child, "message")
-    };
-    const sessionKey = stringValue2(child, "session_key");
-    const runId = stringValue2(child, "run_id");
-    if (sessionKey) {
-      entry.sessionKey = sessionKey;
-    }
-    if (runId) {
-      entry.runId = runId;
-    }
-    return entry;
-  });
-  const diagnostics = childRows(db, "taskfold_card_diagnostics", cardId).map((child) => ({
-    kind: requiredString2(child, "kind"),
-    severity: requiredString2(child, "severity"),
-    title: requiredString2(child, "title"),
-    detail: requiredString2(child, "detail"),
-    firstSeenAt: requiredNumber(child, "first_seen_at"),
-    lastSeenAt: requiredNumber(child, "last_seen_at"),
-    count: requiredNumber(child, "count"),
-    actions: parseJson(child.actions_json) ?? []
-  }));
-  const notifications = childRows(db, "taskfold_card_notifications", cardId).map((child) => {
-    const entry = {
-      id: requiredString2(child, "id"),
-      kind: requiredString2(child, "kind"),
-      createdAt: requiredNumber(child, "created_at"),
-      message: requiredString2(child, "message")
-    };
-    const sequence = numberValue2(child, "sequence");
-    const sessionKey = stringValue2(child, "session_key");
-    const runId = stringValue2(child, "run_id");
-    if (sequence !== void 0) {
-      entry.sequence = sequence;
-    }
-    if (sessionKey) {
-      entry.sessionKey = sessionKey;
-    }
-    if (runId) {
-      entry.runId = runId;
-    }
-    return entry;
-  });
-  const protocol = db.prepare("SELECT * FROM taskfold_worker_protocol WHERE card_id = ?").get(cardId);
-  const automation = parseJson(row.automation_json);
-  const claim = parseJson(row.claim_json);
-  const stale = parseJson(row.stale_json);
-  const lifecycleStatusSourceUpdatedAt = numberValue2(row, "lifecycle_status_source_updated_at");
-  return optional2({
-    ...attempts.length > 0 ? { attempts } : {},
-    ...comments.length > 0 ? { comments } : {},
-    ...links.length > 0 ? { links } : {},
-    ...proof.length > 0 ? { proof } : {},
-    ...artifacts.length > 0 ? { artifacts } : {},
-    ...attachments.length > 0 ? { attachments } : {},
-    ...workerLogs.length > 0 ? { workerLogs } : {},
-    ...protocol ? {
-      workerProtocol: {
-        state: requiredString2(protocol, "state"),
-        updatedAt: requiredNumber(protocol, "updated_at"),
-        ...stringValue2(protocol, "detail") ? { detail: stringValue2(protocol, "detail") } : {}
-      }
-    } : {},
-    ...automation ? { automation } : {},
-    ...claim ? { claim } : {},
-    ...diagnostics.length > 0 ? { diagnostics } : {},
-    ...notifications.length > 0 ? { notifications } : {},
-    ...stringValue2(row, "template_id") ? { templateId: stringValue2(row, "template_id") } : {},
-    ...numberValue2(row, "archived_at") !== void 0 ? { archivedAt: numberValue2(row, "archived_at") } : {},
-    ...stale ? { stale } : {},
-    ...lifecycleStatusSourceUpdatedAt !== void 0 ? { lifecycleStatusSourceUpdatedAt } : {},
-    ...numberValue2(row, "failure_count") !== void 0 ? { failureCount: numberValue2(row, "failure_count") } : {}
-  });
-}
-function readDelivery(db, cardId) {
-  const row = db.prepare("SELECT * FROM taskfold_card_delivery WHERE card_id = ?").get(cardId);
-  if (!row) {
-    return void 0;
-  }
-  const delivery = {
-    updatedAt: requiredNumber(row, "updated_at")
-  };
-  const objective = stringValue2(row, "objective");
-  const deliverySummary = stringValue2(row, "delivery_summary");
-  const openItems = stringValue2(row, "open_items");
-  const implementationState = stringValue2(row, "implementation_state");
-  const verificationState = stringValue2(row, "verification_state");
-  const releaseState = stringValue2(row, "release_state");
-  if (objective) {
-    delivery.objective = objective;
-  }
-  if (deliverySummary) {
-    delivery.deliverySummary = deliverySummary;
-  }
-  if (openItems) {
-    delivery.openItems = openItems;
-  }
-  if (implementationState) {
-    delivery.implementationState = implementationState;
-  }
-  if (verificationState) {
-    delivery.verificationState = verificationState;
-  }
-  if (releaseState) {
-    delivery.releaseState = releaseState;
-  }
-  return delivery;
-}
-function readSourceReferences(db, cardId) {
-  return childRows(db, "taskfold_card_source_references", cardId).map((child) => {
-    const reference = {
-      id: requiredString2(child, "id"),
-      label: requiredString2(child, "label"),
-      target: requiredString2(child, "target"),
-      position: requiredNumber(child, "position"),
-      createdAt: requiredNumber(child, "created_at"),
-      updatedAt: requiredNumber(child, "updated_at")
-    };
-    const note = stringValue2(child, "note");
-    if (note) {
-      reference.note = note;
-    }
-    return reference;
-  });
-}
-function readCard(db, row) {
-  const card = {
-    id: requiredString2(row, "id"),
-    title: requiredString2(row, "title"),
-    status: requiredString2(row, "status"),
-    priority: requiredString2(row, "priority"),
-    labels: readLabels(db, requiredString2(row, "id")),
-    position: requiredNumber(row, "position"),
-    createdAt: requiredNumber(row, "created_at"),
-    updatedAt: requiredNumber(row, "updated_at"),
-    revision: numberValue2(row, "revision") ?? 0
-  };
-  const metadata = readMetadata(db, row);
-  const delivery = readDelivery(db, card.id);
-  const sourceReferences = readSourceReferences(db, card.id);
-  return {
-    ...card,
-    ...stringValue2(row, "card_kind") ? { kind: stringValue2(row, "card_kind") } : {},
-    ...stringValue2(row, "notes") ? { notes: stringValue2(row, "notes") } : {},
-    ...stringValue2(row, "agent_id") ? { agentId: stringValue2(row, "agent_id") } : {},
-    ...stringValue2(row, "session_key") ? { sessionKey: stringValue2(row, "session_key") } : {},
-    ...stringValue2(row, "run_id") ? { runId: stringValue2(row, "run_id") } : {},
-    ...stringValue2(row, "task_id") ? { taskId: stringValue2(row, "task_id") } : {},
-    ...stringValue2(row, "source_url") ? { sourceUrl: stringValue2(row, "source_url") } : {},
-    ...stringValue2(row, "milestone_id") ? { milestoneId: stringValue2(row, "milestone_id") } : {},
-    ...readExecution(row) ? { execution: readExecution(row) } : {},
-    ...delivery ? { delivery } : {},
-    ...sourceReferences.length ? { sourceReferences } : {},
-    ...numberValue2(row, "started_at") !== void 0 ? { startedAt: numberValue2(row, "started_at") } : {},
-    ...numberValue2(row, "completed_at") !== void 0 ? { completedAt: numberValue2(row, "completed_at") } : {},
-    ...readEvents(db, card.id) ? { events: readEvents(db, card.id) } : {},
-    ...metadata ? { metadata } : {}
-  };
-}
-function readMilestone(row) {
-  return {
-    id: requiredString2(row, "id"),
-    boardId: requiredString2(row, "board_id"),
-    title: requiredString2(row, "title"),
-    position: requiredNumber(row, "position"),
-    state: requiredString2(row, "state"),
-    createdAt: requiredNumber(row, "created_at"),
-    updatedAt: requiredNumber(row, "updated_at"),
-    ...stringValue2(row, "description") ? { description: stringValue2(row, "description") } : {},
-    ...stringValue2(row, "color") ? { color: stringValue2(row, "color") } : {},
-    ...numberValue2(row, "completed_at") !== void 0 ? { completedAt: numberValue2(row, "completed_at") } : {},
-    ...numberValue2(row, "archived_at") !== void 0 ? { archivedAt: numberValue2(row, "archived_at") } : {}
-  };
-}
-function readProjectDocument(row) {
-  return {
-    id: requiredString2(row, "id"),
-    boardId: requiredString2(row, "board_id"),
-    key: requiredString2(row, "document_key"),
-    section: requiredString2(row, "section"),
-    source: stringValue2(row, "source") ?? "project",
-    type: requiredString2(row, "type"),
-    title: requiredString2(row, "title"),
-    position: requiredNumber(row, "position"),
-    createdAt: requiredNumber(row, "created_at"),
-    updatedAt: requiredNumber(row, "updated_at"),
-    ...stringValue2(row, "summary") ? { summary: stringValue2(row, "summary") } : {},
-    ...stringValue2(row, "target") ? { target: stringValue2(row, "target") } : {},
-    ...stringValue2(row, "content") ? { content: stringValue2(row, "content") } : {},
-    ...numberValue2(row, "hidden_at") !== void 0 ? { hiddenAt: numberValue2(row, "hidden_at") } : {},
-    ...numberValue2(row, "system") === 1 ? { system: true } : {}
-  };
-}
-function openTaskfoldSqliteStoresReadOnly(dbPath) {
-  const db = new DatabaseSync(dbPath, { readOnly: true });
-  return {
-    db,
-    cards: new TaskfoldSqliteCardStore(db),
-    boards: new TaskfoldSqliteBoardStore(db),
-    milestones: new TaskfoldSqliteMilestoneStore(db),
-    documents: new TaskfoldSqliteProjectDocumentStore(db),
-    subscriptions: new TaskfoldSqliteSubscriptionStore(db),
-    attachments: new TaskfoldSqliteAttachmentStore(db),
-    close: () => db.close()
-  };
-}
-var TaskfoldSqliteCardStore, TaskfoldSqliteBoardStore, TaskfoldSqliteMilestoneStore, TaskfoldSqliteProjectDocumentStore, TaskfoldSqliteSubscriptionStore, TaskfoldSqliteAttachmentStore;
-var init_sqlite_store = __esm({
-  "src/backend/src/sqlite-store.ts"() {
-    "use strict";
-    TaskfoldSqliteCardStore = class {
-      constructor(db) {
-        this.db = db;
-      }
-      async lookup(key) {
-        const row = this.db.prepare("SELECT * FROM taskfold_cards WHERE id = ?").get(key);
-        return row ? { version: 1, card: readCard(this.db, row) } : void 0;
-      }
-      async entries() {
-        return this.db.prepare("SELECT * FROM taskfold_cards ORDER BY created_at ASC, id ASC").all().map((row) => ({
-          key: requiredString2(row, "id"),
-          value: { version: 1, card: readCard(this.db, row) }
-        }));
-      }
-    };
-    TaskfoldSqliteBoardStore = class {
-      constructor(db) {
-        this.db = db;
-      }
-      async lookup(key) {
-        const row = this.db.prepare("SELECT * FROM taskfold_boards WHERE id = ?").get(key);
-        if (!row) {
-          return void 0;
-        }
-        const defaultWorkspace = parseJson(row.default_workspace_json);
-        const orchestration = parseJson(row.orchestration_json);
-        const boardView = parseJson(row.board_view_json);
-        return {
-          version: 1,
-          board: {
-            id: requiredString2(row, "id"),
-            ...stringValue2(row, "name") ? { name: stringValue2(row, "name") } : {},
-            ...stringValue2(row, "description") ? { description: stringValue2(row, "description") } : {},
-            ...stringValue2(row, "icon") ? { icon: stringValue2(row, "icon") } : {},
-            ...stringValue2(row, "color") ? { color: stringValue2(row, "color") } : {},
-            ...numberValue2(row, "position") !== void 0 ? { position: numberValue2(row, "position") } : {},
-            ...stringValue2(row, "version") ? { version: stringValue2(row, "version") } : {},
-            ...stringValue2(row, "current_objective") ? { currentObjective: stringValue2(row, "current_objective") } : {},
-            ...stringValue2(row, "core_value") ? { coreValue: stringValue2(row, "core_value") } : {},
-            ...stringValue2(row, "source_of_truth") ? { sourceOfTruth: stringValue2(row, "source_of_truth") } : {},
-            ...stringValue2(row, "repository_url") ? { repositoryUrl: stringValue2(row, "repository_url") } : {},
-            ...stringValue2(row, "planning_path") ? { planningPath: stringValue2(row, "planning_path") } : {},
-            ...stringValue2(row, "homepage_url") ? { homepageUrl: stringValue2(row, "homepage_url") } : {},
-            ...defaultWorkspace ? { defaultWorkspace } : {},
-            ...orchestration ? { orchestration } : {},
-            ...boardView ? { boardView } : {},
-            createdAt: requiredNumber(row, "created_at"),
-            updatedAt: requiredNumber(row, "updated_at"),
-            ...numberValue2(row, "archived_at") !== void 0 ? { archivedAt: numberValue2(row, "archived_at") } : {}
-          }
-        };
-      }
-      async entries() {
-        const rows = this.db.prepare("SELECT id FROM taskfold_boards ORDER BY id ASC").all();
-        const entries = [];
-        for (const row of rows) {
-          const key = requiredString2(row, "id");
-          const value = await this.lookup(key);
-          if (value) {
-            entries.push({ key, value });
-          }
-        }
-        return entries;
-      }
-    };
-    TaskfoldSqliteMilestoneStore = class {
-      constructor(db) {
-        this.db = db;
-      }
-      async lookup(key) {
-        const row = this.db.prepare("SELECT * FROM taskfold_milestones WHERE id = ?").get(key);
-        return row ? { version: 1, milestone: readMilestone(row) } : void 0;
-      }
-      async entries() {
-        return this.db.prepare("SELECT * FROM taskfold_milestones ORDER BY board_id ASC, position ASC, id ASC").all().map((row) => ({
-          key: requiredString2(row, "id"),
-          value: { version: 1, milestone: readMilestone(row) }
-        }));
-      }
-    };
-    TaskfoldSqliteProjectDocumentStore = class {
-      constructor(db) {
-        this.db = db;
-      }
-      async lookup(key) {
-        const row = this.db.prepare("SELECT * FROM taskfold_project_documents WHERE id = ?").get(key);
-        return row ? { version: 1, document: readProjectDocument(row) } : void 0;
-      }
-      async entries() {
-        return this.db.prepare(
-          "SELECT * FROM taskfold_project_documents ORDER BY board_id ASC, section ASC, position ASC, id ASC"
-        ).all().map((row) => ({
-          key: requiredString2(row, "id"),
-          value: { version: 1, document: readProjectDocument(row) }
-        }));
-      }
-    };
-    TaskfoldSqliteSubscriptionStore = class {
-      constructor(db) {
-        this.db = db;
-      }
-      async lookup(key) {
-        const row = this.db.prepare("SELECT * FROM taskfold_notification_subscriptions WHERE id = ?").get(key);
-        if (!row) {
-          return void 0;
-        }
-        const eventKinds = parseJson(row.event_kinds_json);
-        const deliveredEventIds = parseJson(row.delivered_event_ids_json);
-        return {
-          version: 1,
-          subscription: {
-            id: requiredString2(row, "id"),
-            boardId: requiredString2(row, "board_id"),
-            ...stringValue2(row, "card_id") ? { cardId: stringValue2(row, "card_id") } : {},
-            ...stringValue2(row, "session_key") ? { sessionKey: stringValue2(row, "session_key") } : {},
-            ...stringValue2(row, "run_id") ? { runId: stringValue2(row, "run_id") } : {},
-            ...stringValue2(row, "target") ? { target: stringValue2(row, "target") } : {},
-            ...eventKinds ? { eventKinds } : {},
-            ...numberValue2(row, "last_event_at") !== void 0 ? { lastEventAt: numberValue2(row, "last_event_at") } : {},
-            ...stringValue2(row, "last_event_id") ? { lastEventId: stringValue2(row, "last_event_id") } : {},
-            ...numberValue2(row, "last_event_sequence") !== void 0 ? { lastEventSequence: numberValue2(row, "last_event_sequence") } : {},
-            ...deliveredEventIds ? { deliveredEventIds } : {},
-            createdAt: requiredNumber(row, "created_at"),
-            updatedAt: requiredNumber(row, "updated_at")
-          }
-        };
-      }
-      async entries() {
-        const rows = this.db.prepare(
-          "SELECT id FROM taskfold_notification_subscriptions ORDER BY created_at ASC, id ASC"
-        ).all();
-        const entries = [];
-        for (const row of rows) {
-          const key = requiredString2(row, "id");
-          const value = await this.lookup(key);
-          if (value) {
-            entries.push({ key, value });
-          }
-        }
-        return entries;
-      }
-    };
-    TaskfoldSqliteAttachmentStore = class {
-      constructor(db) {
-        this.db = db;
-      }
-      async lookup(key) {
-        const row = this.db.prepare(
-          `
-          SELECT a.*, b.content
-          FROM taskfold_card_attachments a
-          JOIN taskfold_attachment_blobs b ON b.attachment_id = a.id
-          WHERE a.id = ?
-        `
-        ).get(key);
-        if (!row) {
-          return void 0;
-        }
-        return {
-          version: 1,
-          attachment: {
-            id: requiredString2(row, "id"),
-            cardId: requiredString2(row, "card_id"),
-            createdAt: requiredNumber(row, "created_at"),
-            fileName: requiredString2(row, "file_name"),
-            byteSize: requiredNumber(row, "byte_size"),
-            ...stringValue2(row, "mime_type") ? { mimeType: stringValue2(row, "mime_type") } : {},
-            ...stringValue2(row, "note") ? { note: stringValue2(row, "note") } : {}
-          },
-          contentBase64: blobToBase642(row.content)
-        };
-      }
-      async entries() {
-        const rows = this.db.prepare(
-          `
-          SELECT a.id
-          FROM taskfold_card_attachments a
-          JOIN taskfold_attachment_blobs b ON b.attachment_id = a.id
-          ORDER BY a.created_at ASC, a.id ASC
-        `
-        ).all();
-        const entries = [];
-        for (const row of rows) {
-          const key = requiredString2(row, "id");
-          const value = await this.lookup(key);
-          if (value) {
-            entries.push({ key, value });
-          }
-        }
-        return entries;
-      }
-    };
-  }
-});
-
-// src/backend/src/sqlite-migration.ts
-var sqlite_migration_exports = {};
-__export(sqlite_migration_exports, {
-  TASKFOLD_SQLITE_MIGRATION_MARKER: () => TASKFOLD_SQLITE_MIGRATION_MARKER,
-  TaskfoldSqliteMigrationError: () => TaskfoldSqliteMigrationError,
-  formatTaskfoldSqliteMigrationReport: () => formatTaskfoldSqliteMigrationReport,
-  runTaskfoldSqliteMigration: () => runTaskfoldSqliteMigration
-});
-import fs15 from "node:fs";
-import os from "node:os";
-import path22 from "node:path";
-import { isDeepStrictEqual as isDeepStrictEqual3 } from "node:util";
-function zeroCounts() {
-  return Object.fromEntries(COUNT_KEYS.map((key) => [key, 0]));
-}
-function cardBoardId3(card) {
-  return card.metadata?.automation?.boardId ?? "default";
-}
-function isAbsolutePath(value) {
-  return typeof value === "string" && path22.isAbsolute(value);
-}
-function countCards(cards, counts) {
-  for (const card of cards) {
-    const metadata = card.metadata;
-    counts.cards += 1;
-    counts.archivedCards += metadata?.archivedAt ? 1 : 0;
-    counts.labels += card.labels.length;
-    counts.events += card.events?.length ?? 0;
-    counts.delivery += card.delivery ? 1 : 0;
-    counts.sourceReferences += card.sourceReferences?.length ?? 0;
-    counts.attempts += metadata?.attempts?.length ?? 0;
-    counts.comments += metadata?.comments?.length ?? 0;
-    counts.links += metadata?.links?.length ?? 0;
-    counts.proof += metadata?.proof?.length ?? 0;
-    counts.artifacts += metadata?.artifacts?.length ?? 0;
-    counts.attachments += metadata?.attachments?.length ?? 0;
-    counts.diagnostics += metadata?.diagnostics?.length ?? 0;
-    counts.notifications += metadata?.notifications?.length ?? 0;
-    counts.workerLogs += metadata?.workerLogs?.length ?? 0;
-    counts.workerProtocol += metadata?.workerProtocol ? 1 : 0;
-  }
-}
-function localTimestamp(date) {
-  const pad = (value) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
-}
-function fileSignature(file) {
-  try {
-    const stat2 = fs15.statSync(file);
-    return `${stat2.size}:${stat2.mtimeMs}`;
-  } catch {
-    return "missing";
-  }
-}
-function copySqliteFiles(sqlitePath, destDir, baseName) {
-  fs15.mkdirSync(destDir, { recursive: true, mode: TASKFOLD_FILE_STORE_DIR_MODE });
-  const watched = [sqlitePath, `${sqlitePath}-wal`];
-  const before = watched.map(fileSignature);
-  const copied = [];
-  try {
-    for (const suffix of SQLITE_SUFFIXES) {
-      const source = `${sqlitePath}${suffix}`;
-      if (!fs15.existsSync(source)) {
-        continue;
-      }
-      const target = path22.join(destDir, `${baseName}.sqlite${suffix}`);
-      fs15.copyFileSync(source, target, fs15.constants.COPYFILE_EXCL);
-      copied.push(target);
-      fs15.chmodSync(target, TASKFOLD_FILE_STORE_FILE_MODE);
-    }
-    if (!isDeepStrictEqual3(watched.map(fileSignature), before)) {
-      throw new TaskfoldSqliteMigrationError(
-        `${sqlitePath} changed while it was being copied; stop whatever is writing it (an older Taskfold Gateway) and retry.`
-      );
-    }
-    return copied;
-  } catch (error) {
-    for (const file of copied) {
-      fs15.rmSync(file, { force: true });
-    }
-    throw error;
-  }
-}
-function normalized(value) {
-  return value === void 0 ? void 0 : JSON.parse(JSON.stringify(value));
-}
-function cardForReadBack(card) {
-  if (card === void 0) {
-    return void 0;
-  }
-  const { displayId: _displayId, ...rest } = card;
-  return rest;
-}
-function floorToMinute(epochMs) {
-  return Math.floor(epochMs / 6e4) * 6e4;
-}
-async function readSource(snapshotPath) {
-  const sqlite = openTaskfoldSqliteStoresReadOnly(snapshotPath);
-  try {
-    const boards = new Map(
-      (await sqlite.boards.entries()).filter((entry) => entry.value?.version === 1).map((entry) => [entry.key, entry.value])
-    );
-    const counts = /* @__PURE__ */ new Map();
-    const countsFor = (boardId) => {
-      let value = counts.get(boardId);
-      if (!value) {
-        value = zeroCounts();
-        counts.set(boardId, value);
-      }
-      return value;
-    };
-    const rows = (sql) => sqlite.db.prepare(sql).all();
-    for (const row of rows(
-      "SELECT board_id, COUNT(*) AS n, SUM(archived_at IS NOT NULL) AS archived FROM taskfold_cards GROUP BY board_id"
-    )) {
-      countsFor(row.board_id).cards = Number(row.n);
-      countsFor(row.board_id).archivedCards = Number(row.archived ?? 0);
-    }
-    for (const [table, key] of CARD_CHILD_TABLES) {
-      for (const row of rows(
-        `SELECT c.board_id AS board_id, COUNT(*) AS n FROM ${table} x JOIN taskfold_cards c ON c.id = x.card_id GROUP BY c.board_id`
-      )) {
-        countsFor(row.board_id)[key] = Number(row.n);
-      }
-    }
-    for (const row of rows(
-      `SELECT c.board_id AS board_id, COUNT(*) AS n FROM taskfold_attachment_blobs b
-         JOIN taskfold_card_attachments a ON a.id = b.attachment_id
-         JOIN taskfold_cards c ON c.id = a.card_id GROUP BY c.board_id`
-    )) {
-      countsFor(row.board_id).attachmentBlobs = Number(row.n);
-    }
-    for (const row of rows("SELECT board_id, COUNT(*) AS n FROM taskfold_milestones GROUP BY board_id")) {
-      countsFor(row.board_id).milestones = Number(row.n);
-    }
-    for (const row of rows("SELECT board_id, COUNT(*) AS n FROM taskfold_project_documents GROUP BY board_id")) {
-      countsFor(row.board_id).documents = Number(row.n);
-    }
-    return {
-      boards,
-      cards: (await sqlite.cards.entries()).map((entry) => entry.value.card),
-      milestones: (await sqlite.milestones.entries()).map((entry) => entry.value.milestone),
-      documents: (await sqlite.documents.entries()).map((entry) => entry.value.document),
-      attachments: (await sqlite.attachments.entries()).map((entry) => entry.value),
-      subscriptions: await sqlite.subscriptions.entries(),
-      counts
-    };
-  } finally {
-    sqlite.close();
-  }
-}
-function byCreatedThenId(a, b) {
-  return a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-}
-function byPositionThenId(a, b) {
-  return a.position - b.position || byCreatedThenId(a, b);
-}
-async function writeAndVerifyRoot(plan, stagingDir) {
-  const target = createTaskfoldFileStores({ dataDir: stagingDir });
-  for (const milestone of plan.milestones.toSorted(byPositionThenId)) {
-    await target.milestones.register(milestone.id, { version: 1, milestone });
-  }
-  for (const card of plan.cards.toSorted(byCreatedThenId)) {
-    await target.cards.register(card.id, { version: 1, card: structuredClone(card) });
-  }
-  for (const document of plan.documents.toSorted(byPositionThenId)) {
-    await target.documents.register(document.id, { version: 1, document });
-  }
-  for (const attachment of plan.attachments) {
-    await target.attachments.register(attachment.attachment.id, attachment);
-  }
-  const reread = createTaskfoldFileStores({ dataDir: stagingDir });
-  const mismatches = [];
-  for (const card of plan.cards) {
-    const stored = await reread.cards.lookup(card.id);
-    if (!isDeepStrictEqual3(normalized(cardForReadBack(stored?.card)), normalized(card))) {
-      mismatches.push(`card ${card.id}`);
-    }
-  }
-  let milestoneUpdatedAtTruncated = 0;
-  for (const milestone of plan.milestones) {
-    const stored = (await reread.milestones.lookup(milestone.id))?.milestone;
-    const expected = { ...milestone, updatedAt: floorToMinute(milestone.updatedAt) };
-    if (!isDeepStrictEqual3(normalized(stored), normalized(expected))) {
-      mismatches.push(`milestone ${milestone.id}`);
-    }
-    milestoneUpdatedAtTruncated += expected.updatedAt === milestone.updatedAt ? 0 : 1;
-  }
-  for (const document of plan.documents) {
-    const stored = (await reread.documents.lookup(document.id))?.document;
-    if (!isDeepStrictEqual3(normalized(stored), normalized(document))) {
-      mismatches.push(`document ${document.id}`);
-    }
-  }
-  const blobBoards = /* @__PURE__ */ new Map();
-  for (const attachment of plan.attachments) {
-    const stored = await reread.attachments.lookup(attachment.attachment.id);
-    if (!isDeepStrictEqual3(normalized(stored), normalized(attachment))) {
-      mismatches.push(`attachment ${attachment.attachment.id}`);
-      continue;
-    }
-    const owner = plan.cards.find((card) => card.id === attachment.attachment.cardId);
-    const boardId = owner ? cardBoardId3(owner) : "default";
-    blobBoards.set(boardId, (blobBoards.get(boardId) ?? 0) + 1);
-  }
-  if (mismatches.length > 0) {
-    throw new TaskfoldSqliteMigrationError(
-      `read-back check failed for ${mismatches.length} entities in ${stagingDir}: ${mismatches.slice(0, 10).join(", ")}`
-    );
-  }
-  const storedCards = (await reread.cards.entries()).map((entry) => entry.value.card);
-  const storedMilestones = (await reread.milestones.entries()).map((entry) => entry.value.milestone);
-  const storedDocuments = (await reread.documents.entries()).map((entry) => entry.value.document);
-  const written = /* @__PURE__ */ new Map();
-  const displayIds = /* @__PURE__ */ new Map();
-  for (const boardId of plan.boardIds) {
-    const counts = zeroCounts();
-    countCards(storedCards.filter((card) => cardBoardId3(card) === boardId), counts);
-    counts.milestones = storedMilestones.filter((milestone) => milestone.boardId === boardId).length;
-    counts.documents = storedDocuments.filter((document) => document.boardId === boardId).length;
-    counts.attachmentBlobs = blobBoards.get(boardId) ?? 0;
-    written.set(boardId, counts);
-  }
-  const cardsDir = path22.join(stagingDir, "cards");
-  const files = fs15.existsSync(cardsDir) ? fs15.readdirSync(cardsDir).filter((name) => name.endsWith(".md")) : [];
-  const idOf = (name) => name.split(" - ")[0];
-  const numberOf = (name) => Number.parseInt(idOf(name).replace(/^\D+-/, ""), 10);
-  for (const boardId of plan.boardIds) {
-    const own = new Set(storedCards.filter((card) => cardBoardId3(card) === boardId).map((card) => card.id));
-    const mine = files.filter((name) => {
-      const content = fs15.readFileSync(path22.join(cardsDir, name), "utf8");
-      return [...own].some((id) => content.includes(`"uuid": ${JSON.stringify(id)}`));
-    }).toSorted((a, b) => numberOf(a) - numberOf(b));
-    if (mine.length > 0) {
-      displayIds.set(boardId, { first: idOf(mine[0]), last: idOf(mine.at(-1)) });
-    }
-  }
-  return { written, displayIds, milestoneUpdatedAtTruncated };
-}
-function stagingPathFor(dataDir, stamp) {
-  return path22.join(path22.dirname(dataDir), `.${path22.basename(dataDir).replace(/^\./, "")}.migrating-${stamp}`);
-}
-async function runTaskfoldSqliteMigration(options) {
-  const pluginDir = path22.resolve(options.pluginDir);
-  const { mode } = options;
-  const stamp = localTimestamp(options.now ?? /* @__PURE__ */ new Date());
-  const sqlitePath = path22.join(pluginDir, "taskfold.sqlite");
-  const projectsJsonPath = path22.join(pluginDir, "projects.json");
-  const markerPath = path22.join(pluginDir, TASKFOLD_SQLITE_MIGRATION_MARKER);
-  const projectsRootDir = path22.join(pluginDir, "projects");
-  if (!fs15.existsSync(sqlitePath)) {
-    throw new TaskfoldSqliteMigrationError(`no SQLite database at ${sqlitePath}; nothing to migrate.`);
-  }
-  const blockers = [];
-  if (fs15.existsSync(markerPath)) {
-    blockers.push(`${markerPath} already exists (this state directory was already migrated)`);
-  }
-  if (fs15.existsSync(projectsJsonPath)) {
-    blockers.push(`${projectsJsonPath} already exists`);
-  }
-  const workDir = fs15.mkdtempSync(path22.join(os.tmpdir(), "taskfold-migrate-sqlite-"));
-  const created = [];
-  let applied = false;
-  try {
-    const pristine = copySqliteFiles(sqlitePath, path22.join(workDir, "pristine"), "taskfold");
-    const readDir = path22.join(workDir, "read");
-    fs15.mkdirSync(readDir);
-    for (const file of pristine) {
-      fs15.copyFileSync(file, path22.join(readDir, path22.basename(file)));
-    }
-    const source = await readSource(path22.join(readDir, "taskfold.sqlite"));
-    const mainCheckoutCache = /* @__PURE__ */ new Map();
-    const dataDirOf = (boardId) => {
-      const board = source.boards.get(boardId)?.board;
-      const raw = taskfoldProjectDataDir(pluginDir, boardId, board);
-      let resolved = mainCheckoutCache.get(raw);
-      if (resolved === void 0) {
-        resolved = resolveTaskfoldMainCheckoutPath(raw);
-        mainCheckoutCache.set(raw, resolved);
-      }
-      return resolved;
-    };
-    const boardIds = /* @__PURE__ */ new Set([
-      ...source.boards.keys(),
-      ...source.cards.map(cardBoardId3),
-      ...source.milestones.map((milestone) => milestone.boardId),
-      ...source.documents.map((document) => document.boardId)
-    ]);
-    const position = (boardId) => source.boards.get(boardId)?.board.position ?? Number.MAX_SAFE_INTEGER;
-    const orderedBoardIds = [...boardIds].toSorted((a, b) => position(a) - position(b) || a.localeCompare(b));
-    const cardBoard = new Map(source.cards.map((card) => [card.id, cardBoardId3(card)]));
-    const plans = /* @__PURE__ */ new Map();
-    const projects = [];
-    for (const boardId of orderedBoardIds) {
-      const board = source.boards.get(boardId)?.board;
-      const dataDir = dataDirOf(boardId);
-      const cards = source.cards.filter((card) => cardBoardId3(card) === boardId);
-      const milestones = source.milestones.filter((milestone) => milestone.boardId === boardId);
-      const documents = source.documents.filter((document) => document.boardId === boardId);
-      const attachments = source.attachments.filter(
-        (attachment) => cardBoard.get(attachment.attachment.cardId) === boardId
-      );
-      const skipped = cards.length + milestones.length + documents.length + attachments.length === 0;
-      projects.push({
-        boardId,
-        ...board?.name ? { name: board.name } : {},
-        archived: Boolean(board?.archivedAt),
-        dataDir,
-        location: dataDir.startsWith(`${projectsRootDir}${path22.sep}`) ? "plugin" : "repository",
-        skipped,
-        source: source.counts.get(boardId) ?? zeroCounts(),
-        absolutePaths: {
-          documentTargets: documents.filter((document) => isAbsolutePath(document.target)).length,
-          cardWorkspaces: cards.filter((card) => {
-            const workspace = card.metadata?.automation?.workspace;
-            return isAbsolutePath(workspace?.path) || isAbsolutePath(workspace?.sourcePath);
-          }).length,
-          sourceReferences: cards.reduce(
-            (total, card) => total + (card.sourceReferences ?? []).filter((reference) => isAbsolutePath(reference.target)).length,
-            0
-          )
-        }
-      });
-      if (skipped) {
-        continue;
-      }
-      const plan = plans.get(dataDir) ?? { dataDir, boardIds: [], cards: [], milestones: [], documents: [], attachments: [] };
-      plan.boardIds.push(boardId);
-      plan.cards.push(...cards);
-      plan.milestones.push(...milestones);
-      plan.documents.push(...documents);
-      plan.attachments.push(...attachments);
-      plans.set(dataDir, plan);
-    }
-    for (const plan of plans.values()) {
-      if (fs15.existsSync(plan.dataDir)) {
-        blockers.push(`${plan.dataDir} already exists`);
-      }
-    }
-    const report = {
-      mode,
-      sqlitePath,
-      backupFiles: [],
-      projectsJsonPath,
-      boards: source.boards.size,
-      subscriptions: source.subscriptions.length,
-      projects,
-      blockers,
-      milestoneUpdatedAtTruncated: 0,
-      applied: false
-    };
-    if (mode === "apply" && blockers.length > 0) {
-      throw new TaskfoldSqliteMigrationError(`refusing to migrate: ${blockers.join("; ")}`, report);
-    }
-    if (mode === "apply") {
-      const backupDir = path22.join(pluginDir, "backup");
-      fs15.mkdirSync(backupDir, { recursive: true, mode: TASKFOLD_FILE_STORE_DIR_MODE });
-      for (const file of pristine) {
-        const target = path22.join(backupDir, path22.basename(file).replace(/^taskfold\./, `taskfold-premigrate-${stamp}.`));
-        fs15.copyFileSync(file, target, fs15.constants.COPYFILE_EXCL);
-        fs15.chmodSync(target, TASKFOLD_FILE_STORE_FILE_MODE);
-        report.backupFiles.push(target);
-      }
-    }
-    const staged = [];
-    const projectsRootExisted = fs15.existsSync(projectsRootDir);
-    let index = 0;
-    for (const plan of plans.values()) {
-      index += 1;
-      const stagingDir = mode === "apply" ? stagingPathFor(plan.dataDir, stamp) : path22.join(workDir, "stage", String(index), ".taskfold");
-      if (mode === "apply") {
-        if (!projectsRootExisted && plan.dataDir.startsWith(`${projectsRootDir}${path22.sep}`) && !created.includes(projectsRootDir)) {
-          created.push(projectsRootDir);
-        }
-        created.push(stagingDir);
-      }
-      const result = await writeAndVerifyRoot(plan, stagingDir);
-      report.milestoneUpdatedAtTruncated += result.milestoneUpdatedAtTruncated;
-      for (const project of projects) {
-        if (plan.boardIds.includes(project.boardId)) {
-          project.written = result.written.get(project.boardId);
-          const displayIds = result.displayIds.get(project.boardId);
-          if (displayIds) {
-            project.cardDisplayIds = displayIds;
-          }
-        }
-      }
-      staged.push({ plan, stagingDir });
-    }
-    for (const project of projects) {
-      if (!project.skipped && !isDeepStrictEqual3(project.written, project.source)) {
-        throw new TaskfoldSqliteMigrationError(
-          `count check failed for project ${project.boardId}: SQLite ${JSON.stringify(project.source)} vs files ${JSON.stringify(project.written)}`,
-          report
-        );
-      }
-    }
-    if (mode === "apply") {
-      for (const { plan, stagingDir } of staged) {
-        if (fs15.existsSync(plan.dataDir)) {
-          throw new TaskfoldSqliteMigrationError(`${plan.dataDir} appeared during the migration; nothing was committed.`);
-        }
-        fs15.renameSync(stagingDir, plan.dataDir);
-        created[created.indexOf(stagingDir)] = plan.dataDir;
-      }
-      fs15.mkdirSync(pluginDir, { recursive: true, mode: TASKFOLD_FILE_STORE_DIR_MODE });
-      created.push(projectsJsonPath);
-      writeFileAtomic(projectsJsonPath, JSON.stringify(Object.fromEntries(source.boards), null, 2));
-      if (source.subscriptions.length > 0) {
-        const subscriptionsDir = path22.join(pluginDir, "subscriptions");
-        if (!fs15.existsSync(subscriptionsDir)) {
-          created.push(subscriptionsDir);
-        }
-        const subscriptions = createTaskfoldFileSubscriptionStore({ subscriptionsDir });
-        for (const { key, value } of source.subscriptions) {
-          await subscriptions.register(key, value);
-        }
-      }
-      created.push(markerPath);
-      writeFileAtomic(
-        markerPath,
-        JSON.stringify(
-          {
-            migratedAt: (/* @__PURE__ */ new Date()).toISOString(),
-            source: sqlitePath,
-            backupFiles: report.backupFiles,
-            projects: projects.map(({ boardId, dataDir, skipped, written }) => ({ boardId, dataDir, skipped, written }))
-          },
-          null,
-          2
-        )
-      );
-      applied = true;
-      report.applied = true;
-    }
-    return report;
-  } catch (error) {
-    if (!applied) {
-      for (const target of created.toReversed()) {
-        fs15.rmSync(target, { recursive: true, force: true });
-      }
-    }
-    throw error;
-  } finally {
-    fs15.rmSync(workDir, { recursive: true, force: true });
-  }
-}
-function formatCounts(counts) {
-  if (!counts) {
-    return "-";
-  }
-  return COUNT_KEYS.filter((key) => counts[key] > 0).map((key) => `${key} ${counts[key]}`).join(", ") || "empty";
-}
-function formatTaskfoldSqliteMigrationReport(report) {
-  const lines = [
-    `Taskfold SQLite \u2192 files migration (${report.mode})`,
-    `source: ${report.sqlitePath} (read from a read-only snapshot; never written)`
-  ];
-  if (report.backupFiles.length > 0) {
-    lines.push(`backup: ${report.backupFiles.join(", ")}`);
-  }
-  lines.push(`registry: ${report.boards} projects \u2192 ${report.projectsJsonPath}; subscriptions ${report.subscriptions}`);
-  for (const project of report.projects) {
-    const label = `${project.boardId}${project.name ? ` "${project.name}"` : ""}${project.archived ? " (archived)" : ""}`;
-    if (project.skipped) {
-      lines.push(`- ${label}: no data; ${project.dataDir} is created on the first write`);
-      continue;
-    }
-    const same = isDeepStrictEqual3(project.source, project.written);
-    lines.push(`- ${label} \u2192 ${project.dataDir} [${project.location}]`);
-    lines.push(`    SQLite: ${formatCounts(project.source)}`);
-    lines.push(`    files:  ${same ? "identical" : formatCounts(project.written)}`);
-    if (project.cardDisplayIds) {
-      lines.push(`    card ids: ${project.cardDisplayIds.first} \u2026 ${project.cardDisplayIds.last}`);
-    }
-    const { documentTargets, cardWorkspaces, sourceReferences } = project.absolutePaths;
-    if (documentTargets + cardWorkspaces + sourceReferences > 0) {
-      lines.push(
-        `    absolute paths kept as-is: document targets ${documentTargets}, card workspaces ${cardWorkspaces}, source references ${sourceReferences}`
-      );
-    }
-  }
-  if (report.milestoneUpdatedAtTruncated > 0) {
-    lines.push(`note: ${report.milestoneUpdatedAtTruncated} milestone updatedAt values keep minute precision only`);
-  }
-  lines.push(report.blockers.length > 0 ? `blockers: ${report.blockers.join("; ")}` : "blockers: none");
-  lines.push(
-    report.applied ? "result: applied and verified" : report.blockers.length > 0 ? "result: verified in a temporary directory; --apply would be refused" : "result: verified in a temporary directory; nothing written (run with --apply to migrate)"
-  );
-  return lines.join("\n");
-}
-var TASKFOLD_SQLITE_MIGRATION_MARKER, TaskfoldSqliteMigrationError, COUNT_KEYS, CARD_CHILD_TABLES, SQLITE_SUFFIXES;
-var init_sqlite_migration = __esm({
-  "src/backend/src/sqlite-migration.ts"() {
-    "use strict";
-    init_file_store_atomic();
-    init_file_store();
-    init_file_store_subscriptions();
-    init_file_store_paths();
-    init_project_routed_stores();
-    init_sqlite_store();
-    TASKFOLD_SQLITE_MIGRATION_MARKER = "migrated-from-sqlite.json";
-    TaskfoldSqliteMigrationError = class extends Error {
-      constructor(message, report) {
-        super(message);
-        this.report = report;
-        this.name = "TaskfoldSqliteMigrationError";
-      }
-    };
-    COUNT_KEYS = [
-      "cards",
-      "archivedCards",
-      "milestones",
-      "documents",
-      "attachments",
-      "attachmentBlobs",
-      "labels",
-      "events",
-      "attempts",
-      "comments",
-      "links",
-      "proof",
-      "artifacts",
-      "delivery",
-      "sourceReferences",
-      "diagnostics",
-      "notifications",
-      "workerLogs",
-      "workerProtocol"
-    ];
-    CARD_CHILD_TABLES = [
-      ["taskfold_card_labels", "labels"],
-      ["taskfold_card_events", "events"],
-      ["taskfold_card_attempts", "attempts"],
-      ["taskfold_card_comments", "comments"],
-      ["taskfold_card_links", "links"],
-      ["taskfold_card_proof", "proof"],
-      ["taskfold_card_artifacts", "artifacts"],
-      ["taskfold_card_delivery", "delivery"],
-      ["taskfold_card_source_references", "sourceReferences"],
-      ["taskfold_card_diagnostics", "diagnostics"],
-      ["taskfold_card_notifications", "notifications"],
-      ["taskfold_worker_logs", "workerLogs"],
-      ["taskfold_worker_protocol", "workerProtocol"],
-      ["taskfold_card_attachments", "attachments"]
-    ];
-    SQLITE_SUFFIXES = ["", "-wal", "-shm"];
-  }
-});
-
 // src/backend/src/cli.ts
 var cli_exports = {};
 __export(cli_exports, {
@@ -9012,28 +4960,6 @@ function hasConfiguredRemoteGatewayTarget() {
 }
 function registerTaskfoldCli(params) {
   const taskfold = params.program.command("taskfold").description("Manage Taskfold cards and worker dispatch");
-  taskfold.command("migrate-sqlite").description("Migrate data from the old SQLite store (taskfold.sqlite) to Taskfold's file store").option("--dry-run", "Verify the migration in a temporary directory and print counts; write nothing").option("--apply", "Back up taskfold.sqlite, then write every project's data to files").option("--json", "Print JSON", false).action(async (options) => {
-    if (Boolean(options.dryRun) === Boolean(options.apply)) {
-      throw invalidCliArgument("pass exactly one of --dry-run or --apply.");
-    }
-    const { formatTaskfoldSqliteMigrationReport: formatTaskfoldSqliteMigrationReport2, runTaskfoldSqliteMigration: runTaskfoldSqliteMigration2, TaskfoldSqliteMigrationError: TaskfoldSqliteMigrationError2 } = await Promise.resolve().then(() => (init_sqlite_migration(), sqlite_migration_exports));
-    try {
-      const report = await runTaskfoldSqliteMigration2({
-        pluginDir: params.pluginDir,
-        mode: options.apply ? "apply" : "dry-run"
-      });
-      if (options.json) {
-        writeJson(report);
-      } else {
-        writeLine(formatTaskfoldSqliteMigrationReport2(report));
-      }
-    } catch (error) {
-      if (error instanceof TaskfoldSqliteMigrationError2 && error.report && !options.json) {
-        writeLine(formatTaskfoldSqliteMigrationReport2(error.report));
-      }
-      throw error;
-    }
-  });
   taskfold.command("list").description("List Taskfold cards").option("--board <id>", "Board id").option("--status <status>", "Filter by status").option("--include-archived", "Include archived cards (default false)").option("--json", "Print JSON", false).action(
     async (options) => {
       let cards = await params.store.list({ boardId: options.board });
@@ -9259,8 +5185,2469 @@ var init_cli = __esm({
   }
 });
 
+// ../core/src/file-store.ts
+init_file_store_paths();
+import path17 from "node:path";
+
+// ../core/src/file-store-path-resolver.ts
+import { execFileSync } from "node:child_process";
+import fs2 from "node:fs";
+import path2 from "node:path";
+function splitExistingAncestor(target) {
+  const rest = [];
+  let current = target;
+  while (!fs2.existsSync(current)) {
+    const parent = path2.dirname(current);
+    if (parent === current) {
+      break;
+    }
+    rest.unshift(path2.basename(current));
+    current = parent;
+  }
+  return { existing: fs2.realpathSync(current), rest };
+}
+function repoDiscoveryEnv() {
+  const env = { ...process.env };
+  delete env.GIT_DIR;
+  delete env.GIT_WORK_TREE;
+  delete env.GIT_COMMON_DIR;
+  return env;
+}
+function readGitLocation(cwd) {
+  let output;
+  try {
+    output = execFileSync("git", ["rev-parse", "--show-toplevel", "--git-common-dir"], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      env: repoDiscoveryEnv()
+    });
+  } catch {
+    return void 0;
+  }
+  const [topLevel, commonDir] = output.split(/\r?\n/);
+  if (!topLevel || !commonDir) {
+    return void 0;
+  }
+  return {
+    topLevel: fs2.realpathSync(topLevel),
+    commonDir: fs2.realpathSync(path2.resolve(cwd, commonDir))
+  };
+}
+function resolveTaskfoldMainCheckoutPath(target) {
+  const absolute = path2.resolve(target);
+  const { existing, rest } = splitExistingAncestor(absolute);
+  const location = readGitLocation(existing);
+  if (!location || path2.basename(location.commonDir) !== ".git") {
+    return absolute;
+  }
+  const mainRoot = path2.dirname(location.commonDir);
+  if (mainRoot === location.topLevel) {
+    return absolute;
+  }
+  const relative = path2.relative(location.topLevel, path2.join(existing, ...rest));
+  return path2.join(mainRoot, relative);
+}
+
+// ../core/src/file-store.ts
+init_file_store_format();
+
+// ../core/src/file-store-change-cursor.ts
+init_file_store_atomic();
+init_file_store_locks();
+init_file_store_paths();
+import fs6 from "node:fs";
+import { randomUUID as randomUUID2 } from "node:crypto";
+var CHANGE_LOG_COMPACT_THRESHOLD = 1e3;
+function parseLines(content) {
+  const records = [];
+  for (const line of content.split("\n")) {
+    if (!line.trim()) {
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(line);
+      if (parsed && typeof parsed === "object" && "type" in parsed && (parsed.type === "epoch" || parsed.type === "reserve")) {
+        records.push(parsed);
+      }
+    } catch {
+    }
+  }
+  return records;
+}
+function readChangeLogRecords(changesLogPath) {
+  const content = readFileIfExists(changesLogPath);
+  return content ? parseLines(content) : [];
+}
+function firstEpoch(records) {
+  return records.find((record) => record.type === "epoch")?.epoch;
+}
+function lastCeiling(records) {
+  let base = 0;
+  for (const record of records) {
+    if (record.type === "reserve" && Number.isSafeInteger(record.ceiling) && record.ceiling > 0) {
+      base = record.ceiling;
+    }
+  }
+  return base;
+}
+function epochLine(epoch) {
+  return `${JSON.stringify({ type: "epoch", epoch })}
+`;
+}
+function reserveLine(ceiling) {
+  return `${JSON.stringify({ type: "reserve", ceiling })}
+`;
+}
+function reserveLocked(changesLogPath, count, guard) {
+  const records = readChangeLogRecords(changesLogPath);
+  const base = lastCeiling(records);
+  const existingEpoch = firstEpoch(records);
+  guard.assertHeld();
+  if (existingEpoch === void 0 || records.length >= CHANGE_LOG_COMPACT_THRESHOLD) {
+    const epoch = existingEpoch ?? randomUUID2();
+    writeFileAtomic(
+      changesLogPath,
+      `${epochLine(epoch)}${reserveLine(base + count)}`,
+      TASKFOLD_FILE_STORE_FILE_MODE,
+      guard.assertHeld
+    );
+    return { epoch, base };
+  }
+  fs6.appendFileSync(changesLogPath, reserveLine(base + count), { mode: TASKFOLD_FILE_STORE_FILE_MODE });
+  return { epoch: existingEpoch, base };
+}
+function ensureFileChangeEpoch(changesLogPath, locksDir, canWrite = true) {
+  const existing = firstEpoch(readChangeLogRecords(changesLogPath));
+  if (existing !== void 0) {
+    return existing;
+  }
+  if (!canWrite) {
+    return randomUUID2();
+  }
+  return withTaskfoldGlobalLockSync(locksDir, (guard) => {
+    const records = readChangeLogRecords(changesLogPath);
+    const raced = firstEpoch(records);
+    if (raced !== void 0) {
+      return raced;
+    }
+    const epoch = randomUUID2();
+    const ceiling = lastCeiling(records);
+    guard.assertHeld();
+    writeFileAtomic(
+      changesLogPath,
+      `${epochLine(epoch)}${ceiling > 0 ? reserveLine(ceiling) : ""}`,
+      TASKFOLD_FILE_STORE_FILE_MODE,
+      guard.assertHeld
+    );
+    return epoch;
+  });
+}
+function reserveFileChangeRevisions(changesLogPath, count, locksDir) {
+  return withTaskfoldGlobalLockSync(locksDir, (guard) => reserveLocked(changesLogPath, count, guard).base);
+}
+function readFileChangeHead(changesLogPath) {
+  const records = readChangeLogRecords(changesLogPath);
+  const epoch = firstEpoch(records);
+  const revision = lastCeiling(records);
+  return epoch !== void 0 && revision > 0 ? { epoch, revision } : void 0;
+}
+function isAhead(head, seen) {
+  return !seen || head.epoch !== seen.epoch || head.revision > seen.revision;
+}
+function createTaskfoldFileChangeSource(options) {
+  const { changesLogPath, locksDir, dataVersion } = options;
+  const canWrite = options.canWrite ?? (() => true);
+  let seen = readFileChangeHead(changesLogPath);
+  let externalDataVersion = dataVersion?.();
+  let recordPending = false;
+  function recorded({ epoch, base }) {
+    recordPending = false;
+    seen = { epoch, revision: base + 1 };
+    return seen;
+  }
+  function deferOnLockConflict(error) {
+    if (isTaskfoldLockConflictError(error)) {
+      recordPending = true;
+      return void 0;
+    }
+    throw error;
+  }
+  function recordOnce() {
+    if (!canWrite()) {
+      return void 0;
+    }
+    try {
+      return recorded(tryWithTaskfoldGlobalLockSync(locksDir, (guard) => reserveLocked(changesLogPath, 1, guard)));
+    } catch (error) {
+      return deferOnLockConflict(error);
+    }
+  }
+  return {
+    announce() {
+      const head = readFileChangeHead(changesLogPath);
+      if (head) {
+        seen = head;
+        return head;
+      }
+      return recordOnce();
+    },
+    async record() {
+      if (!canWrite()) {
+        return void 0;
+      }
+      try {
+        return recorded(await withTaskfoldGlobalLock(locksDir, (guard) => reserveLocked(changesLogPath, 1, guard)));
+      } catch (error) {
+        return deferOnLockConflict(error);
+      }
+    },
+    poll() {
+      if (dataVersion) {
+        const current = dataVersion();
+        if (current !== externalDataVersion) {
+          externalDataVersion = current;
+          recordPending = true;
+        }
+      }
+      if (recordPending) {
+        const change = recordOnce();
+        if (change) {
+          return change;
+        }
+      }
+      const head = readFileChangeHead(changesLogPath);
+      if (head && isAhead(head, seen)) {
+        seen = head;
+        return head;
+      }
+      return void 0;
+    }
+  };
+}
+
+// ../core/src/file-store-reconcile.ts
+init_file_store_atomic();
+import fs7 from "node:fs";
+import path6 from "node:path";
+
+// ../core/src/file-store-card-runtime.ts
+init_file_store_atomic();
+init_store_constants();
+import { createHash } from "node:crypto";
+import path5 from "node:path";
+var TOP_LEVEL_RUNTIME_FIELDS = ["sessionKey", "runId", "taskId", "execution", "events"];
+function cardRuntimePath(runtimeCardsDir, cardKey) {
+  return path5.join(runtimeCardsDir, `${encodeURIComponent(cardKey)}.json`);
+}
+function hashCardFileContent(content) {
+  return `sha256:${createHash("sha256").update(content).digest("hex")}`;
+}
+function readCardRuntime(filePath) {
+  const content = readFileIfExists(filePath);
+  if (content === void 0) {
+    return void 0;
+  }
+  try {
+    const parsed = JSON.parse(content);
+    if (parsed?.version !== 1 || !Number.isSafeInteger(parsed.revision) || typeof parsed.contentHash !== "string" || typeof parsed.fields !== "object" || parsed.fields === null) {
+      return void 0;
+    }
+    return parsed;
+  } catch {
+    return void 0;
+  }
+}
+function writeCardRuntime(filePath, runtime, beforeRename) {
+  writeFileAtomic(filePath, `${JSON.stringify(runtime, null, 2)}
+`, void 0, beforeRename);
+}
+function removeCardRuntime(filePath) {
+  removeFileIfExists(filePath);
+}
+function splitCardRuntime(card) {
+  const mdCard = { ...card };
+  const fields = {};
+  delete mdCard.revision;
+  for (const key of TOP_LEVEL_RUNTIME_FIELDS) {
+    if (key in mdCard) {
+      if (mdCard[key] !== void 0) {
+        fields[key] = mdCard[key];
+      }
+      delete mdCard[key];
+    }
+  }
+  if (card.metadata && "claim" in card.metadata) {
+    const { claim, ...metadata } = card.metadata;
+    if (claim !== void 0) {
+      fields.claim = claim;
+    }
+    if (Object.keys(metadata).length > 0) {
+      mdCard.metadata = metadata;
+    } else {
+      delete mdCard.metadata;
+    }
+  }
+  return { mdCard, fields };
+}
+function mergeCardRuntime(parsed, runtime, revision) {
+  if (!runtime) {
+    return { ...parsed, revision };
+  }
+  const { mdCard } = splitCardRuntime(parsed);
+  const card = { ...mdCard, revision, updatedAt: Math.max(mdCard.updatedAt, runtime.updatedAt ?? 0) };
+  const { claim, ...topLevel } = runtime.fields;
+  Object.assign(card, topLevel);
+  if ("claim" in runtime.fields) {
+    card.metadata = { ...card.metadata, claim };
+  }
+  return card;
+}
+function resolveCardRuntime(mdContent, parsed, stored) {
+  const contentHash = hashCardFileContent(mdContent);
+  if (!stored) {
+    const legacyRevision = Number.isSafeInteger(parsed.revision) && parsed.revision > 0 ? nextTaskfoldCardRevision(parsed.revision) : TASKFOLD_INITIAL_CARD_REVISION;
+    return {
+      runtime: { version: 1, revision: legacyRevision, contentHash, fields: splitCardRuntime(parsed).fields },
+      changed: true,
+      external: true
+    };
+  }
+  if (stored.contentHash !== contentHash) {
+    return {
+      runtime: { ...stored, revision: nextTaskfoldCardRevision(stored.revision), contentHash },
+      changed: true,
+      external: true
+    };
+  }
+  return { runtime: stored, changed: false, external: false };
+}
+
+// ../core/src/file-store-reconcile.ts
+init_file_store_locks();
+
+// ../core/src/markdown-card-format.ts
+init_contract();
+function stringValue(row, key) {
+  const value = row[key];
+  return typeof value === "string" && value.length > 0 ? value : void 0;
+}
+function numberValue(row, key) {
+  const value = row[key];
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : void 0;
+  }
+  if (typeof value === "bigint") {
+    return Number(value);
+  }
+  return void 0;
+}
+function requiredString(row, key) {
+  const value = stringValue(row, key);
+  if (!value) {
+    throw new Error(`markdown-card-format: \u7F3A\u5C11\u5FC5\u586B\u5B57\u6BB5 "${key}"`);
+  }
+  return value;
+}
+function optional(value) {
+  return Object.keys(value).length > 0 ? value : void 0;
+}
+function arrayOfStrings(row, key) {
+  const value = row[key];
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((item) => typeof item === "string");
+}
+var YAML_NULL_PATTERN = /^(~|null|Null|NULL)$/;
+var YAML_BOOL_TRUE_PATTERN = /^(true|True|TRUE)$/;
+var YAML_BOOL_FALSE_PATTERN = /^(false|False|FALSE)$/;
+var YAML_INT_PATTERN = /^[-+]?(0|[1-9][0-9_]*)$/;
+var YAML_FLOAT_PATTERN = /^[-+]?(?:[0-9][0-9_]*)?\.[0-9_]+(?:[eE][-+]?[0-9]+)?$|^[-+]?[0-9][0-9_]*[eE][-+]?[0-9]+$/;
+var YAML_TIMESTAMP_DATE_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+var YAML_TIMESTAMP_DATETIME_PATTERN = /^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}[Tt ][0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]*)?([ \t]*(Z|[-+][0-9]{1,2}(?::[0-9]{2})?))?$/;
+var YAML_HEX_PATTERN = /^[-+]?0x[0-9a-fA-F_]+$/;
+var YAML_BINARY_PATTERN = /^[-+]?0b[01_]+$/;
+var YAML_LEADING_ZERO_OCTAL_PATTERN = /^[-+]?0[0-7_]+$/;
+var YAML_INF_PATTERN = /^[-+]?\.(inf|Inf|INF)$/;
+var YAML_NAN_PATTERN = /^\.(nan|NaN|NAN)$/;
+var YAML_SEXAGESIMAL_PATTERN = /^[-+]?[0-9][0-9_]*(:[0-5]?[0-9])+(\.[0-9_]*)?$/;
+var YAML_DEPRECATED_BOOLEAN_WORDS = /* @__PURE__ */ new Set([
+  "y",
+  "Y",
+  "yes",
+  "Yes",
+  "YES",
+  "n",
+  "N",
+  "no",
+  "No",
+  "NO",
+  "on",
+  "On",
+  "ON",
+  "off",
+  "Off",
+  "OFF"
+]);
+function unescapeDoubleQuotedYaml(text2) {
+  return text2.replace(/\\(.)/g, (_match, ch) => {
+    switch (ch) {
+      case "n":
+        return "\n";
+      case "t":
+        return "	";
+      case "r":
+        return "\r";
+      case "0":
+        return "\0";
+      case "\\":
+        return "\\";
+      case '"':
+        return '"';
+      default:
+        return ch;
+    }
+  });
+}
+function parseYamlScalar(raw) {
+  const text2 = raw.trim();
+  if (text2.length >= 2 && text2[0] === "'" && text2[text2.length - 1] === "'") {
+    return text2.slice(1, -1).replace(/''/g, "'");
+  }
+  if (text2.length >= 2 && text2[0] === '"' && text2[text2.length - 1] === '"') {
+    return unescapeDoubleQuotedYaml(text2.slice(1, -1));
+  }
+  if (text2 === "") {
+    return "";
+  }
+  if (YAML_NULL_PATTERN.test(text2)) {
+    return null;
+  }
+  if (YAML_BOOL_TRUE_PATTERN.test(text2)) {
+    return true;
+  }
+  if (YAML_BOOL_FALSE_PATTERN.test(text2)) {
+    return false;
+  }
+  if (YAML_INT_PATTERN.test(text2)) {
+    return Number(text2.replace(/_/g, ""));
+  }
+  if (YAML_FLOAT_PATTERN.test(text2)) {
+    return Number(text2.replace(/_/g, ""));
+  }
+  if (YAML_TIMESTAMP_DATE_PATTERN.test(text2) || YAML_TIMESTAMP_DATETIME_PATTERN.test(text2)) {
+    return text2;
+  }
+  return text2;
+}
+function isPlainSafeFirstChar(ch) {
+  if (ch === " " || ch === "	") {
+    return false;
+  }
+  return !"-?:,[]{}#&*!|=>'\"%@`".includes(ch);
+}
+function isPlainSafeChar(ch, prev) {
+  if (",[]{}:".includes(ch)) {
+    return false;
+  }
+  if (ch === "#") {
+    return prev !== void 0 && prev !== " " && prev !== "	";
+  }
+  return true;
+}
+function isPlainYamlScalar(text2) {
+  if (text2.length === 0 || text2.includes("\n")) {
+    return false;
+  }
+  const firstChar = text2[0] ?? "";
+  const lastChar = text2[text2.length - 1] ?? "";
+  if (!isPlainSafeFirstChar(firstChar) || lastChar === " " || lastChar === "	") {
+    return false;
+  }
+  for (let i = 0; i < text2.length; i += 1) {
+    const ch = text2[i] ?? "";
+    const prev = i > 0 ? text2[i - 1] : void 0;
+    if (!isPlainSafeChar(ch, prev)) {
+      return false;
+    }
+  }
+  return true;
+}
+function isAmbiguousYamlScalar(text2) {
+  return YAML_NULL_PATTERN.test(text2) || YAML_BOOL_TRUE_PATTERN.test(text2) || YAML_BOOL_FALSE_PATTERN.test(text2) || YAML_INT_PATTERN.test(text2) || YAML_FLOAT_PATTERN.test(text2) || YAML_TIMESTAMP_DATE_PATTERN.test(text2) || YAML_TIMESTAMP_DATETIME_PATTERN.test(text2) || YAML_DEPRECATED_BOOLEAN_WORDS.has(text2) || YAML_HEX_PATTERN.test(text2) || YAML_BINARY_PATTERN.test(text2) || YAML_LEADING_ZERO_OCTAL_PATTERN.test(text2) || YAML_INF_PATTERN.test(text2) || YAML_NAN_PATTERN.test(text2) || YAML_SEXAGESIMAL_PATTERN.test(text2);
+}
+function quoteYamlScalar(text2) {
+  return `'${text2.replace(/'/g, "''")}'`;
+}
+function stringifyYamlScalar(value) {
+  if (typeof value === "number") {
+    return String(value);
+  }
+  const normalized = value.replace(/\n/g, " ");
+  if (!isPlainYamlScalar(normalized) || isAmbiguousYamlScalar(normalized)) {
+    return quoteYamlScalar(normalized);
+  }
+  return normalized;
+}
+function stringifyFrontmatterBlock(entries) {
+  const lines = [];
+  for (const [key, value] of entries) {
+    if (value === void 0) {
+      continue;
+    }
+    if (Array.isArray(value)) {
+      if (value.length === 0) {
+        lines.push(`${key}: []`);
+      } else {
+        lines.push(`${key}:`);
+        for (const item of value) {
+          lines.push(`  - ${stringifyYamlScalar(item)}`);
+        }
+      }
+      continue;
+    }
+    lines.push(`${key}: ${stringifyYamlScalar(value)}`);
+  }
+  return lines.join("\n");
+}
+var FRONTMATTER_KEY_LINE_PATTERN = /^([A-Za-z_][A-Za-z0-9_]*):[ \t]?(.*)$/;
+var FRONTMATTER_LIST_ITEM_PATTERN = /^ {2}- (.*)$/;
+function parseFrontmatterBlock(text2) {
+  const lines = text2.split("\n");
+  const result = {};
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    if (line.trim() === "") {
+      i += 1;
+      continue;
+    }
+    const match = FRONTMATTER_KEY_LINE_PATTERN.exec(line);
+    if (!match) {
+      i += 1;
+      continue;
+    }
+    const key = match[1] ?? "";
+    const rest = (match[2] ?? "").trim();
+    if (rest === "[]") {
+      result[key] = [];
+      i += 1;
+      continue;
+    }
+    if (rest !== "") {
+      result[key] = parseYamlScalar(rest);
+      i += 1;
+      continue;
+    }
+    const items = [];
+    let j = i + 1;
+    while (j < lines.length) {
+      const itemMatch = FRONTMATTER_LIST_ITEM_PATTERN.exec(lines[j] ?? "");
+      if (!itemMatch) {
+        break;
+      }
+      items.push(parseYamlScalar(itemMatch[1] ?? ""));
+      j += 1;
+    }
+    result[key] = items;
+    i = j;
+  }
+  return result;
+}
+function splitFrontmatter(markdown) {
+  const normalized = markdown.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  if (lines[0] !== "---") {
+    throw new Error("markdown-card-format: \u6587\u4EF6\u5FC5\u987B\u4EE5 --- \u5F00\u5934\u7684 frontmatter \u5206\u9694\u7B26\u8D77\u59CB");
+  }
+  let closeIndex = -1;
+  for (let i = 1; i < lines.length; i += 1) {
+    if (lines[i] === "---") {
+      closeIndex = i;
+      break;
+    }
+  }
+  if (closeIndex === -1) {
+    throw new Error("markdown-card-format: frontmatter \u672A\u6B63\u786E\u4EE5 --- \u95ED\u5408");
+  }
+  const frontmatter = lines.slice(1, closeIndex).join("\n");
+  const body = lines.slice(closeIndex + 1).join("\n").replace(/^\n+/, "");
+  return { frontmatter, body };
+}
+var BACKLOG_DATETIME_PATTERN = /^([0-9]{4})-([0-9]{2})-([0-9]{2}) ([0-9]{2}):([0-9]{2})$/;
+function formatBacklogDateTime(epochMs) {
+  const date = new Date(epochMs);
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
+}
+function resolvePreciseTimestamp(payloadValue, backlogMinuteValue) {
+  if (typeof payloadValue !== "number" || !Number.isFinite(payloadValue)) {
+    return backlogMinuteValue;
+  }
+  return Math.floor(payloadValue / 6e4) * 6e4 === backlogMinuteValue ? payloadValue : backlogMinuteValue;
+}
+function parseBacklogDateTime(text2) {
+  const match = BACKLOG_DATETIME_PATTERN.exec(text2.trim());
+  if (!match) {
+    throw new Error(`markdown-card-format: \u65E0\u6CD5\u89E3\u6790\u65E5\u671F "${text2}"\uFF0Cbacklog \u5B58\u50A8\u683C\u5F0F\u987B\u4E3A "YYYY-MM-DD HH:mm"`);
+  }
+  const [, year, month, day, hour, minute] = match;
+  return Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), 0, 0);
+}
+function findSectionFamilyBlock(lines, headingTitle, markerId) {
+  const heading = `## ${headingTitle}`.toLowerCase();
+  const begin = `<!-- SECTION:${markerId}:BEGIN -->`;
+  const end = `<!-- SECTION:${markerId}:END -->`;
+  for (let index = 0; index < lines.length; index += 1) {
+    if ((lines[index] ?? "").trimEnd().toLowerCase() !== heading) {
+      continue;
+    }
+    let beginIndex = index + 1;
+    while (beginIndex < lines.length && (lines[beginIndex] ?? "").trim() === "") {
+      beginIndex += 1;
+    }
+    if ((lines[beginIndex] ?? "").trimEnd() !== begin) {
+      continue;
+    }
+    let depth = 1;
+    let endIndex = beginIndex + 1;
+    while (endIndex < lines.length) {
+      const candidate = (lines[endIndex] ?? "").trimEnd();
+      if (candidate === begin) {
+        depth += 1;
+      } else if (candidate === end) {
+        depth -= 1;
+        if (depth === 0) {
+          break;
+        }
+      }
+      endIndex += 1;
+    }
+    if (depth !== 0) {
+      continue;
+    }
+    return { headingLineIndex: index, beginLineIndex: beginIndex, endLineIndex: endIndex };
+  }
+  return void 0;
+}
+function findFlatMarkerBlock(lines, headingTitle, markerId) {
+  const heading = `## ${headingTitle}`.toLowerCase();
+  const begin = `<!-- ${markerId}:BEGIN -->`;
+  const end = `<!-- ${markerId}:END -->`;
+  for (let index = 0; index < lines.length; index += 1) {
+    if ((lines[index] ?? "").trimEnd().toLowerCase() !== heading) {
+      continue;
+    }
+    let beginIndex = index + 1;
+    while (beginIndex < lines.length && (lines[beginIndex] ?? "").trim() === "") {
+      beginIndex += 1;
+    }
+    if ((lines[beginIndex] ?? "").trimEnd() !== begin) {
+      continue;
+    }
+    let endIndex = beginIndex + 1;
+    while (endIndex < lines.length && (lines[endIndex] ?? "").trimEnd() !== end) {
+      endIndex += 1;
+    }
+    if (endIndex >= lines.length) {
+      continue;
+    }
+    return { headingLineIndex: index, beginLineIndex: beginIndex, endLineIndex: endIndex };
+  }
+  return void 0;
+}
+function buildSentinelSectionBlock(title, markerId, body) {
+  const begin = `<!-- SECTION:${markerId}:BEGIN -->`;
+  const end = `<!-- SECTION:${markerId}:END -->`;
+  const normalizedBody = body.replace(/[ \t]+$/gm, "").replace(/\s+$/, "");
+  const content = normalizedBody ? `${normalizedBody}
+` : "";
+  return `## ${title}
+
+${begin}
+${content}${end}`;
+}
+function buildFlatMarkerBlockText(title, markerId, body) {
+  const begin = `<!-- ${markerId}:BEGIN -->`;
+  const end = `<!-- ${markerId}:END -->`;
+  const normalizedBody = body.replace(/\s+$/, "");
+  if (!normalizedBody) {
+    return "";
+  }
+  return [`## ${title}`, begin, ...normalizedBody.split("\n"), end].join("\n");
+}
+var GENERIC_SENTINEL_LINE_PATTERN = /^<!-- (SECTION:[A-Z][A-Z0-9_]*|COMMENTS|COMMENT|AC|DOD):(BEGIN|END) -->[\t ]*$/;
+var KNOWN_HEADING_LINE_PATTERN = /^## (Description|Acceptance Criteria|Acceptance Criteria \(Optional\)|Definition of Done|Implementation Plan|Implementation Plan \(Optional\)|Implementation Notes|Implementation Notes \(Optional\)|Notes|Notes & Comments \(Optional\)|Comments|Final Summary)\s*$/i;
+function escapeTaskfoldBodyText(text2) {
+  return text2.split("\n").map((line) => {
+    const trimmed = line.replace(/[ \t]+$/, "");
+    if (GENERIC_SENTINEL_LINE_PATTERN.test(trimmed) || KNOWN_HEADING_LINE_PATTERN.test(trimmed)) {
+      return ` ${line}`;
+    }
+    return line;
+  }).join("\n");
+}
+function formatCardFrontmatterId(displayId) {
+  return `${displayId.prefix.toUpperCase()}-${displayId.numericId}`;
+}
+function formatCardDisplayIdText(displayId) {
+  return `${displayId.prefix.toLowerCase()}-${displayId.numericId}`;
+}
+var FRONTMATTER_ID_PATTERN = /^([A-Za-z]+)-([0-9]+)$/;
+function parseCardFrontmatterId(id) {
+  const match = FRONTMATTER_ID_PATTERN.exec(id.trim());
+  if (!match) {
+    return void 0;
+  }
+  return { prefix: (match[1] ?? "").toUpperCase(), numericId: Number(match[2]) };
+}
+var DEFAULT_PRIORITY = "normal";
+function buildTaskfoldSectionJson(card) {
+  const payload = {
+    uuid: card.id,
+    revision: card.revision,
+    // 完整精度的排序值，见文件头决策 4。
+    position: card.position,
+    // 毫秒精度的创建时间（frontmatter 的 created_date 只到分钟），见 resolvePreciseTimestamp。
+    createdAt: card.createdAt
+  };
+  if (card.kind !== void 0) payload.kind = card.kind;
+  if (card.notes !== void 0) payload.notes = card.notes;
+  if (card.sessionKey !== void 0) payload.sessionKey = card.sessionKey;
+  if (card.runId !== void 0) payload.runId = card.runId;
+  if (card.taskId !== void 0) payload.taskId = card.taskId;
+  if (card.sourceUrl !== void 0) payload.sourceUrl = card.sourceUrl;
+  if (card.execution !== void 0) payload.execution = card.execution;
+  if (card.delivery !== void 0) payload.delivery = card.delivery;
+  if (card.sourceReferences !== void 0) payload.sourceReferences = card.sourceReferences;
+  if (card.startedAt !== void 0) payload.startedAt = card.startedAt;
+  if (card.completedAt !== void 0) payload.completedAt = card.completedAt;
+  if (card.events !== void 0) payload.events = card.events;
+  if (card.metadata !== void 0) payload.metadata = card.metadata;
+  return JSON.stringify(payload, null, 2);
+}
+function serializeMarkdownCard(doc) {
+  const { card, displayId, backlogOnly } = doc;
+  const frontmatterEntries = [
+    ["id", formatCardFrontmatterId(displayId)],
+    ["title", card.title],
+    ["status", card.status],
+    ["assignee", card.agentId ? [card.agentId] : []],
+    ["reporter", backlogOnly.reporter],
+    ["created_date", formatBacklogDateTime(card.createdAt)],
+    ["updated_date", formatBacklogDateTime(card.updatedAt)],
+    ["due_date", backlogOnly.dueDate],
+    ["labels", card.labels ?? []],
+    ["milestone", card.milestoneId],
+    ["dependencies", backlogOnly.dependencies ?? []],
+    [
+      "references",
+      backlogOnly.references && backlogOnly.references.length > 0 ? backlogOnly.references : void 0
+    ],
+    [
+      "documentation",
+      backlogOnly.documentation && backlogOnly.documentation.length > 0 ? backlogOnly.documentation : void 0
+    ],
+    [
+      "modified_files",
+      backlogOnly.modifiedFiles && backlogOnly.modifiedFiles.length > 0 ? backlogOnly.modifiedFiles : void 0
+    ],
+    ["parent_task_id", backlogOnly.parentTaskId],
+    ["subtasks", backlogOnly.subtasks && backlogOnly.subtasks.length > 0 ? backlogOnly.subtasks : void 0],
+    ["priority", card.priority],
+    ["type", backlogOnly.type],
+    ["project", backlogOnly.project],
+    // ⚠️ `position` 在 contract 里是必填 number，但外部写入者（人手工编辑 .md）可能让它
+    // 变成非有限值。写出 `ordinal: NaN` 会产生真 js-yaml 读不回来的非法 YAML
+    // （YAML 1.1 的非数只认 `.nan`），属静默且不可逆的文件损坏。非有限值时省略该键——
+    // 与 backlog 自己 `task.ordinal !== undefined && { ordinal }` 的白名单规则一致；
+    // 完整精度的 position 另存于 TASKFOLD 区块，信息不丢。
+    ["ordinal", Number.isFinite(card.position) ? Math.round(card.position) : void 0],
+    ["onStatusChange", backlogOnly.onStatusChange]
+  ];
+  const frontmatterText = stringifyFrontmatterBlock(frontmatterEntries);
+  const bodyParts = [];
+  bodyParts.push(buildSentinelSectionBlock("Description", "DESCRIPTION", escapeTaskfoldBodyText(doc.descriptionBody)));
+  if (doc.acceptanceCriteriaBody !== void 0) {
+    const acBlock = buildFlatMarkerBlockText("Acceptance Criteria", "AC", doc.acceptanceCriteriaBody);
+    if (acBlock) bodyParts.push(acBlock);
+  }
+  if (doc.definitionOfDoneBody !== void 0) {
+    const dodBlock = buildFlatMarkerBlockText("Definition of Done", "DOD", doc.definitionOfDoneBody);
+    if (dodBlock) bodyParts.push(dodBlock);
+  }
+  if (doc.trailing.trim()) {
+    bodyParts.push(doc.trailing.trim());
+  }
+  bodyParts.push(buildSentinelSectionBlock("Taskfold", "TASKFOLD", buildTaskfoldSectionJson(card)));
+  const body = bodyParts.filter((part) => part.length > 0).join("\n\n");
+  return `---
+${frontmatterText}
+---
+
+${body}
+`;
+}
+function parseMarkdownCard(markdown) {
+  const { frontmatter, body } = splitFrontmatter(markdown);
+  const fm = parseFrontmatterBlock(frontmatter);
+  const lines = body.split("\n");
+  const displayIdRaw = requiredString(fm, "id");
+  const displayId = parseCardFrontmatterId(displayIdRaw);
+  if (!displayId) {
+    throw new Error(`markdown-card-format: \u65E0\u6CD5\u89E3\u6790 frontmatter id "${displayIdRaw}"`);
+  }
+  const taskfoldBlock = findSectionFamilyBlock(lines, "Taskfold", "TASKFOLD");
+  if (!taskfoldBlock) {
+    throw new Error(
+      "markdown-card-format: \u7F3A\u5C11 <!-- SECTION:TASKFOLD:BEGIN/END --> \u533A\u5757\u2014\u2014\u8BE5\u6587\u4EF6\u5C1A\u672A\u88AB Taskfold \u5199\u5165\u8FC7\u3002\u628A\u4E00\u5F20\u7EAF backlog \u5361\u7247\u6536\u7F16\u4E3A Taskfold \u5361\u7247\uFF08\u5206\u914D UUID/revision \u5E76\u9996\u6B21\u5199\u5165 TASKFOLD \u533A\u5757\uFF09\u5C5E\u4E8E\u5B58\u50A8\u540E\u7AEF\u5C42\u7684\u804C\u8D23\uFF0C\u4E0D\u5728\u683C\u5F0F\u5C42\u8303\u56F4\u5185\uFF0C\u672C\u51FD\u6570\u5BF9\u6B64\u76F4\u63A5\u629B\u9519\u3002"
+    );
+  }
+  const taskfoldJsonText = lines.slice(taskfoldBlock.beginLineIndex + 1, taskfoldBlock.endLineIndex).join("\n");
+  const payload = JSON.parse(taskfoldJsonText);
+  const status = requiredString(fm, "status");
+  const title = requiredString(fm, "title");
+  const priorityRaw = stringValue(fm, "priority");
+  const priority = priorityRaw && TASKFOLD_PRIORITIES.includes(priorityRaw) ? priorityRaw : DEFAULT_PRIORITY;
+  const assignee = arrayOfStrings(fm, "assignee");
+  const agentId = assignee[0];
+  const labels = arrayOfStrings(fm, "labels");
+  const milestoneId = stringValue(fm, "milestone");
+  const createdAt = resolvePreciseTimestamp(
+    payload.createdAt,
+    parseBacklogDateTime(requiredString(fm, "created_date"))
+  );
+  const updatedDateRaw = stringValue(fm, "updated_date");
+  const updatedAt = updatedDateRaw ? parseBacklogDateTime(updatedDateRaw) : createdAt;
+  const positionFromPayload = typeof payload.position === "number" ? payload.position : void 0;
+  const ordinal = numberValue(fm, "ordinal");
+  const position = positionFromPayload ?? ordinal ?? 0;
+  const uuid = typeof payload.uuid === "string" && payload.uuid ? payload.uuid : displayIdRaw;
+  const revision = typeof payload.revision === "number" ? payload.revision : 0;
+  const card = {
+    id: uuid,
+    title,
+    status,
+    priority,
+    labels,
+    position,
+    createdAt,
+    updatedAt,
+    revision,
+    ...agentId ? { agentId } : {},
+    ...milestoneId ? { milestoneId } : {},
+    ...payload.kind !== void 0 ? { kind: payload.kind } : {},
+    ...payload.notes !== void 0 ? { notes: payload.notes } : {},
+    ...payload.sessionKey !== void 0 ? { sessionKey: payload.sessionKey } : {},
+    ...payload.runId !== void 0 ? { runId: payload.runId } : {},
+    ...payload.taskId !== void 0 ? { taskId: payload.taskId } : {},
+    ...payload.sourceUrl !== void 0 ? { sourceUrl: payload.sourceUrl } : {},
+    ...payload.execution !== void 0 ? { execution: payload.execution } : {},
+    ...payload.delivery !== void 0 ? { delivery: payload.delivery } : {},
+    ...payload.sourceReferences !== void 0 ? { sourceReferences: payload.sourceReferences } : {},
+    ...payload.startedAt !== void 0 ? { startedAt: payload.startedAt } : {},
+    ...payload.completedAt !== void 0 ? { completedAt: payload.completedAt } : {},
+    ...payload.events !== void 0 ? { events: payload.events } : {},
+    ...payload.metadata !== void 0 ? { metadata: payload.metadata } : {}
+  };
+  const backlogOnlyRaw = {
+    ...stringValue(fm, "reporter") ? { reporter: stringValue(fm, "reporter") } : {},
+    ...stringValue(fm, "due_date") ? { dueDate: stringValue(fm, "due_date") } : {},
+    ...arrayOfStrings(fm, "references").length ? { references: arrayOfStrings(fm, "references") } : {},
+    ...arrayOfStrings(fm, "documentation").length ? { documentation: arrayOfStrings(fm, "documentation") } : {},
+    ...arrayOfStrings(fm, "modified_files").length ? { modifiedFiles: arrayOfStrings(fm, "modified_files") } : {},
+    ...stringValue(fm, "parent_task_id") ? { parentTaskId: stringValue(fm, "parent_task_id") } : {},
+    ...arrayOfStrings(fm, "subtasks").length ? { subtasks: arrayOfStrings(fm, "subtasks") } : {},
+    ...stringValue(fm, "type") ? { type: stringValue(fm, "type") } : {},
+    ...stringValue(fm, "project") ? { project: stringValue(fm, "project") } : {},
+    ...stringValue(fm, "onStatusChange") ? { onStatusChange: stringValue(fm, "onStatusChange") } : {},
+    ...arrayOfStrings(fm, "dependencies").length ? { dependencies: arrayOfStrings(fm, "dependencies") } : {}
+  };
+  const backlogOnly = optional(backlogOnlyRaw) ?? {};
+  const descriptionBlock = findSectionFamilyBlock(lines, "Description", "DESCRIPTION");
+  const descriptionBody = descriptionBlock ? lines.slice(descriptionBlock.beginLineIndex + 1, descriptionBlock.endLineIndex).join("\n") : "";
+  const acBlock = findFlatMarkerBlock(lines, "Acceptance Criteria", "AC");
+  const acceptanceCriteriaBody = acBlock ? lines.slice(acBlock.beginLineIndex + 1, acBlock.endLineIndex).join("\n") : void 0;
+  const dodBlock = findFlatMarkerBlock(lines, "Definition of Done", "DOD");
+  const definitionOfDoneBody = dodBlock ? lines.slice(dodBlock.beginLineIndex + 1, dodBlock.endLineIndex).join("\n") : void 0;
+  const consumedLineIndexes = /* @__PURE__ */ new Set();
+  const markConsumed = (block) => {
+    if (!block) return;
+    for (let i = block.headingLineIndex; i <= block.endLineIndex; i += 1) {
+      consumedLineIndexes.add(i);
+    }
+  };
+  markConsumed(descriptionBlock);
+  markConsumed(acBlock);
+  markConsumed(dodBlock);
+  markConsumed(taskfoldBlock);
+  const trailing = lines.filter((_line, index) => !consumedLineIndexes.has(index)).join("\n").trim();
+  return {
+    card,
+    displayId,
+    backlogOnly,
+    descriptionBody,
+    acceptanceCriteriaBody,
+    definitionOfDoneBody,
+    trailing
+  };
+}
+function extractTaskfoldSectionUuid(markdown) {
+  try {
+    const { body } = splitFrontmatter(markdown);
+    const lines = body.split("\n");
+    const block = findSectionFamilyBlock(lines, "Taskfold", "TASKFOLD");
+    if (!block) {
+      return void 0;
+    }
+    const jsonText = lines.slice(block.beginLineIndex + 1, block.endLineIndex).join("\n");
+    const payload = JSON.parse(jsonText);
+    return typeof payload.uuid === "string" && payload.uuid ? payload.uuid : void 0;
+  } catch {
+    return void 0;
+  }
+}
+
+// ../core/src/file-store-reconcile.ts
+var CARD_EXTENSION = ".md";
+var RUNTIME_EXTENSION = ".json";
+function listFilesWithExtension(dir, extension) {
+  return listFileNamesSafe(dir).filter((name) => name.endsWith(extension));
+}
+function statFingerprint(filePath) {
+  try {
+    const stat2 = fs7.statSync(filePath);
+    return `${stat2.mtimeMs}:${stat2.size}`;
+  } catch (err) {
+    if (err.code === "ENOENT") {
+      return void 0;
+    }
+    throw err;
+  }
+}
+function computeFingerprint(dir, extension) {
+  const snapshot = /* @__PURE__ */ new Map();
+  for (const fileName of listFilesWithExtension(dir, extension)) {
+    const fingerprint = statFingerprint(path6.join(dir, fileName));
+    if (fingerprint !== void 0) {
+      snapshot.set(fileName, fingerprint);
+    }
+  }
+  return snapshot;
+}
+function fingerprintsEqual(a, b) {
+  if (a.size !== b.size) {
+    return false;
+  }
+  for (const [fileName, value] of a) {
+    if (b.get(fileName) !== value) {
+      return false;
+    }
+  }
+  return true;
+}
+function cardIdOfRuntimeFile(fileName) {
+  try {
+    return decodeURIComponent(fileName.slice(0, -RUNTIME_EXTENSION.length));
+  } catch {
+    return void 0;
+  }
+}
+function cardIdOf(content, codec) {
+  const uuid = extractTaskfoldSectionUuid(content);
+  if (uuid !== void 0) {
+    return uuid;
+  }
+  try {
+    return codec.parse(content).id;
+  } catch {
+    return void 0;
+  }
+}
+function createTaskfoldExternalChangeReconciler(options) {
+  const { cardsDir, runtimeCardsDir, locksDir, codec } = options;
+  const canWrite = options.canWrite ?? (() => true);
+  let version = 0;
+  let mdSnapshot = /* @__PURE__ */ new Map();
+  let runtimeFingerprint = /* @__PURE__ */ new Map();
+  let orphanIds = /* @__PURE__ */ new Set();
+  let rescanPending = false;
+  function restampUnderLock(cardId, filePath) {
+    try {
+      return tryWithTaskfoldCardLockSync(locksDir, cardId, filePath, (guard) => {
+        const content = readFileIfExists(filePath);
+        if (content === void 0) {
+          return false;
+        }
+        let parsed;
+        try {
+          parsed = codec.parse(content);
+        } catch {
+          return false;
+        }
+        const runtimePath = cardRuntimePath(runtimeCardsDir, cardId);
+        const { runtime, changed } = resolveCardRuntime(content, parsed, readCardRuntime(runtimePath));
+        if (changed) {
+          writeCardRuntime(runtimePath, runtime, guard.assertHeld);
+        }
+        return changed;
+      });
+    } catch (error) {
+      if (isTaskfoldLockConflictError(error)) {
+        return void 0;
+      }
+      throw error;
+    }
+  }
+  function scanAndRestamp() {
+    let external = false;
+    let incomplete = false;
+    let writable;
+    const nextSnapshot = /* @__PURE__ */ new Map();
+    for (const fileName of listFilesWithExtension(cardsDir, CARD_EXTENSION)) {
+      const filePath = path6.join(cardsDir, fileName);
+      const fingerprint = statFingerprint(filePath);
+      const content = readFileIfExists(filePath);
+      if (fingerprint === void 0 || content === void 0) {
+        continue;
+      }
+      const cardId = cardIdOf(content, codec);
+      nextSnapshot.set(fileName, { fingerprint, cardId });
+      if (cardId === void 0) {
+        if (mdSnapshot.get(fileName)?.fingerprint !== fingerprint) {
+          external = true;
+        }
+        continue;
+      }
+      const stored = readCardRuntime(cardRuntimePath(runtimeCardsDir, cardId));
+      if (stored && stored.contentHash === hashCardFileContent(content)) {
+        continue;
+      }
+      writable ??= canWrite();
+      if (!writable) {
+        continue;
+      }
+      const restamped = restampUnderLock(cardId, filePath);
+      if (restamped === void 0) {
+        incomplete = true;
+      } else if (restamped) {
+        external = true;
+      }
+    }
+    const liveIds = new Set([...nextSnapshot.values()].map((entry) => entry.cardId));
+    const nextOrphanIds = /* @__PURE__ */ new Set();
+    for (const fileName of listFilesWithExtension(runtimeCardsDir, RUNTIME_EXTENSION)) {
+      const cardId = cardIdOfRuntimeFile(fileName);
+      if (cardId === void 0 || liveIds.has(cardId)) {
+        continue;
+      }
+      nextOrphanIds.add(cardId);
+      if (!orphanIds.has(cardId)) {
+        external = true;
+      }
+    }
+    orphanIds = nextOrphanIds;
+    mdSnapshot = nextSnapshot;
+    runtimeFingerprint = computeFingerprint(runtimeCardsDir, RUNTIME_EXTENSION);
+    rescanPending = incomplete;
+    return external;
+  }
+  function mdFingerprintUnchanged() {
+    const current = computeFingerprint(cardsDir, CARD_EXTENSION);
+    if (current.size !== mdSnapshot.size) {
+      return false;
+    }
+    for (const [fileName, value] of current) {
+      if (mdSnapshot.get(fileName)?.fingerprint !== value) {
+        return false;
+      }
+    }
+    return true;
+  }
+  scanAndRestamp();
+  return {
+    dataVersion() {
+      if (!rescanPending && mdFingerprintUnchanged() && fingerprintsEqual(computeFingerprint(runtimeCardsDir, RUNTIME_EXTENSION), runtimeFingerprint)) {
+        return version;
+      }
+      if (scanAndRestamp()) {
+        version += 1;
+      }
+      return version;
+    }
+  };
+}
+
+// ../core/src/markdown-milestone-format.ts
+function buildTaskfoldMilestoneSectionJson(milestone) {
+  const payload = {
+    uuid: milestone.id,
+    boardId: milestone.boardId,
+    // 完整精度的排序值，同卡片的「决策 4」：frontmatter 的 ordinal 只是四舍五入的整数
+    // 投影，给人看/给未来的排序 UI 用；权威值存在这里。
+    position: milestone.position,
+    // 毫秒精度的创建时间，同卡片（markdown-card-format.ts 的 resolvePreciseTimestamp）。
+    createdAt: milestone.createdAt
+  };
+  if (milestone.color !== void 0) payload.color = milestone.color;
+  if (milestone.completedAt !== void 0) payload.completedAt = milestone.completedAt;
+  if (milestone.archivedAt !== void 0) payload.archivedAt = milestone.archivedAt;
+  return JSON.stringify(payload, null, 2);
+}
+function serializeMarkdownMilestone(doc) {
+  const { milestone } = doc;
+  const frontmatterEntries = [
+    ["title", milestone.title],
+    // state 不校验值域，照抄卡片格式层「决策 7」对 status 的做法。
+    ["state", milestone.state],
+    ["created_date", formatBacklogDateTime(milestone.createdAt)],
+    ["updated_date", formatBacklogDateTime(milestone.updatedAt)],
+    ["ordinal", Math.round(milestone.position)]
+  ];
+  const frontmatterText = stringifyFrontmatterBlock(frontmatterEntries);
+  const bodyParts = [];
+  bodyParts.push(
+    buildSentinelSectionBlock(
+      "Description",
+      "DESCRIPTION",
+      escapeTaskfoldBodyText(milestone.description ?? "")
+    )
+  );
+  if (doc.trailing.trim()) {
+    bodyParts.push(doc.trailing.trim());
+  }
+  bodyParts.push(buildSentinelSectionBlock("Taskfold", "TASKFOLD", buildTaskfoldMilestoneSectionJson(milestone)));
+  const body = bodyParts.filter((part) => part.length > 0).join("\n\n");
+  return `---
+${frontmatterText}
+---
+
+${body}
+`;
+}
+function parseMarkdownMilestone(markdown) {
+  const { frontmatter, body } = splitFrontmatter(markdown);
+  const fm = parseFrontmatterBlock(frontmatter);
+  const lines = body.split("\n");
+  const taskfoldBlock = findSectionFamilyBlock(lines, "Taskfold", "TASKFOLD");
+  if (!taskfoldBlock) {
+    throw new Error(
+      "markdown-milestone-format: \u7F3A\u5C11 <!-- SECTION:TASKFOLD:BEGIN/END --> \u533A\u5757\u2014\u2014\u8BE5\u6587\u4EF6\u5C1A\u672A\u88AB Taskfold \u5199\u5165\u8FC7\u3002\u628A\u4E00\u4EFD\u975E Taskfold \u5199\u5165\u7684\u6587\u4EF6\u6536\u7F16\u4E3A\u91CC\u7A0B\u7891\u6587\u4EF6\u4E0D\u5728\u683C\u5F0F\u5C42\u8303\u56F4\u5185\uFF0C\u672C\u51FD\u6570\u5BF9\u6B64\u76F4\u63A5\u629B\u9519\u3002"
+    );
+  }
+  const taskfoldJsonText = lines.slice(taskfoldBlock.beginLineIndex + 1, taskfoldBlock.endLineIndex).join("\n");
+  const payload = JSON.parse(taskfoldJsonText);
+  const title = requiredString(fm, "title");
+  const state = requiredString(fm, "state");
+  const createdAt = resolvePreciseTimestamp(
+    payload.createdAt,
+    parseBacklogDateTime(requiredString(fm, "created_date"))
+  );
+  const updatedDateRaw = stringValue(fm, "updated_date");
+  const updatedAt = updatedDateRaw ? parseBacklogDateTime(updatedDateRaw) : createdAt;
+  const positionFromPayload = typeof payload.position === "number" ? payload.position : void 0;
+  const ordinal = numberValue(fm, "ordinal");
+  const position = positionFromPayload ?? ordinal ?? 0;
+  const legacyId = stringValue(fm, "id");
+  const uuid = typeof payload.uuid === "string" && payload.uuid ? payload.uuid : legacyId && parseCardFrontmatterId(legacyId) ? legacyId : void 0;
+  if (!uuid) {
+    throw new Error("markdown-milestone-format: \u7F3A\u5C11 UUID \u6216\u6709\u6548\u7684\u65E7\u683C\u5F0F id");
+  }
+  const boardId = typeof payload.boardId === "string" && payload.boardId ? payload.boardId : "default";
+  const descriptionBlock = findSectionFamilyBlock(lines, "Description", "DESCRIPTION");
+  const descriptionBody = descriptionBlock ? lines.slice(descriptionBlock.beginLineIndex + 1, descriptionBlock.endLineIndex).join("\n") : "";
+  const milestone = {
+    id: uuid,
+    boardId,
+    title,
+    ...descriptionBody !== "" ? { description: descriptionBody } : {},
+    position,
+    state,
+    createdAt,
+    updatedAt,
+    ...typeof payload.color === "string" ? { color: payload.color } : {},
+    ...typeof payload.completedAt === "number" ? { completedAt: payload.completedAt } : {},
+    ...typeof payload.archivedAt === "number" ? { archivedAt: payload.archivedAt } : {}
+  };
+  const consumedLineIndexes = /* @__PURE__ */ new Set();
+  const markConsumed = (block) => {
+    if (!block) return;
+    for (let i = block.headingLineIndex; i <= block.endLineIndex; i += 1) {
+      consumedLineIndexes.add(i);
+    }
+  };
+  markConsumed(descriptionBlock);
+  markConsumed(taskfoldBlock);
+  const trailing = lines.filter((_line, index) => !consumedLineIndexes.has(index)).join("\n").trim();
+  return { milestone, trailing };
+}
+
+// ../core/src/file-store-codec.ts
+function fallbackCardDisplayId(card) {
+  return parseCardFrontmatterId(card.id) ?? { prefix: "CARD", numericId: 0 };
+}
+function createMarkdownCardCodec() {
+  return {
+    serialize(card, previousContent, displayIdHint) {
+      const previous = previousContent === void 0 ? void 0 : parseMarkdownCard(previousContent);
+      const doc = {
+        card,
+        displayId: previous?.displayId ?? displayIdHint ?? fallbackCardDisplayId(card),
+        backlogOnly: previous?.backlogOnly ?? {},
+        descriptionBody: previous?.descriptionBody ?? "",
+        acceptanceCriteriaBody: previous?.acceptanceCriteriaBody,
+        definitionOfDoneBody: previous?.definitionOfDoneBody,
+        trailing: previous?.trailing ?? ""
+      };
+      return serializeMarkdownCard(doc);
+    },
+    parse(content) {
+      const doc = parseMarkdownCard(content);
+      return { ...doc.card, displayId: formatCardDisplayIdText(doc.displayId) };
+    }
+  };
+}
+function createMarkdownMilestoneCodec() {
+  return {
+    serialize(milestone, previousContent) {
+      const previous = previousContent === void 0 ? void 0 : parseMarkdownMilestone(previousContent);
+      const doc = {
+        milestone,
+        trailing: previous?.trailing ?? ""
+      };
+      return serializeMarkdownMilestone(doc);
+    },
+    parse(content) {
+      return parseMarkdownMilestone(content).milestone;
+    }
+  };
+}
+
+// ../core/src/file-store-cards.ts
+init_file_store_atomic();
+import fs9 from "node:fs";
+import path9 from "node:path";
+
+// ../core/src/file-store-card-id.ts
+init_file_store_atomic();
+import path7 from "node:path";
+function allocateNextOrdinalId(options) {
+  const canonicalPrefix = options.prefix.toUpperCase();
+  let max = 0;
+  for (const dir of options.directories) {
+    for (const fileName of listFileNamesSafe(dir)) {
+      const stem = fileName.slice(0, fileName.length - path7.extname(fileName).length);
+      const parsed = parseCanonicalOrdinalId(filenameIdToken(stem));
+      if (parsed && parsed.prefix === canonicalPrefix) {
+        max = Math.max(max, parsed.number);
+      }
+    }
+  }
+  return `${canonicalPrefix}-${max + 1}`;
+}
+function allocateNextTaskfoldCardId(cardsDir, archiveCardsDir) {
+  return allocateNextOrdinalId({ prefix: "CARD", directories: [cardsDir, archiveCardsDir] });
+}
+
+// ../core/src/file-store-cards.ts
+init_file_store_card_images();
+init_file_store_locks();
+var CARD_EXTENSION2 = ".md";
+function assertValidCardPayload(key, value) {
+  if (value.version !== 1 || value.card.id !== key) {
+    throw new Error("invalid taskfold card payload");
+  }
+}
+function cardFileName(displayId, title) {
+  return `${displayId.toLowerCase()} - ${sanitizeFilenameSegment(title)}${CARD_EXTENSION2}`;
+}
+function findCardFilePath(cardsDir, id) {
+  for (const fileName of listFileNamesSafe(cardsDir)) {
+    if (!fileName.endsWith(CARD_EXTENSION2)) {
+      continue;
+    }
+    const filePath = path9.join(cardsDir, fileName);
+    const content = readFileIfExists(filePath);
+    if (content === void 0) {
+      continue;
+    }
+    const uuid = extractTaskfoldSectionUuid(content);
+    if (uuid !== void 0 && sameEntityId(uuid, id)) {
+      return filePath;
+    }
+  }
+  return void 0;
+}
+function allocateNewCardFile(cardsDir, archiveCardsDir, card) {
+  const displayIdText = allocateNextTaskfoldCardId(cardsDir, archiveCardsDir);
+  const displayId = parseCardFrontmatterId(displayIdText);
+  if (!displayId) {
+    throw new Error(`taskfold file store: \u5206\u914D\u5668\u8FD4\u56DE\u4E86\u65E0\u6CD5\u89E3\u6790\u7684\u5C55\u793A ID "${displayIdText}"`);
+  }
+  return { path: path9.join(cardsDir, cardFileName(displayIdText, card.title)), displayId };
+}
+function indexKey(id) {
+  const canonical = parseCanonicalOrdinalId(id);
+  return canonical ? `ord:${canonical.prefix}-${canonical.number}` : `raw:${id}`;
+}
+function readStatSignature(filePath) {
+  try {
+    const st = fs9.statSync(filePath);
+    return `${st.ino}:${st.mtimeMs}:${st.ctimeMs}:${st.size}`;
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return void 0;
+    }
+    throw error;
+  }
+}
+function readCardStateFromContent(content, codec, runtimeCardsDir, key) {
+  const parsed = codec.parse(content);
+  const runtimePath = cardRuntimePath(runtimeCardsDir, key ?? parsed.id);
+  const runtimeSigBefore = readStatSignature(runtimePath);
+  const stored = readCardRuntime(runtimePath);
+  const runtimeSigAfter = readStatSignature(runtimePath);
+  const { runtime, changed } = resolveCardRuntime(content, parsed, stored);
+  return {
+    content,
+    card: mergeCardRuntime(parsed, stored, runtime.revision),
+    runtime,
+    runtimeChanged: changed,
+    runtimeSig: runtimeSigBefore !== void 0 && runtimeSigBefore === runtimeSigAfter ? runtimeSigBefore : void 0
+  };
+}
+function readCardState(filePath, codec, runtimeCardsDir, key) {
+  const content = readFileIfExists(filePath);
+  return content === void 0 ? void 0 : readCardStateFromContent(content, codec, runtimeCardsDir, key);
+}
+function writeCard(cardsDir, archiveCardsDir, runtimeCardsDir, value, codec, existingPath, guard, previousContent) {
+  const { mdCard, fields } = splitCardRuntime(value.card);
+  let written;
+  if (existingPath) {
+    const baseline = previousContent ?? readFileIfExists(existingPath);
+    const unchanged = baseline !== void 0 && codec.serialize({ ...mdCard, updatedAt: codec.parse(baseline).updatedAt }, baseline) === baseline;
+    if (unchanged) {
+      written = { path: existingPath, content: baseline };
+    } else {
+      const content = codec.serialize(mdCard, baseline);
+      writeFileAtomic(existingPath, content, void 0, guard.assertHeld);
+      written = { path: existingPath, content };
+    }
+  } else {
+    const { path: newPath, displayId } = allocateNewCardFile(cardsDir, archiveCardsDir, value.card);
+    const content = codec.serialize(mdCard, previousContent, displayId);
+    writeFileAtomic(newPath, content, void 0, guard.assertHeld);
+    written = { path: newPath, content };
+  }
+  writeCardRuntime(
+    cardRuntimePath(runtimeCardsDir, value.card.id),
+    {
+      version: 1,
+      revision: value.card.revision,
+      contentHash: hashCardFileContent(written.content),
+      updatedAt: value.card.updatedAt,
+      fields
+    },
+    guard.assertHeld
+  );
+  return written;
+}
+function createTaskfoldFileCardStore(options) {
+  const { cardsDir, archiveCardsDir, attachmentsDir, codec, locksDir, runtimeCardsDir } = options;
+  const fileNameByKey = /* @__PURE__ */ new Map();
+  const readCacheByFileName = /* @__PURE__ */ new Map();
+  function locateCardFilePath(key) {
+    const idx = indexKey(key);
+    const cachedFileName = fileNameByKey.get(idx);
+    if (cachedFileName !== void 0) {
+      const candidatePath = path9.join(cardsDir, cachedFileName);
+      const content = readFileIfExists(candidatePath);
+      const uuid = content === void 0 ? void 0 : extractTaskfoldSectionUuid(content);
+      if (uuid !== void 0 && sameEntityId(uuid, key)) {
+        return candidatePath;
+      }
+      fileNameByKey.delete(idx);
+      readCacheByFileName.delete(cachedFileName);
+    }
+    const found = findCardFilePath(cardsDir, key);
+    if (found !== void 0) {
+      fileNameByKey.set(idx, path9.basename(found));
+    }
+    return found;
+  }
+  function maybeCacheCardState(filePath, fileName, mdSig, state) {
+    if (!state.runtimeChanged && state.runtimeSig !== void 0 && readStatSignature(filePath) === mdSig) {
+      readCacheByFileName.set(fileName, {
+        mdSig,
+        runtimeSig: state.runtimeSig,
+        card: structuredClone(state.card)
+      });
+    } else {
+      readCacheByFileName.delete(fileName);
+    }
+  }
+  async function overwriteExistingCard(key, filePath, value) {
+    const fileName = path9.basename(filePath);
+    const idx = indexKey(key);
+    readCacheByFileName.delete(fileName);
+    fileNameByKey.set(idx, fileName);
+    await withTaskfoldCardLock(locksDir, key, filePath, (guard) => {
+      const current = readCardState(filePath, codec, runtimeCardsDir, key);
+      if (current) {
+        value.card.revision = Math.max(value.card.revision, current.runtime.revision + 1);
+      }
+      writeCard(cardsDir, archiveCardsDir, runtimeCardsDir, value, codec, filePath, guard, current?.content);
+      readCacheByFileName.delete(fileName);
+      fileNameByKey.set(idx, fileName);
+    });
+  }
+  return {
+    async register(key, value) {
+      assertValidCardPayload(key, value);
+      const existingPath = locateCardFilePath(key);
+      if (existingPath) {
+        await overwriteExistingCard(key, existingPath, value);
+        return;
+      }
+      const racedPath = await withTaskfoldGlobalLock(locksDir, (guard) => {
+        const raced = locateCardFilePath(key);
+        if (raced) {
+          return raced;
+        }
+        const written = writeCard(cardsDir, archiveCardsDir, runtimeCardsDir, value, codec, void 0, guard);
+        const fileName = path9.basename(written.path);
+        readCacheByFileName.delete(fileName);
+        fileNameByKey.set(indexKey(key), fileName);
+        return void 0;
+      });
+      if (racedPath) {
+        await overwriteExistingCard(key, racedPath, value);
+      }
+    },
+    async lookup(key) {
+      const idx = indexKey(key);
+      const cachedFileName = fileNameByKey.get(idx);
+      if (cachedFileName !== void 0) {
+        const cached = readCacheByFileName.get(cachedFileName);
+        if (cached !== void 0 && sameEntityId(cached.card.id, key)) {
+          const candidatePath = path9.join(cardsDir, cachedFileName);
+          const mdSig = readStatSignature(candidatePath);
+          const runtimeSig = readStatSignature(cardRuntimePath(runtimeCardsDir, key));
+          if (mdSig !== void 0 && mdSig === cached.mdSig && runtimeSig === cached.runtimeSig) {
+            return { version: 1, card: structuredClone(cached.card) };
+          }
+        }
+      }
+      const filePath = locateCardFilePath(key);
+      if (!filePath) {
+        fileNameByKey.delete(idx);
+        return void 0;
+      }
+      const fileName = path9.basename(filePath);
+      const mdSigBefore = readStatSignature(filePath);
+      if (mdSigBefore === void 0) {
+        readCacheByFileName.delete(fileName);
+        fileNameByKey.delete(idx);
+        return void 0;
+      }
+      let state;
+      try {
+        state = readCardState(filePath, codec, runtimeCardsDir, key);
+      } catch (error) {
+        readCacheByFileName.delete(fileName);
+        throw error;
+      }
+      if (!state) {
+        readCacheByFileName.delete(fileName);
+        fileNameByKey.delete(idx);
+        return void 0;
+      }
+      maybeCacheCardState(filePath, fileName, mdSigBefore, state);
+      return { version: 1, card: state.card };
+    },
+    async delete(key) {
+      const idx = indexKey(key);
+      const filePath = locateCardFilePath(key);
+      if (!filePath) {
+        fileNameByKey.delete(idx);
+        return false;
+      }
+      const fileName = path9.basename(filePath);
+      const card = await withTaskfoldCardLock(locksDir, key, filePath, (guard) => {
+        const current = readCardState(filePath, codec, runtimeCardsDir, key)?.card;
+        guard.assertHeld();
+        if (!removeFileIfExists(filePath)) {
+          readCacheByFileName.delete(fileName);
+          fileNameByKey.delete(idx);
+          return void 0;
+        }
+        removeCardRuntime(cardRuntimePath(runtimeCardsDir, key));
+        readCacheByFileName.delete(fileName);
+        fileNameByKey.delete(idx);
+        return { card: current };
+      });
+      if (!card) {
+        return false;
+      }
+      for (const attachment of card.card?.metadata?.attachments ?? []) {
+        removeFileIfExists(path9.join(attachmentsDir, attachment.id));
+      }
+      removeTaskfoldCardImageDir(attachmentsDir, key);
+      return true;
+    },
+    async entries() {
+      const results = [];
+      const seenFileNames = /* @__PURE__ */ new Set();
+      for (const fileName of listFileNamesSafe(cardsDir)) {
+        if (!fileName.endsWith(CARD_EXTENSION2)) {
+          continue;
+        }
+        const filePath = path9.join(cardsDir, fileName);
+        const mdSig = readStatSignature(filePath);
+        if (mdSig === void 0) {
+          readCacheByFileName.delete(fileName);
+          continue;
+        }
+        const cached = readCacheByFileName.get(fileName);
+        if (cached !== void 0 && cached.mdSig === mdSig && readStatSignature(cardRuntimePath(runtimeCardsDir, cached.card.id)) === cached.runtimeSig) {
+          seenFileNames.add(fileName);
+          fileNameByKey.set(indexKey(cached.card.id), fileName);
+          results.push({ key: cached.card.id, value: { version: 1, card: structuredClone(cached.card) } });
+          continue;
+        }
+        const content = readFileIfExists(filePath);
+        if (content === void 0) {
+          readCacheByFileName.delete(fileName);
+          continue;
+        }
+        seenFileNames.add(fileName);
+        let state;
+        try {
+          state = readCardStateFromContent(content, codec, runtimeCardsDir);
+        } catch (error) {
+          readCacheByFileName.delete(fileName);
+          console.warn(
+            `taskfold file store: \u8DF3\u8FC7\u65E0\u6CD5\u89E3\u6790\u7684\u5361\u7247\u6587\u4EF6 "${fileName}": ${error.message}`
+          );
+          continue;
+        }
+        fileNameByKey.set(indexKey(state.card.id), fileName);
+        maybeCacheCardState(filePath, fileName, mdSig, state);
+        results.push({ key: state.card.id, value: { version: 1, card: state.card } });
+      }
+      for (const fileName of readCacheByFileName.keys()) {
+        if (!seenFileNames.has(fileName)) {
+          readCacheByFileName.delete(fileName);
+        }
+      }
+      for (const [idx, fileName] of fileNameByKey.entries()) {
+        if (!seenFileNames.has(fileName)) {
+          fileNameByKey.delete(idx);
+        }
+      }
+      return results;
+    },
+    async compareAndSwap(key, expectedRevision, value, onReject) {
+      assertValidCardPayload(key, value);
+      const idx = indexKey(key);
+      const filePath = locateCardFilePath(key);
+      if (!filePath) {
+        fileNameByKey.delete(idx);
+        onReject?.("missing");
+        return false;
+      }
+      const fileName = path9.basename(filePath);
+      try {
+        return await withTaskfoldCardLock(locksDir, key, filePath, (guard) => {
+          const current = readCardState(filePath, codec, runtimeCardsDir, key);
+          if (current === void 0) {
+            readCacheByFileName.delete(fileName);
+            fileNameByKey.delete(idx);
+            onReject?.("missing");
+            return false;
+          }
+          if (current.runtimeChanged) {
+            writeCardRuntime(cardRuntimePath(runtimeCardsDir, key), current.runtime, guard.assertHeld);
+            readCacheByFileName.delete(fileName);
+          }
+          if (current.runtime.revision !== expectedRevision) {
+            readCacheByFileName.delete(fileName);
+            onReject?.("revision");
+            return false;
+          }
+          writeCard(cardsDir, archiveCardsDir, runtimeCardsDir, value, codec, filePath, guard, current.content);
+          readCacheByFileName.delete(fileName);
+          fileNameByKey.set(idx, fileName);
+          return true;
+        });
+      } catch (error) {
+        readCacheByFileName.delete(fileName);
+        if (isTaskfoldLockConflictError(error)) {
+          onReject?.(error instanceof TaskfoldLockTimeoutError ? "lock-timeout" : "lock-compromised");
+          return false;
+        }
+        throw error;
+      }
+    },
+    async registerIfAbsent(key, value) {
+      assertValidCardPayload(key, value);
+      if (locateCardFilePath(key)) {
+        return false;
+      }
+      return await withTaskfoldGlobalLock(locksDir, (guard) => {
+        if (locateCardFilePath(key)) {
+          return false;
+        }
+        const { path: newPath, displayId } = allocateNewCardFile(cardsDir, archiveCardsDir, value.card);
+        const { mdCard, fields } = splitCardRuntime(value.card);
+        const content = codec.serialize(mdCard, void 0, displayId);
+        guard.assertHeld();
+        const created = createFileExclusive(newPath, content);
+        if (created) {
+          writeCardRuntime(
+            cardRuntimePath(runtimeCardsDir, key),
+            {
+              version: 1,
+              revision: value.card.revision,
+              contentHash: hashCardFileContent(content),
+              updatedAt: value.card.updatedAt,
+              fields
+            },
+            guard.assertHeld
+          );
+          const fileName = path9.basename(newPath);
+          readCacheByFileName.delete(fileName);
+          fileNameByKey.set(indexKey(key), fileName);
+        }
+        return created;
+      });
+    }
+  };
+}
+
+// ../core/src/file-store-project-paths.ts
+init_workspace_path();
+import path10 from "node:path";
+var URI_SCHEME_PREFIX = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//;
+var WINDOWS_DRIVE_PREFIX = /^[A-Za-z]:/;
+function shouldKeepTargetAsIs(value) {
+  return !value.trim() || path10.isAbsolute(value) || isAbsoluteWorkspacePath(value) || WINDOWS_DRIVE_PREFIX.test(value) || URI_SCHEME_PREFIX.test(value);
+}
+function isEscapingRelativePath(relative) {
+  return relative === ".." || relative.startsWith(`..${path10.sep}`) || path10.isAbsolute(relative);
+}
+function projectPath(root, value, direction) {
+  if (shouldKeepTargetAsIs(value)) {
+    if (direction === "write" && path10.isAbsolute(value)) {
+      const relative2 = path10.relative(root, value);
+      if (!isEscapingRelativePath(relative2)) {
+        return `./${relative2.split(path10.sep).join("/")}`;
+      }
+    }
+    return value;
+  }
+  const resolved = path10.resolve(root, value);
+  const relative = path10.relative(root, resolved);
+  if (isEscapingRelativePath(relative)) {
+    throw new Error("project-relative path escapes the project root.");
+  }
+  return direction === "read" ? resolved : `./${relative.split(path10.sep).join("/")}`;
+}
+function mapCardProjectPaths(root, card, direction) {
+  const references = card.sourceReferences?.map((reference) => ({
+    ...reference,
+    target: projectPath(root, reference.target, direction)
+  }));
+  const automation = card.metadata?.automation;
+  const workspace = automation?.workspace;
+  return {
+    ...card,
+    ...references ? { sourceReferences: references } : {},
+    ...workspace ? {
+      metadata: {
+        ...card.metadata,
+        automation: {
+          ...automation,
+          workspace: {
+            ...workspace,
+            ...workspace.path ? { path: projectPath(root, workspace.path, direction) } : {},
+            ...workspace.sourcePath ? { sourcePath: projectPath(root, workspace.sourcePath, direction) } : {}
+          }
+        }
+      }
+    } : {}
+  };
+}
+function mapDocumentProjectPath(root, document, direction) {
+  return document.type === "path" && document.target ? { ...document, target: projectPath(root, document.target, direction) } : document;
+}
+function withProjectPaths(codec, root) {
+  return {
+    parse: (content) => mapCardProjectPaths(root, codec.parse(content), "read"),
+    serialize: (card, previousContent, displayIdHint) => codec.serialize(mapCardProjectPaths(root, card, "write"), previousContent, displayIdHint)
+  };
+}
+
+// ../core/src/file-store-cas.ts
+function unsupportedTaskfoldCompareAndSwap(_key, _expectedRevision, _value, onReject) {
+  onReject?.("unsupported");
+  return Promise.resolve(false);
+}
+
+// ../core/src/file-store-milestones.ts
+import fs10 from "node:fs";
+import path11 from "node:path";
+import { createHash as createHash2 } from "node:crypto";
+init_file_store_atomic();
+init_file_store_format();
+init_file_store_locks();
+var MILESTONE_EXTENSION = ".md";
+function milestoneFileStem(title) {
+  let stem = "";
+  for (const char of sanitizeFilenameSegment(title)) {
+    if (Buffer.byteLength(stem + char) > 140) break;
+    stem += char;
+  }
+  stem = stem.replace(/[. ]+$/, "") || "untitled";
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem) ? `_${stem}` : stem;
+}
+function collisionToken(id) {
+  return /^[0-9a-f]{8}-[0-9a-f-]+$/i.test(id) ? id.replaceAll("-", "").toLowerCase() : createHash2("sha256").update(id).digest("hex");
+}
+function selectMilestoneFileName(milestone, occupied, existingName, previousTitle) {
+  const stem = milestoneFileStem(milestone.title);
+  const token = collisionToken(milestone.id);
+  const candidates = [`${stem}.md`];
+  for (let length = 8; length <= token.length; length += 4) {
+    candidates.push(`${stem} - ${token.slice(0, length)}.md`);
+  }
+  if (previousTitle === milestone.title && existingName && candidates.includes(existingName)) {
+    return existingName;
+  }
+  const occupiedFolded = new Set([...occupied].filter((name) => name !== existingName).map((name) => name.toLowerCase()));
+  const available = candidates.find((name) => !occupiedFolded.has(name.toLowerCase()));
+  if (!available) throw new Error(`\u65E0\u6CD5\u4E3A\u9636\u6BB5\u5206\u914D\u4E0D\u51B2\u7A81\u7684\u6587\u4EF6\u540D\uFF1A${milestone.title}`);
+  return available;
+}
+function findMilestoneFilePath(milestonesDir, id, codec) {
+  for (const fileName of listFileNamesSafe(milestonesDir)) {
+    if (!fileName.endsWith(MILESTONE_EXTENSION)) continue;
+    const filePath = path11.join(milestonesDir, fileName);
+    const content = readFileIfExists(filePath);
+    if (content === void 0) continue;
+    try {
+      if (sameEntityId(codec.parse(content).id, id)) return filePath;
+    } catch {
+    }
+  }
+  return void 0;
+}
+function writeTaskfoldMilestoneFile(options) {
+  const { milestonesDir, milestone, codec, existingPath, guard } = options;
+  const baseline = existingPath ? readFileIfExists(existingPath) : void 0;
+  const content = codec.serialize(milestone, baseline);
+  const fileName = selectMilestoneFileName(
+    milestone,
+    new Set(fs10.readdirSync(milestonesDir)),
+    existingPath && path11.basename(existingPath),
+    baseline === void 0 ? void 0 : codec.parse(baseline).title
+  );
+  const target = path11.join(milestonesDir, fileName);
+  guard.assertHeld();
+  if (!existingPath) {
+    if (!createFileExclusive(target, content)) throw new Error(`\u9636\u6BB5\u6587\u4EF6\u5DF2\u5B58\u5728\uFF1A${target}`);
+    return;
+  }
+  if (existingPath !== target) {
+    if (fs10.existsSync(target)) throw new Error(`\u9636\u6BB5\u6587\u4EF6\u5DF2\u5B58\u5728\uFF1A${target}`);
+    fs10.renameSync(existingPath, target);
+  }
+  writeFileAtomic(target, content, void 0, guard.assertHeld);
+}
+function createTaskfoldFileMilestoneStore(options) {
+  const { milestonesDir, codec, locksDir, configPath } = options;
+  return {
+    async register(key, value) {
+      if (value.version !== 1 || value.milestone.id !== key) throw new Error("invalid taskfold milestone payload");
+      await withTaskfoldGlobalLock(locksDir, (guard) => {
+        const existingPath = findMilestoneFilePath(milestonesDir, key, codec);
+        upgradeTaskfoldFormatVersion(configPath, guard.assertHeld);
+        writeTaskfoldMilestoneFile({ milestonesDir, milestone: value.milestone, codec, existingPath, guard });
+      });
+    },
+    async lookup(key) {
+      const filePath = findMilestoneFilePath(milestonesDir, key, codec);
+      const content = filePath ? readFileIfExists(filePath) : void 0;
+      return content === void 0 ? void 0 : { version: 1, milestone: codec.parse(content) };
+    },
+    async delete(key) {
+      return await withTaskfoldGlobalLock(locksDir, (guard) => {
+        assertTaskfoldFormatWritable(configPath);
+        const filePath = findMilestoneFilePath(milestonesDir, key, codec);
+        guard.assertHeld();
+        return filePath ? removeFileIfExists(filePath) : false;
+      });
+    },
+    async entries() {
+      const results = [];
+      for (const fileName of listFileNamesSafe(milestonesDir)) {
+        if (!fileName.endsWith(MILESTONE_EXTENSION)) {
+          continue;
+        }
+        const filePath = path11.join(milestonesDir, fileName);
+        const content = readFileIfExists(filePath);
+        if (content === void 0) {
+          continue;
+        }
+        let milestone;
+        try {
+          milestone = codec.parse(content);
+        } catch (error) {
+          console.warn(
+            `taskfold file store: \u8DF3\u8FC7\u65E0\u6CD5\u89E3\u6790\u7684\u91CC\u7A0B\u7891\u6587\u4EF6 "${fileName}": ${error.message}`
+          );
+          continue;
+        }
+        results.push({ key: milestone.id, value: { version: 1, milestone } });
+      }
+      return results;
+    },
+    // 没有条件写的调用方（需求/16 R1 只要求卡片）；显式拒绝，绝不静默穿透成无条件写。
+    compareAndSwap: unsupportedTaskfoldCompareAndSwap
+  };
+}
+
+// ../core/src/file-store-documents.ts
+import path12 from "node:path";
+init_file_store_atomic();
+var DOCUMENT_EXTENSION = ".json";
+function assertValidDocumentPayload(key, value) {
+  if (value.version !== 1 || value.document.id !== key) {
+    throw new Error("invalid taskfold project document payload");
+  }
+}
+function documentFileName(document) {
+  return `${document.key}${DOCUMENT_EXTENSION}`;
+}
+function readDocumentAt(filePath, projectRoot) {
+  const content = readFileIfExists(filePath);
+  if (content === void 0) {
+    return void 0;
+  }
+  return mapDocumentProjectPath(projectRoot, JSON.parse(content), "read");
+}
+function listDocumentFiles(documentsDir) {
+  return listFileNamesSafe(documentsDir).filter(
+    (fileName) => fileName.endsWith(DOCUMENT_EXTENSION)
+  );
+}
+function findDocumentFilePathById(documentsDir, projectRoot, id) {
+  for (const fileName of listDocumentFiles(documentsDir)) {
+    const filePath = path12.join(documentsDir, fileName);
+    if (readDocumentAt(filePath, projectRoot)?.id === id) {
+      return filePath;
+    }
+  }
+  return void 0;
+}
+function createTaskfoldFileDocumentStore(options) {
+  const { documentsDir, projectRoot } = options;
+  return {
+    async register(key, value) {
+      assertValidDocumentPayload(key, value);
+      const existingPath = findDocumentFilePathById(documentsDir, projectRoot, key);
+      const newPath = path12.join(documentsDir, documentFileName(value.document));
+      writeFileAtomic(newPath, JSON.stringify(mapDocumentProjectPath(projectRoot, value.document, "write"), null, 2));
+      if (existingPath && existingPath !== newPath) {
+        removeFileIfExists(existingPath);
+      }
+    },
+    async lookup(key) {
+      const filePath = findDocumentFilePathById(documentsDir, projectRoot, key);
+      if (!filePath) {
+        return void 0;
+      }
+      const document = readDocumentAt(filePath, projectRoot);
+      return document ? { version: 1, document } : void 0;
+    },
+    async delete(key) {
+      const filePath = findDocumentFilePathById(documentsDir, projectRoot, key);
+      return filePath ? removeFileIfExists(filePath) : false;
+    },
+    async entries() {
+      const results = [];
+      for (const fileName of listDocumentFiles(documentsDir)) {
+        const document = readDocumentAt(path12.join(documentsDir, fileName), projectRoot);
+        if (document) {
+          results.push({ key: document.id, value: { version: 1, document } });
+        }
+      }
+      return results;
+    },
+    // 没有条件写的调用方（需求/16 R1 只要求卡片）；显式拒绝，绝不静默穿透成无条件写。
+    compareAndSwap: unsupportedTaskfoldCompareAndSwap
+  };
+}
+
+// ../core/src/file-store-subscriptions.ts
+import path13 from "node:path";
+init_file_store_atomic();
+var SUBSCRIPTION_EXTENSION = ".json";
+function assertValidSubscriptionPayload(key, value) {
+  if (value.version !== 1 || value.subscription.id !== key) {
+    throw new Error("invalid taskfold notification subscription payload");
+  }
+}
+function subscriptionFilePath(subscriptionsDir, id) {
+  return path13.join(subscriptionsDir, `${id}${SUBSCRIPTION_EXTENSION}`);
+}
+function createTaskfoldFileSubscriptionStore(options) {
+  const { subscriptionsDir } = options;
+  return {
+    async register(key, value) {
+      assertValidSubscriptionPayload(key, value);
+      writeFileAtomic(
+        subscriptionFilePath(subscriptionsDir, key),
+        JSON.stringify(value.subscription, null, 2)
+      );
+    },
+    async lookup(key) {
+      const content = readFileIfExists(subscriptionFilePath(subscriptionsDir, key));
+      return content === void 0 ? void 0 : { version: 1, subscription: JSON.parse(content) };
+    },
+    async delete(key) {
+      return removeFileIfExists(subscriptionFilePath(subscriptionsDir, key));
+    },
+    async entries() {
+      const results = [];
+      for (const fileName of listFileNamesSafe(subscriptionsDir)) {
+        if (!fileName.endsWith(SUBSCRIPTION_EXTENSION)) {
+          continue;
+        }
+        const content = readFileIfExists(path13.join(subscriptionsDir, fileName));
+        if (content !== void 0) {
+          const subscription = JSON.parse(content);
+          results.push({ key: subscription.id, value: { version: 1, subscription } });
+        }
+      }
+      return results;
+    },
+    // 没有条件写的调用方（需求/16 R1 只要求卡片）；显式拒绝，绝不静默穿透成无条件写。
+    compareAndSwap: unsupportedTaskfoldCompareAndSwap
+  };
+}
+
+// ../core/src/file-store-attachments.ts
+import path14 from "node:path";
+init_file_store_atomic();
+function assertValidAttachmentPayload(key, value) {
+  if (value.version !== 1 || value.attachment.id !== key) {
+    throw new Error("invalid taskfold attachment payload");
+  }
+}
+function findAttachmentMetadata(cardsDir, cardCodec, attachmentId) {
+  for (const fileName of listFileNamesSafe(cardsDir)) {
+    if (!fileName.endsWith(".md")) {
+      continue;
+    }
+    const content = readBufferIfExists(path14.join(cardsDir, fileName))?.toString("utf8");
+    if (content === void 0) {
+      continue;
+    }
+    let card;
+    try {
+      card = cardCodec.parse(content);
+    } catch {
+      continue;
+    }
+    const match = card.metadata?.attachments?.find((attachment) => attachment.id === attachmentId);
+    if (match) {
+      return match;
+    }
+  }
+  return void 0;
+}
+function createTaskfoldFileAttachmentStore(options) {
+  const { attachmentsDir, cardsDir, cardCodec } = options;
+  function blobPath(id) {
+    return path14.join(attachmentsDir, id);
+  }
+  function lookupJoined(id) {
+    const blob = readBufferIfExists(blobPath(id));
+    if (!blob) {
+      return void 0;
+    }
+    const attachment = findAttachmentMetadata(cardsDir, cardCodec, id);
+    if (!attachment) {
+      return void 0;
+    }
+    return { version: 1, attachment, contentBase64: blobToBase64(blob) };
+  }
+  return {
+    async register(key, value) {
+      assertValidAttachmentPayload(key, value);
+      writeFileAtomic(blobPath(key), asBlobContent(value.contentBase64));
+    },
+    async lookup(key) {
+      return lookupJoined(key);
+    },
+    async delete(key) {
+      return removeFileIfExists(blobPath(key));
+    },
+    async entries() {
+      const results = [];
+      for (const id of listFileNamesSafe(attachmentsDir)) {
+        const joined = lookupJoined(id);
+        if (joined) {
+          results.push({ key: id, value: joined });
+        }
+      }
+      return results;
+    },
+    // 没有条件写的调用方（需求/16 R1 只要求卡片）；显式拒绝，绝不静默穿透成无条件写。
+    compareAndSwap: unsupportedTaskfoldCompareAndSwap
+  };
+}
+
+// ../core/src/file-store-boards.ts
+import fs11 from "node:fs";
+import path15 from "node:path";
+init_file_store_atomic();
+init_file_store_locks();
+function assertValidBoardPayload(key, value) {
+  if (value.version !== 1 || value.board.id !== key) {
+    throw new Error("invalid taskfold board payload");
+  }
+}
+function readRegistry(projectsJsonPath) {
+  const content = readFileIfExists(projectsJsonPath);
+  if (content === void 0) {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(content);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+function writeRegistry(projectsJsonPath, registry, beforeRename) {
+  writeFileAtomic(projectsJsonPath, JSON.stringify(registry, null, 2), void 0, beforeRename);
+}
+async function withBoardFileLock(projectsJsonPath, section) {
+  const lockTarget = path15.dirname(projectsJsonPath);
+  fs11.mkdirSync(lockTarget, { recursive: true });
+  return await withTaskfoldFileLock(lockTarget, `${projectsJsonPath}.lock`, section);
+}
+function createTaskfoldFileBoardStore(options) {
+  const { projectsJsonPath } = options;
+  return {
+    async register(key, value) {
+      assertValidBoardPayload(key, value);
+      await withBoardFileLock(projectsJsonPath, (guard) => {
+        const registry = readRegistry(projectsJsonPath);
+        registry[key] = value;
+        writeRegistry(projectsJsonPath, registry, guard.assertHeld);
+      });
+    },
+    async lookup(key) {
+      return readRegistry(projectsJsonPath)[key];
+    },
+    async delete(key) {
+      return await withBoardFileLock(projectsJsonPath, (guard) => {
+        const registry = readRegistry(projectsJsonPath);
+        if (!(key in registry)) {
+          return false;
+        }
+        delete registry[key];
+        writeRegistry(projectsJsonPath, registry, guard.assertHeld);
+        return true;
+      });
+    },
+    async entries() {
+      return Object.entries(readRegistry(projectsJsonPath)).map(([key, value]) => ({
+        key,
+        value
+      }));
+    },
+    // 没有条件写的调用方（需求/16 R1 只要求卡片）；显式拒绝，绝不静默穿透成无条件写。
+    compareAndSwap: unsupportedTaskfoldCompareAndSwap
+  };
+}
+
+// ../core/src/file-store.ts
+init_file_store_card_images();
+
+// ../core/src/file-store-statuses.ts
+init_file_store_atomic();
+init_file_store_format();
+init_file_store_locks();
+init_status_registry();
+import fs12 from "node:fs";
+import path16 from "node:path";
+var STATUSES_KEY = /^statuses:/;
+var TOP_LEVEL_KEY = /^[^\s#-][^:]*:/;
+function unquote(raw) {
+  const value = raw.trim();
+  if (value.startsWith('"')) {
+    const match = /^("(?:[^"\\]|\\.)*")\s*(#.*)?$/.exec(value);
+    if (match) {
+      try {
+        const parsed = JSON.parse(match[1]);
+        if (typeof parsed === "string") return parsed;
+      } catch {
+      }
+    }
+    throw new TaskfoldStatusConfigError(`cannot parse quoted value ${value}.`);
+  }
+  if (value.startsWith("'")) {
+    const match = /^'((?:[^']|'')*)'\s*(#.*)?$/.exec(value);
+    if (match) return match[1].replaceAll("''", "'");
+    throw new TaskfoldStatusConfigError(`cannot parse quoted value ${value}.`);
+  }
+  return value.replace(/\s+#.*$/, "").trim();
+}
+function findStatusesBlock(lines) {
+  const start = lines.findIndex((line) => STATUSES_KEY.test(line));
+  if (start === -1) return void 0;
+  let end = start + 1;
+  while (end < lines.length && !TOP_LEVEL_KEY.test(lines[end])) {
+    end += 1;
+  }
+  while (end > start + 1 && /^\s*(#.*)?$/.test(lines[end - 1])) {
+    end -= 1;
+  }
+  return { start, end };
+}
+function parseStatusesBlock(blockLines) {
+  const items = [];
+  for (const line of blockLines) {
+    if (/^\s*(#.*)?$/.test(line)) continue;
+    const item = /^\s*-\s+([A-Za-z_]+):\s*(.*)$/.exec(line);
+    if (item) {
+      items.push({ [item[1]]: unquote(item[2]) });
+      continue;
+    }
+    const field = /^\s+([A-Za-z_]+):\s*(.*)$/.exec(line);
+    if (field && items.length > 0) {
+      items[items.length - 1][field[1]] = unquote(field[2]);
+      continue;
+    }
+    throw new TaskfoldStatusConfigError(`unsupported line in statuses: ${line.trim()}`);
+  }
+  return items;
+}
+function parseTaskfoldStatusesConfig(content) {
+  const lines = content.split(/\r?\n/);
+  const block = findStatusesBlock(lines);
+  if (!block) return void 0;
+  const header = lines[block.start];
+  if (!/^statuses:\s*(#.*)?$/.test(header)) {
+    throw new TaskfoldStatusConfigError("inline values are not supported; use a block list.");
+  }
+  return validateStatusDefinitions(parseStatusesBlock(lines.slice(block.start + 1, block.end)));
+}
+function renderStatusesBlock(definitions) {
+  const lines = ["statuses:"];
+  for (const definition of definitions) {
+    lines.push(`  - id: ${definition.id}`);
+    if (definition.name !== void 0) lines.push(`    name: ${JSON.stringify(definition.name)}`);
+    lines.push(`    category: ${definition.category}`);
+    if (definition.color !== void 0) lines.push(`    color: ${JSON.stringify(definition.color)}`);
+    if (definition.role !== void 0) lines.push(`    role: ${definition.role}`);
+    if (definition.default) lines.push("    default: true");
+  }
+  return lines;
+}
+function renderTaskfoldStatusesConfig(content, definitions) {
+  const lines = content.length === 0 ? [] : content.replace(/\n$/, "").split(/\r?\n/);
+  const block = findStatusesBlock(lines);
+  const rendered = renderStatusesBlock(definitions);
+  if (block) {
+    lines.splice(block.start, block.end - block.start, ...rendered);
+  } else {
+    lines.push(...rendered);
+  }
+  return `${lines.join("\n")}
+`;
+}
+var BACKUP_ENTRIES = ["cards", "milestones", "config.yml", path16.join(".runtime", "cards")];
+function createTaskfoldFileStatusConfigStore(options) {
+  const { configPath, locksDir } = options;
+  const dataDir = path16.dirname(configPath);
+  let cache;
+  const stampOf = () => {
+    try {
+      const stat2 = fs12.statSync(configPath);
+      return `${stat2.mtimeMs}:${stat2.size}`;
+    } catch {
+      return "missing";
+    }
+  };
+  return {
+    read() {
+      const stamp = stampOf();
+      if (cache && cache.stamp === stamp) {
+        return cache.value ? structuredClone(cache.value) : void 0;
+      }
+      const content = readFileIfExists(configPath);
+      const value = content === void 0 ? void 0 : parseTaskfoldStatusesConfig(content);
+      cache = { stamp, value };
+      return value ? structuredClone(value) : void 0;
+    },
+    async write(definitions) {
+      const validated = validateStatusDefinitions(definitions);
+      assertTaskfoldFormatWritable(configPath);
+      await withTaskfoldGlobalLock(locksDir, (guard) => {
+        upgradeTaskfoldFormatVersion(configPath, guard.assertHeld, TASKFOLD_STATUS_MODEL_FORMAT_VERSION);
+        const existing = readFileIfExists(configPath) ?? "";
+        writeFileAtomic(configPath, renderTaskfoldStatusesConfig(existing, validated), void 0, guard.assertHeld);
+      });
+      cache = void 0;
+      return validated;
+    },
+    async backup(label) {
+      const safeLabel = label.replace(/[^A-Za-z0-9._-]/g, "-");
+      const base = path16.join(dataDir, ".runtime", `backup-${safeLabel}`);
+      let target = base;
+      for (let attempt = 2; fs12.existsSync(target); attempt += 1) {
+        target = `${base}-${attempt}`;
+      }
+      fs12.mkdirSync(target, { recursive: true, mode: 448 });
+      for (const entry of BACKUP_ENTRIES) {
+        const from = path16.join(dataDir, entry);
+        if (fs12.existsSync(from)) {
+          fs12.cpSync(from, path16.join(target, entry), { recursive: true, preserveTimestamps: true });
+        }
+      }
+      return target;
+    }
+  };
+}
+var LEGACY_STATUS_IDS = new Set(LEGACY_TASKFOLD_STATUSES.map((status) => status.id));
+function needsStatusModelFormat(value) {
+  const card = value?.card;
+  return Boolean(
+    card && (!LEGACY_STATUS_IDS.has(card.status) || card.metadata?.blocked || card.metadata?.dispatchReady)
+  );
+}
+function upgradeFormatForStatusModelWrites(options, store) {
+  const { configPath, locksDir } = options;
+  const ensure = async (value) => {
+    if (!needsStatusModelFormat(value) || taskfoldFormatVersionAtLeast(configPath, TASKFOLD_STATUS_MODEL_FORMAT_VERSION)) {
+      return;
+    }
+    assertTaskfoldFormatWritable(configPath);
+    await withTaskfoldGlobalLock(locksDir, (guard) => {
+      upgradeTaskfoldFormatVersion(configPath, guard.assertHeld, TASKFOLD_STATUS_MODEL_FORMAT_VERSION);
+    });
+  };
+  return {
+    ...store,
+    register: async (key, value) => {
+      await ensure(value);
+      await store.register(key, value);
+    },
+    compareAndSwap: async (key, expectedRevision, value, onReject) => {
+      await ensure(value);
+      return await store.compareAndSwap(key, expectedRevision, value, onReject);
+    },
+    ...store.registerIfAbsent ? {
+      registerIfAbsent: async (key, value) => {
+        await ensure(value);
+        return await store.registerIfAbsent(key, value);
+      }
+    } : {}
+  };
+}
+
+// ../core/src/file-store-questions-format.ts
+init_file_store_format();
+init_file_store_locks();
+function needsQuestionsFormat(value) {
+  const questions = value?.card?.metadata?.questions;
+  return Array.isArray(questions) && questions.length > 0;
+}
+function upgradeFormatForQuestionWrites(options, store) {
+  const { configPath, locksDir } = options;
+  const ensure = async (value) => {
+    if (!needsQuestionsFormat(value) || taskfoldFormatVersionAtLeast(configPath, TASKFOLD_QUESTIONS_FORMAT_VERSION)) {
+      return;
+    }
+    assertTaskfoldFormatWritable(configPath);
+    await withTaskfoldGlobalLock(locksDir, (guard) => {
+      upgradeTaskfoldFormatVersion(configPath, guard.assertHeld, TASKFOLD_QUESTIONS_FORMAT_VERSION);
+    });
+  };
+  return {
+    ...store,
+    register: async (key, value) => {
+      await ensure(value);
+      await store.register(key, value);
+    },
+    compareAndSwap: async (key, expectedRevision, value, onReject) => {
+      await ensure(value);
+      return await store.compareAndSwap(key, expectedRevision, value, onReject);
+    },
+    ...store.registerIfAbsent ? {
+      registerIfAbsent: async (key, value) => {
+        await ensure(value);
+        return await store.registerIfAbsent(key, value);
+      }
+    } : {}
+  };
+}
+
+// ../core/src/file-store.ts
+init_file_store_paths();
+init_file_store_format();
+function createTaskfoldFileStores(options) {
+  const layout = resolveTaskfoldFileStoreLayout({
+    dataDir: resolveTaskfoldMainCheckoutPath(options.dataDir),
+    ...options.pluginDir === void 0 ? {} : { pluginDir: options.pluginDir }
+  });
+  const projectRoot = path17.basename(layout.dataDir) === ".taskfold" ? path17.dirname(layout.dataDir) : layout.dataDir;
+  const canWrite = () => isTaskfoldFormatWritable(layout.configPath);
+  const assertWritable = () => assertTaskfoldFormatWritable(layout.configPath);
+  const writableAtOpen = canWrite();
+  if (writableAtOpen) {
+    ensureTaskfoldDataDirectories(layout);
+    ensureTaskfoldFormatVersion(layout.configPath);
+  }
+  ensureTaskfoldPluginDirectories(layout);
+  const cardCodec = withProjectPaths(options.cardCodec ?? createMarkdownCardCodec(), projectRoot);
+  const milestoneCodec = options.milestoneCodec ?? createMarkdownMilestoneCodec();
+  const externalChangeReconciler = createTaskfoldExternalChangeReconciler({
+    cardsDir: layout.cardsDir,
+    runtimeCardsDir: layout.runtimeCardsDir,
+    locksDir: layout.locksDir,
+    codec: cardCodec,
+    canWrite
+  });
+  const formatUpgradeOptions = { configPath: layout.configPath, locksDir: layout.locksDir };
+  const cards = rejectWritesUnlessFormatWritable(
+    assertWritable,
+    upgradeFormatForQuestionWrites(
+      formatUpgradeOptions,
+      upgradeFormatForStatusModelWrites(
+        formatUpgradeOptions,
+        createTaskfoldFileCardStore({
+          cardsDir: layout.cardsDir,
+          archiveCardsDir: layout.archiveCardsDir,
+          attachmentsDir: layout.attachmentsDir,
+          codec: cardCodec,
+          locksDir: layout.locksDir,
+          runtimeCardsDir: layout.runtimeCardsDir
+        })
+      )
+    )
+  );
+  const boards = layout.projectsJsonPath === void 0 ? createProcessLocalStore() : createTaskfoldFileBoardStore({ projectsJsonPath: layout.projectsJsonPath });
+  const milestones = rejectWritesUnlessFormatWritable(assertWritable, createTaskfoldFileMilestoneStore({
+    milestonesDir: layout.milestonesDir,
+    configPath: layout.configPath,
+    codec: milestoneCodec,
+    locksDir: layout.locksDir
+  }));
+  const documents = rejectWritesUnlessFormatWritable(
+    assertWritable,
+    createTaskfoldFileDocumentStore({ documentsDir: layout.documentsDir, projectRoot })
+  );
+  const subscriptions = layout.subscriptionsDir === void 0 ? createProcessLocalStore() : createTaskfoldFileSubscriptionStore({ subscriptionsDir: layout.subscriptionsDir });
+  const attachments = rejectWritesUnlessFormatWritable(assertWritable, createTaskfoldFileAttachmentStore({
+    attachmentsDir: layout.attachmentsDir,
+    cardsDir: layout.cardsDir,
+    cardCodec
+  }));
+  const cardImages = createTaskfoldFileCardImageStore({
+    attachmentsDir: layout.attachmentsDir,
+    locksDir: layout.locksDir,
+    configPath: layout.configPath
+  });
+  const statusConfigStore = createTaskfoldFileStatusConfigStore({
+    configPath: layout.configPath,
+    locksDir: layout.locksDir
+  });
+  const statusConfig = {
+    scope: "project",
+    read: async () => statusConfigStore.read(),
+    write: async (_boardId, definitions) => await statusConfigStore.write(definitions),
+    backup: async (_boardId, label) => await statusConfigStore.backup(label)
+  };
+  const changeEpoch = ensureFileChangeEpoch(layout.changesLogPath, layout.locksDir, writableAtOpen);
+  const changeSource = createTaskfoldFileChangeSource({
+    changesLogPath: layout.changesLogPath,
+    locksDir: layout.locksDir,
+    dataVersion: externalChangeReconciler.dataVersion,
+    canWrite
+  });
+  return {
+    cards,
+    boards,
+    milestones,
+    documents,
+    subscriptions,
+    attachments,
+    cardImages,
+    statusConfig,
+    dataVersion: externalChangeReconciler.dataVersion,
+    changeEpoch,
+    reserveChangeRevisions: (count) => {
+      assertWritable();
+      return reserveFileChangeRevisions(layout.changesLogPath, count, layout.locksDir);
+    },
+    changeSource,
+    // Nothing to release: this backend holds no open file descriptors or watchers
+    // between calls (every read/write in this skeleton opens and closes its own fd).
+    // Kept for shape parity with createTaskfoldSqliteStores, and as the seam a future
+    // fs.watch-based R3/R4 detector would close.
+    close: () => {
+    }
+  };
+}
+function createProcessLocalStore() {
+  const values = /* @__PURE__ */ new Map();
+  return {
+    register: async (key, value) => {
+      values.set(key, structuredClone(value));
+    },
+    lookup: async (key) => {
+      const value = values.get(key);
+      return value === void 0 ? void 0 : structuredClone(value);
+    },
+    delete: async (key) => values.delete(key),
+    entries: async () => [...values].map(([key, value]) => ({ key, value: structuredClone(value) })),
+    // 没有条件写的调用方；显式拒绝（file-store-cas.ts），绝不静默穿透成无条件写。
+    compareAndSwap: unsupportedTaskfoldCompareAndSwap
+  };
+}
+function rejectWritesUnlessFormatWritable(assertWritable, store) {
+  return {
+    register: async (key, value) => {
+      assertWritable();
+      await store.register(key, value);
+    },
+    lookup: async (key) => await store.lookup(key),
+    delete: async (key) => {
+      assertWritable();
+      return await store.delete(key);
+    },
+    entries: async () => await store.entries(),
+    compareAndSwap: async (key, expectedRevision, value, onReject) => {
+      assertWritable();
+      return await store.compareAndSwap(key, expectedRevision, value, onReject);
+    },
+    ...store.registerIfAbsent ? {
+      registerIfAbsent: async (key, value) => {
+        assertWritable();
+        return await store.registerIfAbsent(key, value);
+      }
+    } : {}
+  };
+}
+
 // src/backend/index.ts
-init_file_store();
 import { resolveStateDir } from "openclaw/plugin-sdk/state-paths";
 
 // src/backend/api.ts
@@ -9271,6 +7658,2036 @@ import {
 // src/backend/src/gateway.ts
 init_card_redaction();
 import { resolveDefaultAgentId as resolveDefaultAgentId2 } from "openclaw/plugin-sdk/agent-runtime";
+
+// ../core/src/store-core.ts
+init_card_phase();
+init_status_registry();
+import { createHash as createHash3, randomUUID as randomUUID8 } from "node:crypto";
+
+// ../core/src/store-automation.ts
+init_store_normalizers();
+init_workspace_path();
+function normalizeTrustedWorkspaceAccess(value, fallback) {
+  if (value === void 0) {
+    return fallback;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("workspace access must be an object.");
+  }
+  const record = value;
+  if (record.unrestricted === true) {
+    return { unrestricted: true };
+  }
+  if (record.unrestricted !== false || !Array.isArray(record.roots)) {
+    throw new Error("restricted workspace access requires roots.");
+  }
+  if (typeof record.writable !== "boolean") {
+    throw new Error("restricted workspace access requires a writable flag.");
+  }
+  const roots = Array.from(
+    new Set(
+      record.roots.map((entry) => {
+        const root = normalizeBoundedString(entry, void 0, 2e3, "workspace access root");
+        if (!root || !isAbsoluteWorkspacePath(root)) {
+          throw new Error("workspace access roots must be absolute.");
+        }
+        return root;
+      })
+    )
+  );
+  if (roots.length === 0) {
+    throw new Error("restricted workspace access requires at least one root.");
+  }
+  return { unrestricted: false, roots, writable: record.writable };
+}
+function normalizeCardAutomation(input) {
+  const workspaceAccess = normalizeTrustedWorkspaceAccess(input.workspaceAccess);
+  return normalizeAutomation(
+    {
+      tenant: input.tenant,
+      boardId: input.boardId,
+      createdByCardId: input.createdByCardId,
+      idempotencyKey: input.idempotencyKey,
+      skills: input.skills,
+      workspace: input.workspace,
+      maxRuntimeSeconds: input.maxRuntimeSeconds,
+      maxRetries: input.maxRetries,
+      scheduledAt: input.scheduledAt
+    },
+    workspaceAccess ? { workspaceAccess } : void 0
+  );
+}
+function normalizeAutomationPatch(patch, current) {
+  const workspaceAccess = Object.hasOwn(patch, "workspaceAccess") ? normalizeTrustedWorkspaceAccess(patch.workspaceAccess, current?.workspaceAccess) : current?.workspaceAccess;
+  return normalizeAutomation(patch, {
+    ...current,
+    ...workspaceAccess ? { workspaceAccess } : {}
+  });
+}
+
+// ../core/src/store-core.ts
+init_store_card_helpers();
+
+// ../core/src/store-change-tracker.ts
+import { randomUUID as randomUUID6 } from "node:crypto";
+var CHANGE_REVISION_BLOCK = 1e4;
+function createTaskfoldReservedChangeSource(options = {}) {
+  const { dataVersion } = options;
+  const epoch = options.epoch ?? randomUUID6();
+  const reserveRevisions = options.reserveRevisions ?? (() => 0);
+  let revision = reserveRevisions(CHANGE_REVISION_BLOCK);
+  let revisionCeiling = revision + CHANGE_REVISION_BLOCK;
+  let externalDataVersion = dataVersion?.();
+  const next = () => {
+    if (revision + 1 >= revisionCeiling) {
+      const base = Math.max(reserveRevisions(CHANGE_REVISION_BLOCK), revision);
+      revision = base;
+      revisionCeiling = base + CHANGE_REVISION_BLOCK;
+    }
+    return { epoch, revision: ++revision };
+  };
+  return {
+    announce: next,
+    record: async () => next(),
+    poll() {
+      if (!dataVersion) {
+        return void 0;
+      }
+      const current = dataVersion();
+      if (current === externalDataVersion) {
+        return void 0;
+      }
+      externalDataVersion = current;
+      return next();
+    }
+  };
+}
+var TaskfoldChangeTracker = class {
+  source;
+  latestChange;
+  mutationRevision = 0;
+  listeners = /* @__PURE__ */ new Set();
+  constructor(source = createTaskfoldReservedChangeSource()) {
+    this.source = source;
+  }
+  track(store) {
+    return {
+      register: async (key, value) => {
+        await store.register(key, value);
+        this.mutationRevision += 1;
+      },
+      lookup: async (key) => await store.lookup(key),
+      delete: async (key) => {
+        const deleted = await store.delete(key);
+        if (deleted) {
+          this.mutationRevision += 1;
+        }
+        return deleted;
+      },
+      entries: async () => await store.entries(),
+      compareAndSwap: async (key, expectedRevision, value, onReject) => {
+        const swapped = await store.compareAndSwap(key, expectedRevision, value, onReject);
+        if (swapped) {
+          this.mutationRevision += 1;
+        }
+        return swapped;
+      },
+      ...store.registerIfAbsent ? {
+        registerIfAbsent: async (key, value) => {
+          const inserted = await store.registerIfAbsent(key, value);
+          if (inserted) {
+            this.mutationRevision += 1;
+          }
+          return inserted;
+        }
+      } : {}
+    };
+  }
+  subscribe(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  announceEpoch() {
+    this.publish(this.source.announce());
+  }
+  /** 记一次变化并广播（给不经 {@link track} 的调用方用）。 */
+  async recordChange() {
+    this.publish(await this.source.record());
+  }
+  current() {
+    return this.latestChange;
+  }
+  reconcileExternalChanges() {
+    const change = this.source.poll();
+    if (!change) {
+      return false;
+    }
+    this.publish(change);
+    return true;
+  }
+  async runMutation(run) {
+    const initialRevision = this.mutationRevision;
+    try {
+      return await run();
+    } finally {
+      if (this.mutationRevision !== initialRevision) {
+        this.publish(await this.source.record());
+      }
+    }
+  }
+  async waitForChange(after, timeoutMs) {
+    const isNewer = (change) => !after || change.epoch !== after.epoch || change.revision > after.revision;
+    const current = this.current();
+    if (current && isNewer(current)) {
+      return { change: current, timedOut: false };
+    }
+    return await new Promise((resolve) => {
+      const timeout = setTimeout(() => {
+        unsubscribe();
+        resolve({ change: this.current(), timedOut: true });
+      }, timeoutMs);
+      const unsubscribe = this.subscribe((change) => {
+        if (!isNewer(change)) {
+          return;
+        }
+        clearTimeout(timeout);
+        unsubscribe();
+        resolve({ change, timedOut: false });
+      });
+    });
+  }
+  publish(change) {
+    if (!change) {
+      return;
+    }
+    this.latestChange = change;
+    for (const listener of this.listeners) {
+      try {
+        listener(change);
+      } catch {
+      }
+    }
+  }
+};
+
+// ../core/src/store-compensation.ts
+init_sdk_utils();
+import { isDeepStrictEqual } from "node:util";
+var ABSENT = Symbol("taskfold-compensation-absent");
+function recordValue(record, key) {
+  return Object.hasOwn(record, key) && record[key] !== void 0 ? record[key] : ABSENT;
+}
+function canonicalValue(value) {
+  if (Array.isArray(value)) {
+    return value.map(canonicalValue);
+  }
+  if (!isRecord(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).filter(([, entry]) => entry !== void 0).map(([key, entry]) => [key, canonicalValue(entry)])
+  );
+}
+function sameValue(left, right) {
+  return isDeepStrictEqual(canonicalValue(left), canonicalValue(right));
+}
+function stableId(value) {
+  return isRecord(value) && typeof value.id === "string" ? value.id : void 0;
+}
+function hasOnlyStableIds(values) {
+  return values.every((value) => stableId(value) !== void 0);
+}
+function insertRestoredValues(current, restored, reference) {
+  const result = [...current];
+  for (const value of restored.toReversed()) {
+    const referenceIndex = reference.findIndex((entry) => stableId(entry) === stableId(value));
+    const nextId = reference.slice(referenceIndex + 1).map(stableId).find((id) => id !== void 0 && result.some((entry) => stableId(entry) === id));
+    const nextIndex = nextId ? result.findIndex((entry) => stableId(entry) === nextId) : -1;
+    result.splice(nextIndex >= 0 ? nextIndex : result.length, 0, value);
+  }
+  return result;
+}
+function rollbackStableIdArray(before, after, current) {
+  const beforeById = new Map(before.map((value) => [stableId(value), value]));
+  const afterById = new Map(after.map((value) => [stableId(value), value]));
+  const currentIds = new Set(current.map((value) => stableId(value)));
+  const merged = current.flatMap((currentValue) => {
+    const id = stableId(currentValue);
+    const beforeValue = beforeById.get(id);
+    const afterValue = afterById.get(id);
+    if (beforeValue === void 0 && afterValue !== void 0) {
+      return sameValue(currentValue, afterValue) ? [] : [currentValue];
+    }
+    if (beforeValue !== void 0 && afterValue !== void 0) {
+      const value = rollbackValue(beforeValue, afterValue, currentValue);
+      return value === ABSENT ? [] : [value];
+    }
+    return [currentValue];
+  });
+  const restored = before.filter((value) => {
+    const id = stableId(value);
+    return !afterById.has(id) && !currentIds.has(id);
+  });
+  return insertRestoredValues(merged, restored, before);
+}
+function rollbackRecord(before, after, current) {
+  const beforeRecord = isRecord(before) ? before : {};
+  const afterRecord = isRecord(after) ? after : {};
+  const keys = /* @__PURE__ */ new Set([
+    ...Object.keys(beforeRecord),
+    ...Object.keys(afterRecord),
+    ...Object.keys(current)
+  ]);
+  const merged = {};
+  for (const key of keys) {
+    const value = rollbackValue(
+      recordValue(beforeRecord, key),
+      recordValue(afterRecord, key),
+      recordValue(current, key)
+    );
+    if (value !== ABSENT) {
+      merged[key] = value;
+    }
+  }
+  return before === ABSENT && Object.keys(merged).length === 0 ? ABSENT : merged;
+}
+function rollbackValue(before, after, current) {
+  if (sameValue(before, after)) {
+    return current;
+  }
+  if (sameValue(current, after)) {
+    return before;
+  }
+  if (current === ABSENT) {
+    return ABSENT;
+  }
+  if (Array.isArray(current) && (Array.isArray(before) || before === ABSENT) && (Array.isArray(after) || after === ABSENT)) {
+    const beforeArray = Array.isArray(before) ? before : [];
+    const afterArray = Array.isArray(after) ? after : [];
+    return hasOnlyStableIds([...beforeArray, ...afterArray, ...current]) ? rollbackStableIdArray(beforeArray, afterArray, current) : current;
+  }
+  if (isRecord(current) && (isRecord(before) || before === ABSENT) && (isRecord(after) || after === ABSENT)) {
+    return rollbackRecord(before, after, current);
+  }
+  return current;
+}
+function invertTaskfoldCardMutation(before, after, current) {
+  const merged = rollbackValue(before, after, current);
+  if (!isRecord(merged)) {
+    throw new Error("taskfold card compensation produced an invalid card");
+  }
+  return { ...merged, id: current.id, revision: current.revision };
+}
+function sameTaskfoldCardState(left, right) {
+  const { updatedAt: _leftUpdatedAt, revision: _leftRevision, ...leftState } = left;
+  const { updatedAt: _rightUpdatedAt, revision: _rightRevision, ...rightState } = right;
+  return sameValue(leftState, rightState);
+}
+function invertTaskfoldWorkspaceMutation(before, after, current) {
+  const merged = invertTaskfoldCardMutation(before, after, current);
+  const afterAutomation = after.metadata?.automation;
+  const currentAutomation = current.metadata?.automation;
+  if (sameValue(currentAutomation?.workspace, afterAutomation?.workspace)) {
+    return merged;
+  }
+  const automation = { ...merged.metadata?.automation };
+  if (currentAutomation?.workspace) {
+    automation.workspace = currentAutomation.workspace;
+  } else {
+    delete automation.workspace;
+  }
+  if (currentAutomation?.workspaceAccess) {
+    automation.workspaceAccess = currentAutomation.workspaceAccess;
+  } else {
+    delete automation.workspaceAccess;
+  }
+  const metadata = { ...merged.metadata };
+  if (Object.keys(automation).length > 0) {
+    metadata.automation = automation;
+  } else {
+    delete metadata.automation;
+  }
+  if (Object.keys(metadata).length > 0) {
+    return { ...merged, metadata };
+  }
+  const withoutMetadata = { ...merged };
+  delete withoutMetadata.metadata;
+  return withoutMetadata;
+}
+
+// ../core/src/store-core.ts
+init_store_constants();
+
+// ../core/src/store-link-service.ts
+init_card_phase();
+init_store_card_helpers();
+import { randomUUID as randomUUID7 } from "node:crypto";
+init_store_constants();
+init_store_normalizers();
+async function removeReferencesToCard(ctx, cardId) {
+  for (const card of await ctx.list()) {
+    const links = card.metadata?.links;
+    if (!links?.some((link) => link.targetCardId === cardId)) {
+      continue;
+    }
+    await ctx.updateCard(card.id, {
+      metadata: {
+        ...card.metadata,
+        links: links.filter((link) => link.targetCardId !== cardId)
+      }
+    });
+  }
+}
+async function addLink(ctx, id, input) {
+  const now = Date.now();
+  const targetCardId = normalizeBoundedString(input.targetCardId, void 0, 120, "link target");
+  const url = normalizeBoundedString(input.url, void 0, 2e3, "link URL");
+  const title = normalizeBoundedString(input.title, void 0, 180, "link title");
+  if (!targetCardId && !url) {
+    throw new Error("link targetCardId or url is required.");
+  }
+  const type = normalizeLinkType(input.type, "relates_to");
+  if (type === "parent" || type === "child") {
+    throw new Error("parent and child dependency links must use linkDependency.");
+  }
+  if (type === "contains" || type === "contained_by") {
+    throw new Error("requirement hierarchy links must use setCardRequirement.");
+  }
+  const link = {
+    id: randomUUID7(),
+    type,
+    createdAt: now,
+    ...targetCardId ? { targetCardId } : {},
+    ...title ? { title } : {},
+    ...url ? { url } : {}
+  };
+  return await ctx.updateMetadata(id, (existing) => ({
+    ...existing.metadata,
+    links: appendLinkPreservingDependencies(existing.metadata?.links ?? [], link)
+  }));
+}
+async function createGraphRelation(ctx, sourceId, targetId, type, scope) {
+  if (sourceId === targetId) throw new Error("a card cannot link to itself.");
+  const source = await ctx.get(sourceId);
+  const target = await ctx.get(targetId);
+  if (!source || !target) throw new Error("relation card not found.");
+  if (cardBoardId(source) !== cardBoardId(target)) {
+    throw new Error("relation cards must belong to the same project.");
+  }
+  if (source.metadata?.archivedAt || target.metadata?.archivedAt || await ctx.isProjectArchived(cardBoardId(source))) {
+    throw new Error("archived cards or projects cannot be linked.");
+  }
+  assertCanMutateClaimedCard(source, scope);
+  assertCanMutateClaimedCard(target, scope);
+  if (type === "parent") {
+    return await ctx.enqueueMutation(
+      async () => await linkCardsDirect(ctx, source.id, target.id, Date.now(), { scope })
+    );
+  }
+  if (type !== "blocks" && type !== "relates_to") throw new Error("unsupported graph relation type.");
+  if (source.metadata?.links?.some((link) => link.type === type && link.targetCardId === target.id)) {
+    return source;
+  }
+  return await addLink(ctx, source.id, { type, targetCardId: target.id });
+}
+async function deleteGraphRelation(ctx, sourceId, targetId, type, scope) {
+  return await ctx.enqueueMutation(async () => {
+    const source = await ctx.get(sourceId);
+    const target = await ctx.get(targetId);
+    if (!source || !target) throw new Error("relation card not found.");
+    if (cardBoardId(source) !== cardBoardId(target)) {
+      throw new Error("relation cards must belong to the same project.");
+    }
+    if (await ctx.isProjectArchived(cardBoardId(source))) throw new Error("project is archived.");
+    assertCanMutateClaimedCard(source, scope);
+    assertCanMutateClaimedCard(target, scope);
+    const sourceType = type === "parent" ? "child" : type;
+    const sourceLinks = source.metadata?.links ?? [];
+    if (!sourceLinks.some((link) => link.type === sourceType && link.targetCardId === target.id)) {
+      throw new Error("graph relation not found.");
+    }
+    const updatedSource = await ctx.updateCard(
+      source.id,
+      {
+        metadata: {
+          ...source.metadata,
+          links: sourceLinks.filter((link) => !(link.type === sourceType && link.targetCardId === target.id))
+        }
+      },
+      { expectedRevision: source.revision }
+    );
+    if (type !== "parent") return updatedSource;
+    try {
+      await ctx.updateCard(
+        target.id,
+        {
+          metadata: {
+            ...target.metadata,
+            links: (target.metadata?.links ?? []).filter(
+              (link) => !(link.type === "parent" && link.targetCardId === source.id)
+            )
+          }
+        },
+        { expectedRevision: target.revision }
+      );
+    } catch (error) {
+      await ctx.compensateCardMutation(source.id, source, updatedSource, invertTaskfoldCardMutation).catch(() => void 0);
+      throw error;
+    }
+    return await promoteDependencyReady(ctx, target.id);
+  });
+}
+async function assertRequirementMountAllowed(ctx, child, requirement, cardsById) {
+  const resolvedCardsById = cardsById ?? new Map((await ctx.list()).map((card) => [card.id, card]));
+  const seen = /* @__PURE__ */ new Set([requirement.id]);
+  let ancestorId = cardRequirementId(requirement);
+  while (ancestorId && !seen.has(ancestorId)) {
+    if (ancestorId === child.id) {
+      throw new Error("requirement link would create a cycle.");
+    }
+    seen.add(ancestorId);
+    const ancestor = resolvedCardsById.get(ancestorId);
+    ancestorId = ancestor ? cardRequirementId(ancestor) : void 0;
+  }
+  const target = cardRequirementPosition(requirement.id, resolvedCardsById);
+  const mounted = cardRequirementPosition(child.id, resolvedCardsById);
+  if (target.level + mounted.height > MAX_REQUIREMENT_DEPTH) {
+    throw new Error(
+      `requirement nesting cannot exceed ${MAX_REQUIREMENT_DEPTH} levels from the top requirement.`
+    );
+  }
+}
+async function setCardRequirementDirect(ctx, childId, requirementId, now = Date.now(), scope, options = {}) {
+  const child = await ctx.get(childId);
+  if (!child) {
+    throw new Error(`card not found: ${childId}`);
+  }
+  const boardId = cardBoardId(child);
+  if (await ctx.isProjectArchived(boardId)) {
+    throw new Error("project is archived.");
+  }
+  assertCanMutateClaimedCard(child, scope);
+  const currentRequirementId = cardRequirementId(child);
+  const detach = async (parentId) => {
+    const parent = await ctx.get(parentId);
+    if (!parent) {
+      return;
+    }
+    assertCanMutateClaimedCard(parent, scope);
+    const updatedParent = await ctx.updateCard(parent.id, {
+      metadata: {
+        ...parent.metadata,
+        links: (parent.metadata?.links ?? []).filter(
+          (link) => !(link.type === "contains" && link.targetCardId === child.id)
+        )
+      }
+    });
+    options.cardsById?.set(updatedParent.id, updatedParent);
+  };
+  if (!requirementId) {
+    if (!currentRequirementId) {
+      return child;
+    }
+    await detach(currentRequirementId);
+    const updatedChild2 = await ctx.updateCard(child.id, {
+      metadata: {
+        ...child.metadata,
+        links: (child.metadata?.links ?? []).filter((link) => link.type !== "contained_by")
+      }
+    });
+    options.cardsById?.set(updatedChild2.id, updatedChild2);
+    return updatedChild2;
+  }
+  const normalizedRequirementId = requirementId.trim();
+  if (!normalizedRequirementId) {
+    return await setCardRequirementDirect(ctx, child.id, void 0, now, scope, options);
+  }
+  if (normalizedRequirementId === child.id) {
+    throw new Error("a card cannot be its own requirement.");
+  }
+  const requirement = await ctx.get(normalizedRequirementId);
+  if (!requirement) {
+    throw new Error(`card not found: ${normalizedRequirementId}`);
+  }
+  if (!isRequirementCard(requirement)) {
+    throw new Error("target card is not a requirement.");
+  }
+  if (cardBoardId(requirement) !== boardId) {
+    throw new Error("requirement must belong to the same project.");
+  }
+  await assertRequirementMountAllowed(ctx, child, requirement, options.cardsById);
+  assertCanMutateClaimedCard(requirement, scope);
+  if (currentRequirementId && currentRequirementId !== requirement.id) {
+    await detach(currentRequirementId);
+  }
+  const requirementLinks = requirement.metadata?.links ?? [];
+  const childLinks = child.metadata?.links ?? [];
+  const nextRequirementLinks = requirementLinks.some(
+    (link) => link.type === "contains" && link.targetCardId === child.id
+  ) ? requirementLinks : appendLinkPreservingDependencies(requirementLinks, {
+    id: randomUUID7(),
+    type: "contains",
+    targetCardId: child.id,
+    createdAt: now
+  });
+  const nextChildLinks = [
+    ...childLinks.filter((link) => link.type !== "contained_by"),
+    {
+      id: randomUUID7(),
+      type: "contained_by",
+      targetCardId: requirement.id,
+      createdAt: now
+    }
+  ];
+  const updatedRequirement = await ctx.updateCard(requirement.id, {
+    metadata: { ...requirement.metadata, links: nextRequirementLinks }
+  });
+  options.cardsById?.set(updatedRequirement.id, updatedRequirement);
+  const updatedChild = await ctx.updateCard(child.id, {
+    metadata: { ...child.metadata, links: nextChildLinks }
+  });
+  options.cardsById?.set(updatedChild.id, updatedChild);
+  return updatedChild;
+}
+async function linkCardsDirect(ctx, parentId, childId, now = Date.now(), options = {}) {
+  if (parentId.trim() === childId.trim()) {
+    throw new Error("parent and child cards must differ.");
+  }
+  const parent = await ctx.get(parentId);
+  const child = await ctx.get(childId);
+  if (!parent) {
+    throw new Error(`card not found: ${parentId}`);
+  }
+  if (!child) {
+    throw new Error(`card not found: ${childId}`);
+  }
+  if (isRequirementCard(parent) || child.kind === "requirement") {
+    throw new Error("requirement cards cannot be execution dependencies.");
+  }
+  assertCanMutateClaimedCard(parent, options.scope);
+  assertCanMutateClaimedCard(child, options.scope);
+  const statusRegistry = await ctx.statusRegistryFor(cardBoardId(child));
+  let cardsById = options.cardsById;
+  const getCardsById = async () => cardsById ?? (cardsById = new Map((await ctx.list()).map((card) => [card.id, card])));
+  if (statusRegistry.isCompleted(child.status) || isBlockedCard(child)) {
+    const resolvedCardsById = await getCardsById();
+    const parentIds = [...cardParentIds(child), parent.id].filter(
+      (id, index, ids) => ids.indexOf(id) === index
+    );
+    if (parentIds.some((id) => {
+      const entry = resolvedCardsById.get(id);
+      return entry === void 0 || !statusRegistry.isCompleted(entry.status);
+    })) {
+      throw new Error("terminal child cards cannot gain incomplete parent dependencies.");
+    }
+  }
+  if (isActiveDependencyTarget(child, statusRegistry, {
+    allowStatusOnly: options.allowStatusOnlyActiveChild
+  })) {
+    throw new Error("active child cards cannot gain parent dependencies.");
+  }
+  if (await dependsOn(ctx, parent.id, child.id, await getCardsById())) {
+    throw new Error("dependency link would create a cycle.");
+  }
+  const parentLinks = parent.metadata?.links ?? [];
+  const childLinks = child.metadata?.links ?? [];
+  const nextParentLinks = parentLinks.some(
+    (link) => link.type === "child" && link.targetCardId === child.id
+  ) ? parentLinks : appendLinkPreservingDependencies(parentLinks, {
+    id: randomUUID7(),
+    type: "child",
+    targetCardId: child.id,
+    createdAt: now
+  });
+  const nextChildLinks = childLinks.some(
+    (link) => link.type === "parent" && link.targetCardId === parent.id
+  ) ? childLinks : appendLinkPreservingDependencies(childLinks, {
+    id: randomUUID7(),
+    type: "parent",
+    targetCardId: parent.id,
+    createdAt: now
+  });
+  const updatedParent = await ctx.updateCard(parent.id, {
+    metadata: { ...parent.metadata, links: nextParentLinks }
+  });
+  let nextChild;
+  try {
+    nextChild = await ctx.updateCard(child.id, {
+      metadata: { ...child.metadata, links: nextChildLinks }
+    });
+  } catch (error) {
+    await ctx.compensateCardMutation(parent.id, parent, updatedParent, invertTaskfoldCardMutation).catch(() => void 0);
+    if (cardsById) {
+      const compensated = await ctx.get(parent.id).catch(() => void 0);
+      cardsById.set(parent.id, compensated ?? parent);
+    }
+    throw error;
+  }
+  const promoted = await promoteDependencyReady(ctx, nextChild.id);
+  if (cardsById) {
+    cardsById.set(updatedParent.id, updatedParent);
+    cardsById.set(promoted.id, promoted);
+  }
+  return promoted;
+}
+async function dependencyTargetPhase(ctx, card, now, registry) {
+  if (!isDependencyPromotableCard(card, registry)) {
+    return void 0;
+  }
+  const phase = cardPhase(card, registry, now);
+  const scheduledAt = card.metadata?.automation?.scheduledAt;
+  const parents = cardParentIds(card);
+  let target;
+  if (scheduledAt && scheduledAt > now) {
+    target = "scheduled";
+  } else if (parents.length > 0) {
+    const parentCards = await Promise.all(parents.map((parentId) => ctx.get(parentId)));
+    const parentsDone = parentCards.every(
+      (parent) => parent !== void 0 && registry.isCompleted(parent.status)
+    );
+    target = parentsDone ? "ready" : isDispatchReadyCard(card) ? "todo" : void 0;
+  } else if (phase === "scheduled") {
+    target = "ready";
+  } else if (scheduledAt && phase === "todo" && !card.metadata?.automation?.dispatchCount && card.updatedAt <= scheduledAt) {
+    target = "ready";
+  }
+  return target === void 0 || target === phase ? void 0 : target;
+}
+async function dependsOn(ctx, cardId, targetParentId, cardsById) {
+  const cards = cardsById ?? new Map((await ctx.list()).map((entry) => [entry.id, entry]));
+  const seen = /* @__PURE__ */ new Set();
+  const visit = (id) => {
+    if (id === targetParentId) {
+      return true;
+    }
+    if (seen.has(id)) {
+      return false;
+    }
+    seen.add(id);
+    const card = cards.get(id);
+    return Boolean(card && cardParentIds(card).some(visit));
+  };
+  return visit(cardId);
+}
+async function promoteDependencyReady(ctx, id, now = Date.now()) {
+  const card = await ctx.get(id);
+  if (!card) {
+    throw new Error(`card not found: ${id}`);
+  }
+  if (card.metadata?.archivedAt) {
+    return card;
+  }
+  const registry = await ctx.statusRegistryFor(cardBoardId(card));
+  const target = await dependencyTargetPhase(ctx, card, now, registry);
+  if (target === void 0) {
+    return card;
+  }
+  const patch = phasePatch(card, target, registry, { now });
+  return await ctx.updateCard(card.id, {
+    status: patch.status,
+    metadata: { ...card.metadata, ...patch.flags }
+  });
+}
+
+// ../core/src/store-core.ts
+init_store_normalizers();
+
+// ../core/src/store-status-service.ts
+init_file_store_format();
+
+// ../core/src/status-migration.ts
+init_card_phase();
+init_status_registry();
+function defaultMigratedStatuses(usage) {
+  const used = (id) => (usage[id] ?? 0) > 0;
+  return validateStatusDefinitions([
+    ...used("triage") ? [{ id: "triage", category: "unstarted", role: "intake" }] : [],
+    ...used("backlog") ? [{ id: "backlog", category: "unstarted" }] : [],
+    // 显式标默认：triage / backlog 排在前面时，新卡仍然落在待办。
+    { id: "todo", category: "unstarted", default: true },
+    { id: "running", category: "started" },
+    { id: "review", category: "started", role: "review" },
+    { id: "done", category: "completed" },
+    { id: "cancelled", category: "cancelled" }
+  ]);
+}
+function planStatusMigration(cards, configured) {
+  const usage = {};
+  for (const card of cards) {
+    usage[card.status] = (usage[card.status] ?? 0) + 1;
+  }
+  const statuses = configured ? [...configured] : defaultMigratedStatuses(usage);
+  const known = new Set(statuses.map((status) => status.id));
+  const registry = createStatusRegistry(statuses);
+  const rewrites = [];
+  const orphans = /* @__PURE__ */ new Set();
+  for (const card of cards) {
+    if (isRetiredTaskfoldStatusId(card.status)) {
+      if (!known.has(card.status)) {
+        rewrites.push({ cardId: card.id, from: card.status, to: migratedStatusFor(card, registry) });
+      }
+    } else if (!known.has(card.status)) {
+      orphans.add(card.status);
+    }
+  }
+  return { statuses, writeStatuses: configured === void 0, rewrites, usage, orphans: [...orphans].sort() };
+}
+function migratedStatusFor(card, registry) {
+  return rewriteForMigration(card, registry).status;
+}
+function rewriteForMigration(card, registry) {
+  const phase = cardPhase(card, registry, card.updatedAt);
+  return phasePatch(card, phase, registry, { now: card.updatedAt });
+}
+
+// ../core/src/store-status-service.ts
+init_status_registry();
+init_store_card_helpers();
+init_store_normalizers();
+async function statusRegistryFor(ctx, boardId) {
+  const configured = await ctx.statusConfig?.read(normalizeBoardId(boardId) ?? "default");
+  return resolveStatusRegistry(configured);
+}
+async function cardsSharingStatuses(ctx, boardId) {
+  return ctx.statusConfig?.scope === "project" ? await ctx.list() : await ctx.list({ boardId });
+}
+async function initializeProjectStatuses(ctx, boardId) {
+  if (!ctx.statusConfig || await ctx.statusConfig.read(boardId)) {
+    return;
+  }
+  if ((await cardsSharingStatuses(ctx, boardId)).length > 0) {
+    return;
+  }
+  try {
+    await ctx.statusConfig.write(boardId, DEFAULT_TASKFOLD_STATUSES);
+  } catch (error) {
+    if (!(error instanceof TaskfoldFormatTooNewError)) {
+      throw error;
+    }
+  }
+}
+async function hasStatusConfig(ctx, boardId) {
+  return Boolean(await ctx.statusConfig?.read(normalizeBoardId(boardId) ?? "default"));
+}
+async function listStatuses(ctx, boardId) {
+  const registry = await statusRegistryFor(ctx, boardId);
+  if (!ctx.statusConfig || await hasStatusConfig(ctx, boardId)) {
+    return [...registry.list];
+  }
+  const usage = {};
+  for (const card of await cardsSharingStatuses(ctx, normalizeBoardId(boardId) ?? "default")) {
+    usage[card.status] = (usage[card.status] ?? 0) + 1;
+  }
+  return defaultMigratedStatuses(usage);
+}
+async function saveStatuses(ctx, boardId, definitions) {
+  if (!ctx.statusConfig) {
+    throw new Error("this store does not support custom statuses.");
+  }
+  const id = normalizeBoardId(boardId) ?? "default";
+  const next = validateStatusDefinitions(definitions);
+  return await ctx.enqueueMutation(async () => {
+    const nextIds = new Set(next.map((definition) => definition.id));
+    const stranded = /* @__PURE__ */ new Map();
+    for (const card of await cardsSharingStatuses(ctx, id)) {
+      if (!nextIds.has(card.status)) {
+        stranded.set(card.status, (stranded.get(card.status) ?? 0) + 1);
+      }
+    }
+    if (stranded.size > 0) {
+      const detail = [...stranded].map(([status, count]) => `${status} (${count})`).join(", ");
+      throw new Error(`cannot remove statuses that cards still use: ${detail}. Move those cards first.`);
+    }
+    const saved = await ctx.statusConfig.write(id, next);
+    await ctx.recordChange();
+    return saved;
+  });
+}
+async function deleteStatus(ctx, boardId, statusId, options = {}) {
+  const id = normalizeBoardId(boardId) ?? "default";
+  const current = await listStatuses(ctx, id);
+  if (!current.some((status) => status.id === statusId)) {
+    throw new Error(`status not found: ${statusId}`);
+  }
+  const next = current.filter((status) => status.id !== statusId);
+  const target = options.moveCardsTo;
+  if (target !== void 0 && (target === statusId || !next.some((status) => status.id === target))) {
+    throw new Error(`moveCardsTo must be another status of the project: ${target}`);
+  }
+  const stranded = (await cardsSharingStatuses(ctx, id)).filter((card) => card.status === statusId);
+  if (stranded.length > 0 && target === void 0) {
+    throw new Error(
+      `status "${statusId}" is used by ${stranded.length} card(s); choose the status to move them to.`
+    );
+  }
+  validateStatusDefinitions(next);
+  for (const card of stranded) {
+    await ctx.enqueueMutation(async () => await ctx.updateCardStatus(card.id, target));
+  }
+  return { statuses: await saveStatuses(ctx, id, next), moved: stranded.length };
+}
+async function migrateStatusModel(ctx, boardId, options = {}) {
+  if (!ctx.statusConfig) {
+    throw new Error("this store does not support custom statuses.");
+  }
+  const id = normalizeBoardId(boardId) ?? "default";
+  const dryRun = options.dryRun === true;
+  return await ctx.enqueueMutation(async () => {
+    const configured = await ctx.statusConfig.read(id);
+    const cards = await cardsSharingStatuses(ctx, id);
+    const plan = planStatusMigration(cards, configured);
+    if (plan.orphans.length > 0) {
+      throw new Error(
+        `cannot migrate: cards use statuses that are not in the project's status list: ${plan.orphans.join(", ")}. Add them to the project's statuses or move those cards first.`
+      );
+    }
+    const report = {
+      boardId: id,
+      dryRun,
+      changed: false,
+      statuses: plan.statuses,
+      wroteStatuses: false,
+      total: cards.length,
+      usage: plan.usage,
+      rewrites: plan.rewrites,
+      conflicts: []
+    };
+    if (dryRun || !plan.writeStatuses && plan.rewrites.length === 0) {
+      return report;
+    }
+    const label = new Date(options.now ?? Date.now()).toISOString().replace(/[:.]/g, "-");
+    const backupDir = await ctx.statusConfig.backup?.(id, label);
+    if (plan.writeStatuses) {
+      await ctx.statusConfig.write(id, plan.statuses);
+    }
+    const registry = createStatusRegistry(plan.statuses);
+    for (const rewrite of plan.rewrites) {
+      const card = await ctx.get(rewrite.cardId);
+      if (!card || !isRetiredTaskfoldStatusId(card.status) || registry.has(card.status)) {
+        continue;
+      }
+      const target = rewriteForMigration(card, registry);
+      const metadata = removeUndefinedMetadataFields({ ...card.metadata, ...target.flags });
+      const next = removeUndefinedCardFields({
+        ...card,
+        status: target.status,
+        ...metadataIsEmpty(metadata) ? { metadata: void 0 } : { metadata }
+      });
+      try {
+        await ctx.persistCard(next, card.revision);
+      } catch (error) {
+        const isConflict = ctx.isRevisionConflict?.(error) ?? (error instanceof Error && error.name === "TaskfoldRevisionConflictError");
+        if (isConflict) {
+          report.conflicts.push(card.id);
+          continue;
+        }
+        throw error;
+      }
+    }
+    return {
+      ...report,
+      changed: true,
+      wroteStatuses: plan.writeStatuses,
+      ...backupDir ? { backupDir } : {}
+    };
+  });
+}
+
+// ../core/src/store-core.ts
+var TaskfoldRevisionConflictError = class extends Error {
+  constructor(cardId, expectedRevision, reason = "revision") {
+    super(`card ${cardId} changed since revision ${expectedRevision}.`);
+    this.cardId = cardId;
+    this.expectedRevision = expectedRevision;
+    this.reason = reason;
+    this.name = "TaskfoldRevisionConflictError";
+  }
+};
+var CARD_CAS_MAX_ATTEMPTS = 3;
+function stampCardRevisions(store) {
+  const stamp = (value) => {
+    if (value?.version === 1 && value.card) {
+      value.card.revision = nextTaskfoldCardRevision(value.card.revision);
+    }
+    return value;
+  };
+  return {
+    register: async (key, value) => await store.register(key, stamp(value)),
+    lookup: async (key) => await store.lookup(key),
+    delete: async (key) => await store.delete(key),
+    entries: async () => await store.entries(),
+    compareAndSwap: async (key, expectedRevision, value, onReject) => await store.compareAndSwap(key, expectedRevision, stamp(value), onReject),
+    ...store.registerIfAbsent ? {
+      registerIfAbsent: async (key, value) => await store.registerIfAbsent(key, stamp(value))
+    } : {}
+  };
+}
+function sessionCaptureCardId(sessionKey) {
+  const digest = createHash3("sha256").update("openclaw.taskfold.session-capture.v1\0").update(sessionKey).digest();
+  digest.writeUInt8(digest.readUInt8(6) & 15 | 128, 6);
+  digest.writeUInt8(digest.readUInt8(8) & 63 | 128, 8);
+  const hex = digest.toString("hex", 0, 16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+var TaskfoldCoreStore = class {
+  mutationQueue = Promise.resolve();
+  lastNotificationSequence = 0;
+  changes;
+  store;
+  boardStore;
+  milestoneStore;
+  documentStore;
+  subscriptionStore;
+  attachmentStore;
+  /** 卡片图片（`attachments/<卡 uuid>/`）；只有文件后端提供，内存 store 等没有。 */
+  cardImageStore;
+  /** 项目的状态定义；没有（内存 store 等）时所有项目用过渡默认集。 */
+  statusConfig;
+  statusContext;
+  linkContext;
+  constructor(store, stores = {}) {
+    this.changes = new TaskfoldChangeTracker(
+      stores.changeSource ?? createTaskfoldReservedChangeSource({
+        dataVersion: stores.dataVersion,
+        epoch: stores.changeEpoch,
+        reserveRevisions: stores.reserveChangeRevisions
+      })
+    );
+    this.store = this.changes.track(stampCardRevisions(store));
+    this.boardStore = this.changes.track(
+      stores.boards ?? store
+    );
+    this.milestoneStore = this.changes.track(
+      stores.milestones ?? store
+    );
+    this.documentStore = this.changes.track(
+      stores.documents ?? store
+    );
+    this.subscriptionStore = stores.subscriptions ?? store;
+    this.attachmentStore = stores.attachments ?? store;
+    this.cardImageStore = stores.cardImages;
+    this.statusConfig = stores.statusConfig;
+    this.statusContext = {
+      statusConfig: this.statusConfig,
+      list: async (options) => await this.list(options),
+      get: async (id) => await this.get(id),
+      enqueueMutation: async (run) => await this.enqueueMutation(run),
+      updateCardStatus: async (id, targetStatus) => await this.updateCard(id, { status: targetStatus }, {}),
+      persistCard: async (card, expectedRevision) => await this.persistCard(card, expectedRevision),
+      recordChange: async () => await this.changes.recordChange(),
+      isRevisionConflict: (error) => error instanceof TaskfoldRevisionConflictError
+    };
+    this.linkContext = {
+      get: async (id) => await this.get(id),
+      list: async (options) => await this.list(options),
+      isProjectArchived: async (boardId) => await this.isProjectArchived(boardId),
+      statusRegistryFor: async (boardId) => await this.statusRegistryFor(boardId),
+      enqueueMutation: async (run) => await this.enqueueMutation(run),
+      updateCard: async (id, patch, options) => await this.updateCard(id, patch, options),
+      updateMetadata: async (id, mutate, options) => await this.updateMetadata(id, mutate, options),
+      compensateCardMutation: async (id, before, after, invert) => await this.compensateCardMutation(id, before, after, invert)
+    };
+  }
+  /** 该项目当前生效的状态注册表；`config.yml` 里的 `statuses` 不合法时抛 {@link TaskfoldStatusConfigError}。 */
+  async statusRegistryFor(boardId) {
+    return await statusRegistryFor(this.statusContext, boardId);
+  }
+  /**
+   * 新项目一开始就有自己的状态集（默认 5 个），不继承"未配置"时的 triage / backlog 两列。
+   * 数据目录里已经有状态配置或已有卡片（接管一个现成的仓库）时不动。尽力而为：写不了（例如
+   * 数据格式比本版新）就保持"未配置"，项目照常可用。
+   */
+  async initializeProjectStatuses(boardId) {
+    await initializeProjectStatuses(this.statusContext, boardId);
+  }
+  /**
+   * 删除一个状态：还有卡在用时必须给 `moveCardsTo`，先把这些卡移过去再从列表里删掉。分两步（先移卡、
+   * 再保存），第二步失败时卡已经移走、状态还在，重跑即可。移卡是管理员式的重新归类，不检查依赖 /
+   * 定时约束（卡的依赖状态不变，只是换列）。
+   */
+  async deleteStatus(boardId, statusId, options = {}) {
+    return await deleteStatus(this.statusContext, boardId, statusId, options);
+  }
+  /** 项目是否有自己配置过的状态集（`config.yml` 里有 `statuses`）；没有就在用"未配置"默认集。 */
+  async hasStatusConfig(boardId) {
+    return await hasStatusConfig(this.statusContext, boardId);
+  }
+  /**
+   * 该项目的状态定义，按看板列顺序（界面的列与下拉）。项目还没有自己的状态集时，只列默认 5 个加上
+   * 实际有卡在用的 triage / backlog——与迁移之后得到的一致，不会凭空多出两列空的旧状态；接受什么
+   * 输入仍由 {@link statusRegistryFor} 决定（那里不看卡片，旧值照常能用）。
+   */
+  async listStatuses(boardId) {
+    return await listStatuses(this.statusContext, boardId);
+  }
+  /**
+   * 整体保存该项目的状态定义。还有卡片在用、却不在新列表里的状态时拒绝（先把卡移走），这样
+   * 不会留下"状态不存在"的孤儿卡。需要项目已有可写的 `.taskfold/`（格式版本比本版新时拒绝）。
+   */
+  async saveStatuses(boardId, definitions) {
+    return await saveStatuses(this.statusContext, boardId, definitions);
+  }
+  announceChangeEpoch() {
+    this.changes.announceEpoch();
+  }
+  reconcileExternalChanges() {
+    return this.changes.reconcileExternalChanges();
+  }
+  currentChange() {
+    return this.changes.current();
+  }
+  /** 每次这个 store 的变更游标前进（本进程写入、或 {@link reconcileExternalChanges} 轮询到别处的变化）都会回调。 */
+  subscribeChanges(listener) {
+    return this.changes.subscribe(listener);
+  }
+  async waitForChange(after, timeoutMs) {
+    return await this.changes.waitForChange(after, timeoutMs);
+  }
+  async enqueueMutation(run) {
+    const runAndNotify = async () => await this.changes.runMutation(run);
+    const result = this.mutationQueue.then(runAndNotify, runAndNotify);
+    this.mutationQueue = result.then(
+      () => void 0,
+      () => void 0
+    );
+    return await result;
+  }
+  async updateMetadata(id, mutate, options = {}) {
+    return await this.retryOnRevisionConflict(
+      async () => await this.enqueueMutation(async () => {
+        const existing = await this.get(id);
+        if (!existing) {
+          throw new Error(`card not found: ${id}`);
+        }
+        return await this.updateCard(
+          id,
+          { metadata: mutate(existing) },
+          { ...options, expectedRevision: existing.revision }
+        );
+      })
+    );
+  }
+  async deleteDetachedAttachments(existing, next) {
+    const nextIds = new Set(next.metadata?.attachments?.map((attachment) => attachment.id) ?? []);
+    for (const attachment of existing.metadata?.attachments ?? []) {
+      if (!nextIds.has(attachment.id)) {
+        await this.attachmentStore.delete(attachment.id);
+      }
+    }
+  }
+  nextNotificationSequence(now) {
+    const base = Math.max(0, Math.trunc(now)) * 1e3;
+    this.lastNotificationSequence = Math.max(this.lastNotificationSequence + 1, base);
+    return this.lastNotificationSequence;
+  }
+  async list(options = {}) {
+    const boardId = normalizeBoardId(options.boardId);
+    const entries = await this.store.entries();
+    return entries.map((entry) => entry.value).filter(
+      (entry) => entry?.version === 1 && Boolean(entry.card?.id)
+    ).map((entry) => entry.card).filter((card) => !boardId || cardBoardId(card) === boardId).toSorted(compareCards);
+  }
+  async listBoards() {
+    const boards = /* @__PURE__ */ new Map();
+    for (const entry of await this.boardStore.entries()) {
+      if (entry.value?.version !== 1 || !entry.value.board?.id) {
+        continue;
+      }
+      const board = entry.value.board;
+      boards.set(board.id, {
+        id: board.id,
+        ...board.name ? { name: board.name } : {},
+        ...board.description ? { description: board.description } : {},
+        ...board.icon ? { icon: board.icon } : {},
+        ...board.color ? { color: board.color } : {},
+        ...board.position !== void 0 ? { position: board.position } : {},
+        ...board.version ? { version: board.version } : {},
+        ...board.currentObjective ? { currentObjective: board.currentObjective } : {},
+        ...board.coreValue ? { coreValue: board.coreValue } : {},
+        ...board.sourceOfTruth ? { sourceOfTruth: board.sourceOfTruth } : {},
+        ...board.repositoryUrl ? { repositoryUrl: board.repositoryUrl } : {},
+        ...board.planningPath ? { planningPath: board.planningPath } : {},
+        ...board.homepageUrl ? { homepageUrl: board.homepageUrl } : {},
+        ...board.defaultWorkspace ? { defaultWorkspace: board.defaultWorkspace } : {},
+        ...board.orchestration ? { orchestration: board.orchestration } : {},
+        ...board.boardView ? { boardView: board.boardView } : {},
+        total: 0,
+        active: 0,
+        archived: 0,
+        byStatus: {},
+        updatedAt: board.updatedAt,
+        ...board.archivedAt ? { archivedAt: board.archivedAt } : {}
+      });
+    }
+    if (!boards.has("default")) {
+      boards.set("default", {
+        id: "default",
+        total: 0,
+        active: 0,
+        archived: 0,
+        byStatus: {}
+      });
+    }
+    for (const card of await this.list()) {
+      const boardId = cardBoardId(card);
+      const summary = boards.get(boardId) ?? {
+        id: boardId,
+        total: 0,
+        active: 0,
+        archived: 0,
+        byStatus: {}
+      };
+      summary.total += 1;
+      if (card.metadata?.archivedAt) {
+        summary.archived += 1;
+      } else {
+        summary.active += 1;
+      }
+      summary.byStatus[card.status] = (summary.byStatus[card.status] ?? 0) + 1;
+      summary.updatedAt = Math.max(summary.updatedAt ?? 0, card.updatedAt);
+      boards.set(boardId, summary);
+    }
+    return {
+      boards: [...boards.values()].toSorted(
+        (a, b) => a.id === "default" ? -1 : b.id === "default" ? 1 : a.id.localeCompare(b.id)
+      )
+    };
+  }
+  async isProjectArchived(boardId) {
+    const board = await this.boardStore.lookup(boardId);
+    return Boolean(board?.version === 1 && board.board.archivedAt);
+  }
+  async upsertBoard(input) {
+    return await this.enqueueMutation(async () => {
+      const id = normalizeBoardIdRequired(input.id);
+      const existing = await this.boardStore.lookup(id);
+      const board = normalizeBoardMetadata({ ...input, id }, existing?.board);
+      await this.boardStore.register(id, { version: 1, board });
+      return board;
+    });
+  }
+  async archiveBoard(id, archived = true) {
+    return await this.upsertBoard({ id, archived });
+  }
+  async deleteBoard(id) {
+    return await this.enqueueMutation(async () => {
+      const boardId = normalizeBoardIdRequired(id);
+      if (boardId === "default") {
+        throw new Error("default board cannot be deleted.");
+      }
+      if ((await this.list({ boardId })).length > 0) {
+        throw new Error("board still has cards; archive it or move/delete the cards first.");
+      }
+      for (const entry of await this.subscriptionStore.entries()) {
+        if (entry.value?.version === 1 && entry.value.subscription?.boardId === boardId) {
+          await this.subscriptionStore.delete(entry.key);
+        }
+      }
+      return { deleted: await this.boardStore.delete(boardId) };
+    });
+  }
+  /**
+   * 状态模型迁移（需求/22-状态模型 第 3 步）：把项目的状态集写进 `.taskfold/config.yml`（升到格式版本 4），
+   * 并把磁盘上已退役的 ready / scheduled / blocked 换成新表示。幂等：迁移过的项目再跑是空操作；
+   * 中途中断（崩溃、有卡输给并发写入）重跑即可补完。`dryRun` 只返回计划，什么都不写。
+   *
+   * 顺序：备份 → 写状态集（同时把旧版 core 挡进只读）→ 逐卡重写（保持更新时间、不记历史事件）。
+   * 先升格式再改卡，是为了不让旧版 core 在卡片已经半转换时还能写。
+   */
+  async migrateStatusModel(boardId, options = {}) {
+    return await migrateStatusModel(this.statusContext, boardId, options);
+  }
+  async stats(input = {}, now = Date.now()) {
+    const cards = await this.list(input);
+    const boardId = normalizeBoardId(input.boardId) ?? "all";
+    const byStatus = {};
+    const byAgent = /* @__PURE__ */ Object.create(null);
+    let oldestReadyAt;
+    let updatedAt;
+    let archived = 0;
+    for (const card of cards) {
+      byStatus[card.status] = (byStatus[card.status] ?? 0) + 1;
+      byAgent[card.agentId ?? "(default)"] = (byAgent[card.agentId ?? "(default)"] ?? 0) + 1;
+      if (card.metadata?.archivedAt) {
+        archived += 1;
+      }
+      if (isDispatchReadyCard(card) && !card.metadata?.archivedAt) {
+        oldestReadyAt = Math.min(oldestReadyAt ?? card.updatedAt, card.updatedAt);
+      }
+      updatedAt = Math.max(updatedAt ?? 0, card.updatedAt);
+    }
+    return {
+      id: boardId,
+      total: cards.length,
+      active: cards.length - archived,
+      archived,
+      byStatus,
+      byAgent,
+      ...oldestReadyAt ? { oldestReadyAgeMs: Math.max(0, now - oldestReadyAt) } : {},
+      ...updatedAt ? { updatedAt } : {}
+    };
+  }
+  async get(id) {
+    const entry = await this.store.lookup(id.trim());
+    return entry?.version === 1 ? entry.card : void 0;
+  }
+  async removeReferencesToCard(cardId) {
+    await removeReferencesToCard(this.linkContext, cardId);
+  }
+  async create(input, scope) {
+    return await this.enqueueMutation(async () => {
+      const cardsById = new Map((await this.list()).map((entry) => [entry.id, entry]));
+      let card = await this.createDirect(input, scope, { cardsById });
+      const requirementId = normalizeOptionalString(input.requirementId);
+      if (!requirementId) {
+        return card;
+      }
+      try {
+        card = await this.setCardRequirementDirect(card.id, requirementId, Date.now(), scope, {
+          cardsById
+        });
+        return card;
+      } catch (error) {
+        const current = await this.get(card.id);
+        if (current && sameTaskfoldCardState(current, card)) {
+          await this.store.delete(card.id);
+          await this.removeReferencesToCard(card.id);
+        }
+        throw error;
+      }
+    });
+  }
+  async createDirect(input, scope, options = {}) {
+    const now = Date.now();
+    const kind = normalizeCardKind(input.kind);
+    const cards = options.cardsById ? [...options.cardsById.values()] : await this.list();
+    const parents = normalizeStringList(input.parents, "parents", 120);
+    const automation = normalizeCardAutomation(input);
+    const statusRegistry = await this.statusRegistryFor(automation?.boardId);
+    const retiredInput = isRetiredTaskfoldStatusId(input.status) && !statusRegistry.has(input.status) ? phasePatch({ status: statusRegistry.defaultStatus }, input.status, statusRegistry, { now }) : void 0;
+    const requestedStatus = retiredInput?.status ?? normalizeStatus(input.status, statusRegistry.defaultStatus, statusRegistry);
+    const heldBySchedule = Boolean(automation?.scheduledAt && automation.scheduledAt > now) && !retiredInput?.flags.blocked;
+    let status = requestedStatus;
+    let flags = retiredInput?.flags;
+    if (heldBySchedule && !statusRegistry.isUnstarted(status)) {
+      status = statusRegistry.defaultStatus;
+    }
+    let heldByDependencies = false;
+    if (parents.length > 0 && statusRegistry.isStarted(status)) {
+      status = statusRegistry.defaultStatus;
+      heldByDependencies = true;
+    }
+    if (!statusRegistry.isUnstarted(status) && flags?.dispatchReady) {
+      flags = { ...flags, dispatchReady: void 0 };
+    }
+    if (automation?.idempotencyKey) {
+      const existing = cards.find(
+        (card2) => card2.metadata?.automation?.idempotencyKey === automation.idempotencyKey && card2.metadata?.automation?.tenant === automation.tenant && cardBoardId(card2) === (automation.boardId ?? "default")
+      );
+      if (existing) {
+        return existing;
+      }
+    }
+    const cardsById = options.cardsById ?? new Map(cards.map((card2) => [card2.id, card2]));
+    const parentCards = parents.map((parentId) => {
+      const parent = cardsById.get(parentId);
+      if (!parent) {
+        throw new Error(`card not found: ${parentId}`);
+      }
+      return parent;
+    });
+    const childAutomation = normalizeAutomation(
+      {
+        ...automation,
+        createdByCardId: automation?.createdByCardId ?? (parents.length === 1 ? parents[0] : void 0)
+      },
+      automation
+    );
+    const normalizedPosition = normalizePosition(input.position, Number.NaN);
+    const notes = normalizeNotes(input.notes);
+    const agentId = normalizeOptionalString(input.agentId);
+    const sessionKey = normalizeOptionalString(input.sessionKey);
+    const runId = normalizeOptionalString(input.runId);
+    const taskId = normalizeOptionalString(input.taskId);
+    const sourceUrl = normalizeOptionalString(input.sourceUrl);
+    const normalizedExecution = normalizeExecution(input.execution);
+    const delivery = normalizeDelivery(input.delivery, void 0, now);
+    const execution = normalizedExecution?.status === "running" && (heldBySchedule || heldByDependencies) ? void 0 : normalizedExecution;
+    const startedAt = input.startedAt === void 0 ? statusRegistry.isStarted(status) ? now : void 0 : normalizeTimestamp(input.startedAt, 0) || void 0;
+    const completedAt = input.completedAt === void 0 ? statusRegistry.isCompleted(status) ? now : void 0 : normalizeTimestamp(input.completedAt, 0) || void 0;
+    const metadata = normalizeMetadata(
+      input.metadata,
+      {
+        templateId: normalizeTemplateId(input.templateId),
+        ...childAutomation ? { automation: childAutomation } : {},
+        ...flags?.blocked ? { blocked: flags.blocked } : {},
+        ...flags?.dispatchReady ? { dispatchReady: true } : {}
+      },
+      { allowDependencyLinks: false }
+    );
+    const syncedMetadata = trimMetadataToBudget(
+      syncExecutionAttemptMetadata(metadata, execution, now)
+    );
+    const boardId = syncedMetadata.automation?.boardId ?? "default";
+    const milestoneId = normalizeOptionalString(input.milestoneId);
+    const position = Number.isFinite(normalizedPosition) ? normalizedPosition : Math.max(
+      0,
+      ...cards.filter(
+        (card2) => cardBoardId(card2) === boardId && card2.milestoneId === milestoneId
+      ).map((card2) => card2.position)
+    ) + POSITION_STEP;
+    let card = {
+      id: options.cardId ?? randomUUID8(),
+      title: normalizeTitle(input.title),
+      ...kind === "requirement" ? { kind } : {},
+      status,
+      priority: normalizePriority(input.priority, "normal"),
+      labels: normalizeLabels(input.labels),
+      ...milestoneId ? { milestoneId } : {},
+      position,
+      createdAt: now,
+      updatedAt: now,
+      // Stamped to the first real revision by the persistence boundary below.
+      revision: 0,
+      events: [
+        {
+          id: randomUUID8(),
+          kind: "created",
+          at: now,
+          toStatus: status,
+          ...sessionKey ? { sessionKey } : {},
+          ...runId ? { runId } : {}
+        }
+      ],
+      ...notes ? { notes } : {},
+      ...agentId ? { agentId } : {},
+      ...sessionKey ? { sessionKey } : {},
+      ...runId ? { runId } : {},
+      ...taskId ? { taskId } : {},
+      ...sourceUrl ? { sourceUrl } : {},
+      ...execution ? { execution } : {},
+      ...delivery ? { delivery } : {},
+      ...startedAt ? { startedAt } : {},
+      ...completedAt ? { completedAt } : {},
+      ...!metadataIsEmpty(syncedMetadata) ? { metadata: syncedMetadata } : {}
+    };
+    if (options.insertIfAbsent && this.store.registerIfAbsent) {
+      const inserted = await this.store.registerIfAbsent(card.id, { version: 1, card });
+      if (!inserted) {
+        const winner = await this.get(card.id);
+        if (!winner) {
+          throw new Error("captured session card disappeared during creation.");
+        }
+        cardsById.set(winner.id, winner);
+        return winner;
+      }
+    } else {
+      await this.store.register(card.id, { version: 1, card });
+    }
+    cardsById.set(card.id, card);
+    try {
+      if (kind === "requirement" && parentCards.length > 0) {
+        throw new Error("requirement cards cannot be child cards.");
+      }
+      for (const parent of parentCards) {
+        if (isRequirementCard(parent)) {
+          throw new Error("requirement cards cannot be execution dependencies.");
+        }
+        card = await this.linkCardsDirect(parent.id, card.id, now, {
+          allowStatusOnlyActiveChild: true,
+          scope,
+          cardsById
+        });
+      }
+    } catch (error) {
+      const current = await this.get(card.id);
+      if (current && sameTaskfoldCardState(current, card)) {
+        await this.store.delete(card.id);
+        await this.removeReferencesToCard(card.id);
+      }
+      throw error;
+    }
+    return card;
+  }
+  /**
+   * Turn an already-running session into a card, once. Idempotent by
+   * `sessionKey`: a second call for the same key returns the existing card
+   * unchanged, or restores it first if it was archived, instead of creating a
+   * duplicate.
+   */
+  async captureSession(input) {
+    return await this.retryOnRevisionConflict(async () => await this.captureSessionOnce(input));
+  }
+  async captureSessionOnce(input) {
+    return await this.enqueueMutation(async () => {
+      const sessionKey = normalizeOptionalString(input.sessionKey);
+      if (!sessionKey) {
+        throw new Error("sessionKey is required.");
+      }
+      const boardId = normalizeBoardId(input.boardId) ?? "default";
+      const matches = (await this.list()).filter((card) => cardSessionKey(card) === sessionKey).toSorted((left, right) => right.updatedAt - left.updatedAt);
+      const existing = matches.find((card) => !card.metadata?.archivedAt) ?? matches.find((card) => Boolean(card.metadata?.archivedAt));
+      if (existing) {
+        if (!existing.metadata?.archivedAt) {
+          return existing;
+        }
+        if (cardSessionKey(existing) !== sessionKey) {
+          throw new Error("captured session identity collision.");
+        }
+        return await this.updateCard(
+          existing.id,
+          { metadata: { ...existing.metadata, archivedAt: 0 } },
+          { expectedRevision: existing.revision }
+        );
+      }
+      const winner = await this.createDirect(
+        { ...input, boardId, parents: void 0 },
+        void 0,
+        { cardId: sessionCaptureCardId(sessionKey), insertIfAbsent: true }
+      );
+      if (cardSessionKey(winner) !== sessionKey) {
+        throw new Error("captured session identity collision.");
+      }
+      return winner;
+    });
+  }
+  async update(id, patch, options = {}) {
+    const run = async () => await this.enqueueMutation(
+      async () => await this.updateCard(id, patch, {
+        allowMetadataDependencyLinks: false,
+        enforceStatusHolds: true,
+        ...options.expectedRevision !== void 0 ? { expectedRevision: options.expectedRevision } : {}
+      })
+    );
+    return options.expectedRevision !== void 0 ? await run() : await this.retryOnRevisionConflict(run);
+  }
+  async updateCard(id, patch, options = {}) {
+    const existing = await this.get(id);
+    if (!existing) {
+      throw new Error(`card not found: ${id}`);
+    }
+    if (options.expectedRevision !== void 0 && existing.revision !== options.expectedRevision) {
+      throw new TaskfoldRevisionConflictError(id, options.expectedRevision);
+    }
+    const statusRegistry = await this.statusRegistryFor(cardBoardId(existing));
+    const lifecycleStatusSourceUpdatedAt = lifecycleStatusSourceUpdatedAtFromPatch(patch.metadata);
+    const existingLifecycleStatusSourceUpdatedAt = existing.metadata?.lifecycleStatusSourceUpdatedAt;
+    const hasFreshLifecycleStatusSource = lifecycleStatusSourceUpdatedAt !== void 0 && lifecycleStatusSourceUpdatedAt !== existingLifecycleStatusSourceUpdatedAt;
+    let effectivePatch = patch;
+    if (patch.status !== void 0 && lifecycleStatusSourceUpdatedAt !== void 0 && shouldSkipPersistedLifecycleStatusUpdate(existing, lifecycleStatusSourceUpdatedAt, statusRegistry)) {
+      effectivePatch = { ...patch, status: void 0 };
+      if (patch.metadata && typeof patch.metadata === "object" && !Array.isArray(patch.metadata)) {
+        const metadataPatch = patch.metadata;
+        const { lifecycleStatusSourceUpdatedAt: _ignored, ...rest } = metadataPatch;
+        effectivePatch.metadata = Object.keys(rest).length > 0 ? rest : void 0;
+      }
+      const hasSemanticPatch = Object.entries(effectivePatch).some(
+        ([key, value]) => key !== "status" && key !== "metadata" && value !== void 0
+      );
+      if (!hasSemanticPatch && effectivePatch.metadata === void 0) {
+        return existing;
+      }
+    }
+    const now = Date.now();
+    const retiredInput = isRetiredTaskfoldStatusId(effectivePatch.status) && !statusRegistry.has(effectivePatch.status) ? phasePatch(existing, effectivePatch.status, statusRegistry, { now }) : void 0;
+    const status = retiredInput?.status ?? normalizeStatus(effectivePatch.status, existing.status, statusRegistry);
+    const startedAt = effectivePatch.startedAt === void 0 ? statusRegistry.isStarted(status) ? existing.startedAt ?? now : existing.startedAt : normalizeTimestamp(effectivePatch.startedAt, 0) || void 0;
+    const completedAt = effectivePatch.completedAt === void 0 ? statusRegistry.isCompleted(status) ? existing.completedAt ?? now : void 0 : normalizeTimestamp(effectivePatch.completedAt, 0) || void 0;
+    const sessionKey = effectivePatch.sessionKey === void 0 ? existing.sessionKey : normalizeOptionalString(effectivePatch.sessionKey);
+    const execution = effectivePatch.execution === void 0 ? effectivePatch.sessionKey === void 0 ? existing.execution : syncExecutionSessionKey(existing.execution, sessionKey) : normalizeExecution(effectivePatch.execution);
+    let metadata = normalizeMetadata(effectivePatch.metadata, existing.metadata, {
+      allowDependencyLinks: options.allowMetadataDependencyLinks !== false,
+      preserveProofId: options.preserveProofId,
+      allowAutomationLaunch: options.allowAutomationLaunch,
+      allowQuestionWrites: options.allowQuestionWrites
+    });
+    if (status !== existing.status && !hasFreshLifecycleStatusSource) {
+      metadata = { ...metadata, lifecycleStatusSourceUpdatedAt: void 0 };
+    }
+    if (options.phaseFlags) {
+      metadata = { ...metadata, ...options.phaseFlags };
+    } else if (retiredInput) {
+      metadata = { ...metadata, ...retiredInput.flags };
+    } else if (effectivePatch.status !== void 0 && (status !== existing.status || options.enforceStatusHolds)) {
+      if (JSON.stringify(metadata.blocked) === JSON.stringify(existing.metadata?.blocked)) {
+        metadata = { ...metadata, blocked: void 0 };
+      }
+      if (metadata.dispatchReady === existing.metadata?.dispatchReady) {
+        metadata = { ...metadata, dispatchReady: void 0 };
+      }
+    }
+    const effectivePatchRecord = effectivePatch;
+    const automationPatch = {};
+    for (const key of [
+      "tenant",
+      "boardId",
+      "createdByCardId",
+      "idempotencyKey",
+      "skills",
+      "workspace",
+      "workspaceAccess",
+      "maxRuntimeSeconds",
+      "maxRetries",
+      "scheduledAt"
+    ]) {
+      if (Object.hasOwn(effectivePatchRecord, key) && effectivePatchRecord[key] !== void 0) {
+        automationPatch[key] = effectivePatchRecord[key];
+      }
+    }
+    if (Object.keys(automationPatch).length > 0) {
+      metadata = trimMetadataToBudget(
+        {
+          ...metadata,
+          automation: normalizeAutomationPatch(automationPatch, metadata.automation)
+        },
+        options
+      );
+    }
+    const next = removeUndefinedCardFields({
+      ...existing,
+      title: effectivePatch.title === void 0 ? existing.title : normalizeTitle(effectivePatch.title),
+      notes: effectivePatch.notes === void 0 ? existing.notes : normalizeNotes(effectivePatch.notes),
+      status,
+      priority: effectivePatch.priority === void 0 ? existing.priority : normalizePriority(effectivePatch.priority, existing.priority),
+      labels: effectivePatch.labels === void 0 ? existing.labels : normalizeLabels(effectivePatch.labels),
+      agentId: effectivePatch.agentId === void 0 ? existing.agentId : normalizeOptionalString(effectivePatch.agentId),
+      sessionKey,
+      runId: effectivePatch.runId === void 0 ? existing.runId : normalizeOptionalString(effectivePatch.runId),
+      taskId: effectivePatch.taskId === void 0 ? existing.taskId : normalizeOptionalString(effectivePatch.taskId),
+      sourceUrl: effectivePatch.sourceUrl === void 0 ? existing.sourceUrl : normalizeOptionalString(effectivePatch.sourceUrl),
+      execution,
+      delivery: effectivePatch.delivery === void 0 ? existing.delivery : normalizeDelivery(effectivePatch.delivery, existing.delivery, now),
+      metadata: effectivePatch.templateId === void 0 ? metadata : { ...metadata, templateId: normalizeTemplateId(effectivePatch.templateId) },
+      position: effectivePatchRecord.position === void 0 ? existing.position : normalizePosition(effectivePatchRecord.position, existing.position),
+      updatedAt: now,
+      ...startedAt ? { startedAt } : {},
+      ...completedAt ? { completedAt } : {}
+    });
+    next.metadata = trimMetadataToBudget(
+      syncExecutionAttemptMetadata(next.metadata ?? {}, execution, now),
+      options
+    );
+    next.events = appendEvent(next, updateEvent(existing, next), now);
+    if (options.enforceStatusHolds && (effectivePatch.status !== void 0 || isDispatchReadyCard(next) && !isDispatchReadyCard(existing))) {
+      await this.assertActiveStatusAllowed(next, now, statusRegistry);
+    }
+    if (!statusRegistry.isCompleted(status)) {
+      delete next.completedAt;
+    }
+    if (effectivePatch.startedAt !== void 0 && !startedAt) {
+      delete next.startedAt;
+    }
+    if (effectivePatch.completedAt !== void 0 && !completedAt) {
+      delete next.completedAt;
+    }
+    if (metadataIsEmpty(next.metadata)) {
+      delete next.metadata;
+    }
+    await this.persistCard(next, options.expectedRevision ?? existing.revision);
+    await this.deleteDetachedAttachments(existing, next);
+    return next;
+  }
+  /**
+   * Single card write boundary. With `expectedRevision` the backend performs the
+   * check and the write atomically (`compareAndSwap` is required on the cards
+   * store, 需求/16 R1); without it this is an unconditional write.
+   *
+   * `protected`, not `private`: {@link compensateCardMutation} below and
+   * store-workflow.ts's `decompose` rollback both need to persist an already-
+   * merged card verbatim (no re-normalization, no patch semantics), which
+   * `update`/`updateCard` do not offer.
+   */
+  async persistCard(card, expectedRevision) {
+    if (expectedRevision === void 0) {
+      await this.store.register(card.id, { version: 1, card });
+      return;
+    }
+    let reason;
+    const swapped = await this.store.compareAndSwap(
+      card.id,
+      expectedRevision,
+      { version: 1, card },
+      (rejected) => {
+        reason = rejected;
+      }
+    );
+    if (!swapped) {
+      throw new TaskfoldRevisionConflictError(card.id, expectedRevision, reason);
+    }
+  }
+  /**
+   * Retries `run` when it loses a compare-and-swap race. Callers must re-read the
+   * card inside `run` so each attempt swaps against the revision it actually saw.
+   */
+  async retryOnRevisionConflict(run) {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await run();
+      } catch (error) {
+        if (!(error instanceof TaskfoldRevisionConflictError) || attempt >= CARD_CAS_MAX_ATTEMPTS) {
+          throw error;
+        }
+      }
+    }
+  }
+  /**
+   * Read-invert-persist compensation loop shared by {@link compensateWorkspaceMutation}
+   * and store-workflow.ts's `decompose` rollback (需求/15.8-并发与补偿设计.md §4.4).
+   * `before`/`after` bracket the single edit the caller wants to undo; each attempt
+   * re-reads the live card, computes `invert(before, after, current)`, and swaps it
+   * in with `current.revision` as the CAS guard, preserving whatever a concurrent
+   * writer did to the card that `before`/`after` never touched.
+   *
+   * This does not call {@link enqueueMutation}: it assumes the caller either holds a
+   * mutation-queue slot already (decompose, which runs entirely inside one) or takes
+   * its own slot around the call (see {@link compensateWorkspaceMutation}). Wrapping
+   * it here too would deadlock a caller invoking this from inside its own
+   * enqueueMutation-wrapped operation, because enqueueMutation chains onto a queue
+   * that will not advance until that outer operation returns. `protected`: store-
+   * workflow.ts's `decompose` rollback calls this directly with
+   * {@link invertTaskfoldCardMutation} for that reason -- it already runs entirely
+   * inside its own enqueueMutation call.
+   */
+  async compensateCardMutation(id, before, after, invert) {
+    for (let attempt = 1; ; attempt += 1) {
+      const current = await this.get(id);
+      if (!current) {
+        return;
+      }
+      const merged = invert(before, after, current);
+      if (sameTaskfoldCardState(current, merged)) {
+        return;
+      }
+      try {
+        await this.persistCard(merged, current.revision);
+        return;
+      } catch (error) {
+        if (!(error instanceof TaskfoldRevisionConflictError) || attempt >= CARD_CAS_MAX_ATTEMPTS) {
+          throw new Error(`card changed repeatedly during compensation: ${id}`);
+        }
+      }
+    }
+  }
+  /**
+   * Rolls back a workspace materialization that a caller (dispatcher.ts,
+   * card-execution.ts) already committed via {@link update} but must now undo
+   * because starting the run failed. Unlike the callers' old plain
+   * `store.update(id, { workspace: ... })` rollback, this preserves any edit a
+   * concurrent UI/agent write made to the card during the materialize-then-fail
+   * window instead of silently overwriting it (需求/15.8-并发与补偿设计.md §2.4).
+   *
+   * Takes its own {@link enqueueMutation} slot: both call sites invoke this from
+   * outside any store mutation of their own.
+   */
+  async compensateWorkspaceMutation(before, after) {
+    await this.enqueueMutation(
+      async () => await this.compensateCardMutation(before.id, before, after, invertTaskfoldWorkspaceMutation)
+    );
+  }
+  async assertActiveStatusAllowed(next, now, registry) {
+    const intendsActive = isDispatchReadyCard(next) || registry.isStarted(next.status) || registry.isCompleted(next.status);
+    if (!intendsActive || isBlockedCard(next)) {
+      return;
+    }
+    const parents = cardParentIds(next);
+    const cards = parents.length > 0 ? new Map((await this.list()).map((card) => [card.id, card])) : void 0;
+    if (parents.length > 0 && !parents.every((parentId) => {
+      const parent = cards?.get(parentId);
+      return parent !== void 0 && registry.isCompleted(parent.status);
+    })) {
+      throw new Error("card dependencies are not done.");
+    }
+    if (registry.isCompleted(next.status)) {
+      return;
+    }
+    const scheduledAt = next.metadata?.automation?.scheduledAt;
+    if (scheduledAt && scheduledAt > now) {
+      throw new Error("card is scheduled for later.");
+    }
+  }
+  async delete(id) {
+    return await this.enqueueMutation(async () => await this.deleteDirect(id));
+  }
+  async deleteDirect(id) {
+    const cardId = id.trim();
+    const deleted = await this.store.delete(cardId);
+    if (!deleted) {
+      return { deleted: false };
+    }
+    for (const entry of await this.subscriptionStore.entries()) {
+      if (entry.value?.version === 1 && entry.value.subscription?.cardId === cardId) {
+        await this.subscriptionStore.delete(entry.key);
+      }
+    }
+    for (const entry of await this.attachmentStore.entries()) {
+      if (entry.value?.version === 1 && entry.value.attachment?.cardId === cardId) {
+        await this.attachmentStore.delete(entry.key);
+      }
+    }
+    await this.removeReferencesToCard(cardId);
+    return { deleted: true };
+  }
+  async addComment(id, input, scope) {
+    const now = Date.now();
+    const body = normalizeBoundedString(input.body, void 0, 2e3, "comment body");
+    if (!body) {
+      throw new Error("comment body is required.");
+    }
+    const comment = { id: randomUUID8(), body, createdAt: now };
+    return await this.updateMetadata(id, (existing) => {
+      assertCanMutateClaimedCard(existing, scope);
+      return {
+        ...existing.metadata,
+        comments: [...existing.metadata?.comments ?? [], comment].slice(-MAX_CARD_COMMENTS)
+      };
+    });
+  }
+  async addSourceReference(id, input) {
+    const now = Date.now();
+    const label = normalizeTitle(input.label);
+    const target = normalizeBoundedString(input.target, void 0, 2e3, "source reference target");
+    const note = normalizeBoundedString(input.note, void 0, 2e3, "source reference note");
+    if (!target || target.includes("\0") || target.includes("\n")) {
+      throw new Error("source reference target is required and must be a single line.");
+    }
+    return await this.mutateSourceReferences(id, (references) => [
+      ...references,
+      {
+        id: randomUUID8(),
+        label,
+        target,
+        position: Math.max(0, ...references.map((reference) => reference.position)) + POSITION_STEP,
+        createdAt: now,
+        updatedAt: now,
+        ...note ? { note } : {}
+      }
+    ]);
+  }
+  async updateSourceReference(id, input) {
+    const sourceReferenceId = normalizeBoundedString(
+      input.sourceReferenceId,
+      void 0,
+      120,
+      "source reference id"
+    );
+    if (!sourceReferenceId) {
+      throw new Error("sourceReferenceId is required.");
+    }
+    return await this.mutateSourceReferences(id, (references) => {
+      const existing = references.find((reference) => reference.id === sourceReferenceId);
+      if (!existing) {
+        throw new Error(`source reference not found: ${sourceReferenceId}`);
+      }
+      const label = input.label === void 0 ? existing.label : normalizeTitle(input.label);
+      const target = input.target === void 0 ? existing.target : normalizeBoundedString(input.target, void 0, 2e3, "source reference target");
+      const note = input.note === void 0 ? existing.note : normalizeBoundedString(input.note, void 0, 2e3, "source reference note");
+      if (!target || target.includes("\0") || target.includes("\n")) {
+        throw new Error("source reference target is required and must be a single line.");
+      }
+      return references.map((reference) => {
+        if (reference.id !== sourceReferenceId) {
+          return reference;
+        }
+        const next = {
+          ...reference,
+          label,
+          target,
+          updatedAt: Date.now(),
+          ...note ? { note } : {}
+        };
+        if (!note) {
+          delete next.note;
+        }
+        return next;
+      });
+    });
+  }
+  async deleteSourceReference(id, input) {
+    const sourceReferenceId = normalizeBoundedString(
+      input.sourceReferenceId,
+      void 0,
+      120,
+      "source reference id"
+    );
+    if (!sourceReferenceId) {
+      throw new Error("sourceReferenceId is required.");
+    }
+    return await this.mutateSourceReferences(id, (references) => {
+      if (!references.some((reference) => reference.id === sourceReferenceId)) {
+        throw new Error(`source reference not found: ${sourceReferenceId}`);
+      }
+      return references.filter((reference) => reference.id !== sourceReferenceId);
+    });
+  }
+  async reorderSourceReferences(id, input) {
+    if (!Array.isArray(input.sourceReferenceIds) || input.sourceReferenceIds.some((value) => typeof value !== "string")) {
+      throw new Error("sourceReferenceIds are required.");
+    }
+    const sourceReferenceIds = input.sourceReferenceIds;
+    return await this.mutateSourceReferences(id, (references) => {
+      if (sourceReferenceIds.length !== references.length || new Set(sourceReferenceIds).size !== sourceReferenceIds.length) {
+        throw new Error("sourceReferenceIds must contain every source reference exactly once.");
+      }
+      const byId = new Map(references.map((reference) => [reference.id, reference]));
+      const now = Date.now();
+      return sourceReferenceIds.map((sourceReferenceId, index) => {
+        const reference = byId.get(sourceReferenceId);
+        if (!reference) {
+          throw new Error(`source reference not found: ${sourceReferenceId}`);
+        }
+        return {
+          ...reference,
+          position: (index + 1) * POSITION_STEP,
+          updatedAt: now
+        };
+      });
+    });
+  }
+  async mutateSourceReferences(id, mutate) {
+    return await this.retryOnRevisionConflict(async () => await this.enqueueMutation(async () => {
+      const existing = await this.get(id);
+      if (!existing) {
+        throw new Error(`card not found: ${id}`);
+      }
+      const sourceReferences = mutate(
+        [...existing.sourceReferences ?? []].toSorted(
+          (left, right) => left.position - right.position || left.createdAt - right.createdAt
+        )
+      );
+      const now = Date.now();
+      const next = removeUndefinedCardFields({
+        ...existing,
+        ...sourceReferences.length ? { sourceReferences } : {},
+        updatedAt: now
+      });
+      if (!sourceReferences.length) {
+        delete next.sourceReferences;
+      }
+      next.events = appendEvent(next, { kind: "edited" }, now);
+      await this.persistCard(next, existing.revision);
+      return next;
+    }));
+  }
+  async addLink(id, input) {
+    return await addLink(this.linkContext, id, input);
+  }
+  async createGraphRelation(sourceId, targetId, type, scope) {
+    return await createGraphRelation(this.linkContext, sourceId, targetId, type, scope);
+  }
+  async deleteGraphRelation(sourceId, targetId, type, scope) {
+    return await deleteGraphRelation(this.linkContext, sourceId, targetId, type, scope);
+  }
+  async linkCards(parentId, childId, scope) {
+    return await this.enqueueMutation(
+      async () => await this.linkCardsDirect(parentId, childId, Date.now(), { scope })
+    );
+  }
+  async setCardRequirement(childId, requirementId, scope) {
+    return await this.enqueueMutation(
+      async () => await this.setCardRequirementDirect(childId, requirementId, Date.now(), scope)
+    );
+  }
+  async setCardRequirementDirect(childId, requirementId, now = Date.now(), scope, options = {}) {
+    return await setCardRequirementDirect(
+      this.linkContext,
+      childId,
+      requirementId,
+      now,
+      scope,
+      options
+    );
+  }
+  async linkCardsDirect(parentId, childId, now = Date.now(), options = {}) {
+    return await linkCardsDirect(this.linkContext, parentId, childId, now, options);
+  }
+  async recordDispatch(card, now) {
+    const metadata = trimMetadataToBudget(
+      normalizeMetadata(
+        {
+          ...card.metadata,
+          automation: normalizeAutomation(
+            {
+              ...card.metadata?.automation,
+              dispatchCount: (card.metadata?.automation?.dispatchCount ?? 0) + 1,
+              lastDispatchAt: now
+            },
+            card.metadata?.automation
+          )
+        },
+        card.metadata
+      )
+    );
+    const next = removeUndefinedCardFields({
+      ...card,
+      ...!metadataIsEmpty(metadata) ? { metadata } : { metadata: void 0 },
+      events: appendEvent(card, { kind: "dispatch" }, now)
+    });
+    await this.persistCard(next, card.revision);
+    return next;
+  }
+  async recordOrchestrationCandidate(card, now) {
+    const metadata = trimMetadataToBudget({
+      ...card.metadata,
+      workerLogs: [
+        ...card.metadata?.workerLogs ?? [],
+        {
+          id: randomUUID8(),
+          level: "info",
+          message: "Auto orchestration marked this triage card for specification or decomposition.",
+          createdAt: now
+        }
+      ].slice(-MAX_CARD_WORKER_LOGS),
+      workerProtocol: {
+        state: "idle",
+        updatedAt: now,
+        detail: "Awaiting taskfold_specify or taskfold_decompose."
+      }
+    });
+    const next = removeUndefinedCardFields({
+      ...card,
+      ...!metadataIsEmpty(metadata) ? { metadata } : { metadata: void 0 },
+      events: appendEvent(card, { kind: "orchestration" }, now)
+    });
+    await this.persistCard(next, card.revision);
+    return next;
+  }
+  async promoteDependencyReady(id, now = Date.now()) {
+    return await promoteDependencyReady(this.linkContext, id, now);
+  }
+};
+
+// ../core/src/rpc-router.ts
+function requiredStringParam(params, key) {
+  const value = params[key];
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`${key} is required.`);
+  }
+  return value.trim();
+}
+function optionalExpectedRevisionParam(params) {
+  const value = params.expectedRevision;
+  if (value === void 0) {
+    return void 0;
+  }
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error("expectedRevision must be a non-negative safe integer.");
+  }
+  return value;
+}
+function parseOptionalRequirementIdParam(raw) {
+  if (raw !== void 0 && raw !== null && typeof raw !== "string") {
+    throw new Error("requirementId must be a card id or empty.");
+  }
+  return typeof raw === "string" && raw.trim() ? raw.trim() : void 0;
+}
+function parseGraphRelationParams(params) {
+  const target = params.target;
+  const type = params.type;
+  if (typeof target !== "string" || !target.trim() || type !== "parent" && type !== "blocks" && type !== "relates_to") {
+    throw new Error("target and supported relation type are required.");
+  }
+  return { target: target.trim(), type };
+}
 
 // src/backend/src/card-execution.ts
 import { execFile } from "node:child_process";
@@ -9703,7 +10120,7 @@ async function assertRestrictedTaskfoldTarget(params) {
 }
 
 // src/backend/src/dispatcher.ts
-import path17 from "node:path";
+import path18 from "node:path";
 import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import { isFutureDateTimestampMs as isFutureDateTimestampMs2 } from "openclaw/plugin-sdk/number-runtime";
 import { canonicalPathFromExistingAncestor as canonicalPathFromExistingAncestor3 } from "openclaw/plugin-sdk/security-runtime";
@@ -9932,7 +10349,7 @@ async function materializeWorkspace(params) {
   }
   const sourcePath = workspace.sourcePath ?? workspace.path;
   const sourceBranch = workspace.sourcePath ? workspace.sourceBranch : workspace.branch;
-  if (!sourcePath || !path17.isAbsolute(sourcePath)) {
+  if (!sourcePath || !path18.isAbsolute(sourcePath)) {
     throw new Error("worktree workspace path must be an absolute git checkout path");
   }
   const canonicalSourcePath = await assertTaskfoldWorkspaceSourceAccess(
@@ -10323,15 +10740,15 @@ function readOptionalString(value, maxLength = 4e3) {
   if (typeof value !== "string") {
     return void 0;
   }
-  const normalized2 = value.trim();
-  return normalized2 && normalized2.length <= maxLength ? normalized2 : void 0;
+  const normalized = value.trim();
+  return normalized && normalized.length <= maxLength ? normalized : void 0;
 }
 function activeExecution(card) {
   return card.execution?.status === "running" || Boolean(card.metadata?.attempts?.some((attempt) => attempt.status === "running"));
 }
-async function gitCheckout(path23) {
+async function gitCheckout(path22) {
   try {
-    const { stdout } = await execFileAsync("git", ["-C", path23, "rev-parse", "--show-toplevel"], {
+    const { stdout } = await execFileAsync("git", ["-C", path22, "rev-parse", "--show-toplevel"], {
       encoding: "utf8",
       maxBuffer: 16 * 1024
     });
@@ -10857,1897 +11274,8 @@ function createTaskfoldDispatchHandler(params) {
   };
 }
 
-// ../core/src/store-core.ts
-init_card_phase();
-import { createHash as createHash3, randomUUID as randomUUID6 } from "node:crypto";
-
-// ../core/src/status-migration.ts
-init_card_phase();
-init_status_registry();
-function defaultMigratedStatuses(usage) {
-  const used = (id) => (usage[id] ?? 0) > 0;
-  return validateStatusDefinitions([
-    ...used("triage") ? [{ id: "triage", category: "unstarted", role: "intake" }] : [],
-    ...used("backlog") ? [{ id: "backlog", category: "unstarted" }] : [],
-    // 显式标默认：triage / backlog 排在前面时，新卡仍然落在待办。
-    { id: "todo", category: "unstarted", default: true },
-    { id: "running", category: "started" },
-    { id: "review", category: "started", role: "review" },
-    { id: "done", category: "completed" },
-    { id: "cancelled", category: "cancelled" }
-  ]);
-}
-function planStatusMigration(cards, configured) {
-  const usage = {};
-  for (const card of cards) {
-    usage[card.status] = (usage[card.status] ?? 0) + 1;
-  }
-  const statuses = configured ? [...configured] : defaultMigratedStatuses(usage);
-  const known = new Set(statuses.map((status) => status.id));
-  const registry = createStatusRegistry(statuses);
-  const rewrites = [];
-  const orphans = /* @__PURE__ */ new Set();
-  for (const card of cards) {
-    if (isRetiredTaskfoldStatusId(card.status)) {
-      if (!known.has(card.status)) {
-        rewrites.push({ cardId: card.id, from: card.status, to: migratedStatusFor(card, registry) });
-      }
-    } else if (!known.has(card.status)) {
-      orphans.add(card.status);
-    }
-  }
-  return { statuses, writeStatuses: configured === void 0, rewrites, usage, orphans: [...orphans].sort() };
-}
-function migratedStatusFor(card, registry) {
-  return rewriteForMigration(card, registry).status;
-}
-function rewriteForMigration(card, registry) {
-  const phase = cardPhase(card, registry, card.updatedAt);
-  return phasePatch(card, phase, registry, { now: card.updatedAt });
-}
-
-// ../core/src/store-core.ts
-init_file_store_format();
-init_status_registry();
-
-// ../core/src/store-automation.ts
-init_store_normalizers();
-init_workspace_path();
-function normalizeTrustedWorkspaceAccess(value, fallback) {
-  if (value === void 0) {
-    return fallback;
-  }
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("workspace access must be an object.");
-  }
-  const record = value;
-  if (record.unrestricted === true) {
-    return { unrestricted: true };
-  }
-  if (record.unrestricted !== false || !Array.isArray(record.roots)) {
-    throw new Error("restricted workspace access requires roots.");
-  }
-  if (typeof record.writable !== "boolean") {
-    throw new Error("restricted workspace access requires a writable flag.");
-  }
-  const roots = Array.from(
-    new Set(
-      record.roots.map((entry) => {
-        const root = normalizeBoundedString(entry, void 0, 2e3, "workspace access root");
-        if (!root || !isAbsoluteWorkspacePath(root)) {
-          throw new Error("workspace access roots must be absolute.");
-        }
-        return root;
-      })
-    )
-  );
-  if (roots.length === 0) {
-    throw new Error("restricted workspace access requires at least one root.");
-  }
-  return { unrestricted: false, roots, writable: record.writable };
-}
-function normalizeCardAutomation(input) {
-  const workspaceAccess = normalizeTrustedWorkspaceAccess(input.workspaceAccess);
-  return normalizeAutomation(
-    {
-      tenant: input.tenant,
-      boardId: input.boardId,
-      createdByCardId: input.createdByCardId,
-      idempotencyKey: input.idempotencyKey,
-      skills: input.skills,
-      workspace: input.workspace,
-      maxRuntimeSeconds: input.maxRuntimeSeconds,
-      maxRetries: input.maxRetries,
-      scheduledAt: input.scheduledAt
-    },
-    workspaceAccess ? { workspaceAccess } : void 0
-  );
-}
-function normalizeAutomationPatch(patch, current) {
-  const workspaceAccess = Object.hasOwn(patch, "workspaceAccess") ? normalizeTrustedWorkspaceAccess(patch.workspaceAccess, current?.workspaceAccess) : current?.workspaceAccess;
-  return normalizeAutomation(patch, {
-    ...current,
-    ...workspaceAccess ? { workspaceAccess } : {}
-  });
-}
-
-// ../core/src/store-core.ts
-init_store_card_helpers();
-
-// ../core/src/store-change-tracker.ts
-import { randomUUID as randomUUID5 } from "node:crypto";
-var CHANGE_REVISION_BLOCK = 1e4;
-function createTaskfoldReservedChangeSource(options = {}) {
-  const { dataVersion } = options;
-  const epoch = options.epoch ?? randomUUID5();
-  const reserveRevisions = options.reserveRevisions ?? (() => 0);
-  let revision = reserveRevisions(CHANGE_REVISION_BLOCK);
-  let revisionCeiling = revision + CHANGE_REVISION_BLOCK;
-  let externalDataVersion = dataVersion?.();
-  const next = () => {
-    if (revision + 1 >= revisionCeiling) {
-      const base = Math.max(reserveRevisions(CHANGE_REVISION_BLOCK), revision);
-      revision = base;
-      revisionCeiling = base + CHANGE_REVISION_BLOCK;
-    }
-    return { epoch, revision: ++revision };
-  };
-  return {
-    announce: next,
-    record: async () => next(),
-    poll() {
-      if (!dataVersion) {
-        return void 0;
-      }
-      const current = dataVersion();
-      if (current === externalDataVersion) {
-        return void 0;
-      }
-      externalDataVersion = current;
-      return next();
-    }
-  };
-}
-var TaskfoldChangeTracker = class {
-  source;
-  latestChange;
-  mutationRevision = 0;
-  listeners = /* @__PURE__ */ new Set();
-  constructor(source = createTaskfoldReservedChangeSource()) {
-    this.source = source;
-  }
-  track(store) {
-    return {
-      register: async (key, value) => {
-        await store.register(key, value);
-        this.mutationRevision += 1;
-      },
-      lookup: async (key) => await store.lookup(key),
-      delete: async (key) => {
-        const deleted = await store.delete(key);
-        if (deleted) {
-          this.mutationRevision += 1;
-        }
-        return deleted;
-      },
-      entries: async () => await store.entries(),
-      compareAndSwap: async (key, expectedRevision, value, onReject) => {
-        const swapped = await store.compareAndSwap(key, expectedRevision, value, onReject);
-        if (swapped) {
-          this.mutationRevision += 1;
-        }
-        return swapped;
-      },
-      ...store.registerIfAbsent ? {
-        registerIfAbsent: async (key, value) => {
-          const inserted = await store.registerIfAbsent(key, value);
-          if (inserted) {
-            this.mutationRevision += 1;
-          }
-          return inserted;
-        }
-      } : {}
-    };
-  }
-  subscribe(listener) {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-  announceEpoch() {
-    this.publish(this.source.announce());
-  }
-  /** 记一次变化并广播（给不经 {@link track} 的调用方用）。 */
-  async recordChange() {
-    this.publish(await this.source.record());
-  }
-  current() {
-    return this.latestChange;
-  }
-  reconcileExternalChanges() {
-    const change = this.source.poll();
-    if (!change) {
-      return false;
-    }
-    this.publish(change);
-    return true;
-  }
-  async runMutation(run) {
-    const initialRevision = this.mutationRevision;
-    try {
-      return await run();
-    } finally {
-      if (this.mutationRevision !== initialRevision) {
-        this.publish(await this.source.record());
-      }
-    }
-  }
-  async waitForChange(after, timeoutMs) {
-    const isNewer = (change) => !after || change.epoch !== after.epoch || change.revision > after.revision;
-    const current = this.current();
-    if (current && isNewer(current)) {
-      return { change: current, timedOut: false };
-    }
-    return await new Promise((resolve) => {
-      const timeout = setTimeout(() => {
-        unsubscribe();
-        resolve({ change: this.current(), timedOut: true });
-      }, timeoutMs);
-      const unsubscribe = this.subscribe((change) => {
-        if (!isNewer(change)) {
-          return;
-        }
-        clearTimeout(timeout);
-        unsubscribe();
-        resolve({ change, timedOut: false });
-      });
-    });
-  }
-  publish(change) {
-    if (!change) {
-      return;
-    }
-    this.latestChange = change;
-    for (const listener of this.listeners) {
-      try {
-        listener(change);
-      } catch {
-      }
-    }
-  }
-};
-
-// ../core/src/store-compensation.ts
-init_sdk_utils();
-import { isDeepStrictEqual } from "node:util";
-var ABSENT = Symbol("taskfold-compensation-absent");
-function recordValue(record, key) {
-  return Object.hasOwn(record, key) && record[key] !== void 0 ? record[key] : ABSENT;
-}
-function canonicalValue(value) {
-  if (Array.isArray(value)) {
-    return value.map(canonicalValue);
-  }
-  if (!isRecord(value)) {
-    return value;
-  }
-  return Object.fromEntries(
-    Object.entries(value).filter(([, entry]) => entry !== void 0).map(([key, entry]) => [key, canonicalValue(entry)])
-  );
-}
-function sameValue(left, right) {
-  return isDeepStrictEqual(canonicalValue(left), canonicalValue(right));
-}
-function stableId(value) {
-  return isRecord(value) && typeof value.id === "string" ? value.id : void 0;
-}
-function hasOnlyStableIds(values) {
-  return values.every((value) => stableId(value) !== void 0);
-}
-function insertRestoredValues(current, restored, reference) {
-  const result = [...current];
-  for (const value of restored.toReversed()) {
-    const referenceIndex = reference.findIndex((entry) => stableId(entry) === stableId(value));
-    const nextId = reference.slice(referenceIndex + 1).map(stableId).find((id) => id !== void 0 && result.some((entry) => stableId(entry) === id));
-    const nextIndex = nextId ? result.findIndex((entry) => stableId(entry) === nextId) : -1;
-    result.splice(nextIndex >= 0 ? nextIndex : result.length, 0, value);
-  }
-  return result;
-}
-function rollbackStableIdArray(before, after, current) {
-  const beforeById = new Map(before.map((value) => [stableId(value), value]));
-  const afterById = new Map(after.map((value) => [stableId(value), value]));
-  const currentIds = new Set(current.map((value) => stableId(value)));
-  const merged = current.flatMap((currentValue) => {
-    const id = stableId(currentValue);
-    const beforeValue = beforeById.get(id);
-    const afterValue = afterById.get(id);
-    if (beforeValue === void 0 && afterValue !== void 0) {
-      return sameValue(currentValue, afterValue) ? [] : [currentValue];
-    }
-    if (beforeValue !== void 0 && afterValue !== void 0) {
-      const value = rollbackValue(beforeValue, afterValue, currentValue);
-      return value === ABSENT ? [] : [value];
-    }
-    return [currentValue];
-  });
-  const restored = before.filter((value) => {
-    const id = stableId(value);
-    return !afterById.has(id) && !currentIds.has(id);
-  });
-  return insertRestoredValues(merged, restored, before);
-}
-function rollbackRecord(before, after, current) {
-  const beforeRecord = isRecord(before) ? before : {};
-  const afterRecord = isRecord(after) ? after : {};
-  const keys = /* @__PURE__ */ new Set([
-    ...Object.keys(beforeRecord),
-    ...Object.keys(afterRecord),
-    ...Object.keys(current)
-  ]);
-  const merged = {};
-  for (const key of keys) {
-    const value = rollbackValue(
-      recordValue(beforeRecord, key),
-      recordValue(afterRecord, key),
-      recordValue(current, key)
-    );
-    if (value !== ABSENT) {
-      merged[key] = value;
-    }
-  }
-  return before === ABSENT && Object.keys(merged).length === 0 ? ABSENT : merged;
-}
-function rollbackValue(before, after, current) {
-  if (sameValue(before, after)) {
-    return current;
-  }
-  if (sameValue(current, after)) {
-    return before;
-  }
-  if (current === ABSENT) {
-    return ABSENT;
-  }
-  if (Array.isArray(current) && (Array.isArray(before) || before === ABSENT) && (Array.isArray(after) || after === ABSENT)) {
-    const beforeArray = Array.isArray(before) ? before : [];
-    const afterArray = Array.isArray(after) ? after : [];
-    return hasOnlyStableIds([...beforeArray, ...afterArray, ...current]) ? rollbackStableIdArray(beforeArray, afterArray, current) : current;
-  }
-  if (isRecord(current) && (isRecord(before) || before === ABSENT) && (isRecord(after) || after === ABSENT)) {
-    return rollbackRecord(before, after, current);
-  }
-  return current;
-}
-function invertTaskfoldCardMutation(before, after, current) {
-  const merged = rollbackValue(before, after, current);
-  if (!isRecord(merged)) {
-    throw new Error("taskfold card compensation produced an invalid card");
-  }
-  return { ...merged, id: current.id, revision: current.revision };
-}
-function sameTaskfoldCardState(left, right) {
-  const { updatedAt: _leftUpdatedAt, revision: _leftRevision, ...leftState } = left;
-  const { updatedAt: _rightUpdatedAt, revision: _rightRevision, ...rightState } = right;
-  return sameValue(leftState, rightState);
-}
-function invertTaskfoldWorkspaceMutation(before, after, current) {
-  const merged = invertTaskfoldCardMutation(before, after, current);
-  const afterAutomation = after.metadata?.automation;
-  const currentAutomation = current.metadata?.automation;
-  if (sameValue(currentAutomation?.workspace, afterAutomation?.workspace)) {
-    return merged;
-  }
-  const automation = { ...merged.metadata?.automation };
-  if (currentAutomation?.workspace) {
-    automation.workspace = currentAutomation.workspace;
-  } else {
-    delete automation.workspace;
-  }
-  if (currentAutomation?.workspaceAccess) {
-    automation.workspaceAccess = currentAutomation.workspaceAccess;
-  } else {
-    delete automation.workspaceAccess;
-  }
-  const metadata = { ...merged.metadata };
-  if (Object.keys(automation).length > 0) {
-    metadata.automation = automation;
-  } else {
-    delete metadata.automation;
-  }
-  if (Object.keys(metadata).length > 0) {
-    return { ...merged, metadata };
-  }
-  const withoutMetadata = { ...merged };
-  delete withoutMetadata.metadata;
-  return withoutMetadata;
-}
-
-// ../core/src/store-core.ts
-init_store_constants();
-init_store_normalizers();
-var TaskfoldRevisionConflictError = class extends Error {
-  constructor(cardId, expectedRevision, reason = "revision") {
-    super(`card ${cardId} changed since revision ${expectedRevision}.`);
-    this.cardId = cardId;
-    this.expectedRevision = expectedRevision;
-    this.reason = reason;
-    this.name = "TaskfoldRevisionConflictError";
-  }
-};
-var CARD_CAS_MAX_ATTEMPTS = 3;
-function stampCardRevisions(store) {
-  const stamp = (value) => {
-    if (value?.version === 1 && value.card) {
-      value.card.revision = nextTaskfoldCardRevision(value.card.revision);
-    }
-    return value;
-  };
-  return {
-    register: async (key, value) => await store.register(key, stamp(value)),
-    lookup: async (key) => await store.lookup(key),
-    delete: async (key) => await store.delete(key),
-    entries: async () => await store.entries(),
-    compareAndSwap: async (key, expectedRevision, value, onReject) => await store.compareAndSwap(key, expectedRevision, stamp(value), onReject),
-    ...store.registerIfAbsent ? {
-      registerIfAbsent: async (key, value) => await store.registerIfAbsent(key, stamp(value))
-    } : {}
-  };
-}
-function sessionCaptureCardId(sessionKey) {
-  const digest = createHash3("sha256").update("openclaw.taskfold.session-capture.v1\0").update(sessionKey).digest();
-  digest.writeUInt8(digest.readUInt8(6) & 15 | 128, 6);
-  digest.writeUInt8(digest.readUInt8(8) & 63 | 128, 8);
-  const hex = digest.toString("hex", 0, 16);
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-var TaskfoldCoreStore = class {
-  mutationQueue = Promise.resolve();
-  lastNotificationSequence = 0;
-  changes;
-  store;
-  boardStore;
-  milestoneStore;
-  documentStore;
-  subscriptionStore;
-  attachmentStore;
-  /** 卡片图片（`attachments/<卡 uuid>/`）；只有文件后端提供，内存 store 等没有。 */
-  cardImageStore;
-  /** 项目的状态定义；没有（内存 store 等）时所有项目用过渡默认集。 */
-  statusConfig;
-  constructor(store, stores = {}) {
-    this.changes = new TaskfoldChangeTracker(
-      stores.changeSource ?? createTaskfoldReservedChangeSource({
-        dataVersion: stores.dataVersion,
-        epoch: stores.changeEpoch,
-        reserveRevisions: stores.reserveChangeRevisions
-      })
-    );
-    this.store = this.changes.track(stampCardRevisions(store));
-    this.boardStore = this.changes.track(
-      stores.boards ?? store
-    );
-    this.milestoneStore = this.changes.track(
-      stores.milestones ?? store
-    );
-    this.documentStore = this.changes.track(
-      stores.documents ?? store
-    );
-    this.subscriptionStore = stores.subscriptions ?? store;
-    this.attachmentStore = stores.attachments ?? store;
-    this.cardImageStore = stores.cardImages;
-    this.statusConfig = stores.statusConfig;
-  }
-  /** 该项目当前生效的状态注册表；`config.yml` 里的 `statuses` 不合法时抛 {@link TaskfoldStatusConfigError}。 */
-  async statusRegistryFor(boardId) {
-    const configured = await this.statusConfig?.read(normalizeBoardId(boardId) ?? "default");
-    return resolveStatusRegistry(configured);
-  }
-  /**
-   * 新项目一开始就有自己的状态集（默认 5 个），不继承"未配置"时的 triage / backlog 两列。
-   * 数据目录里已经有状态配置或已有卡片（接管一个现成的仓库）时不动。尽力而为：写不了（例如
-   * 数据格式比本版新）就保持"未配置"，项目照常可用。
-   */
-  async initializeProjectStatuses(boardId) {
-    if (!this.statusConfig || await this.statusConfig.read(boardId)) {
-      return;
-    }
-    if ((await this.cardsSharingStatuses(boardId)).length > 0) {
-      return;
-    }
-    try {
-      await this.statusConfig.write(boardId, DEFAULT_TASKFOLD_STATUSES);
-    } catch (error) {
-      if (!(error instanceof TaskfoldFormatTooNewError)) {
-        throw error;
-      }
-    }
-  }
-  /**
-   * 删除一个状态：还有卡在用时必须给 `moveCardsTo`，先把这些卡移过去再从列表里删掉。分两步（先移卡、
-   * 再保存），第二步失败时卡已经移走、状态还在，重跑即可。移卡是管理员式的重新归类，不检查依赖 /
-   * 定时约束（卡的依赖状态不变，只是换列）。
-   */
-  async deleteStatus(boardId, statusId, options = {}) {
-    const id = normalizeBoardId(boardId) ?? "default";
-    const current = await this.listStatuses(id);
-    if (!current.some((status) => status.id === statusId)) {
-      throw new Error(`status not found: ${statusId}`);
-    }
-    const next = current.filter((status) => status.id !== statusId);
-    const target = options.moveCardsTo;
-    if (target !== void 0 && (target === statusId || !next.some((status) => status.id === target))) {
-      throw new Error(`moveCardsTo must be another status of the project: ${target}`);
-    }
-    const stranded = (await this.cardsSharingStatuses(id)).filter((card) => card.status === statusId);
-    if (stranded.length > 0 && target === void 0) {
-      throw new Error(
-        `status "${statusId}" is used by ${stranded.length} card(s); choose the status to move them to.`
-      );
-    }
-    validateStatusDefinitions(next);
-    for (const card of stranded) {
-      await this.enqueueMutation(async () => await this.updateCard(card.id, { status: target }, {}));
-    }
-    return { statuses: await this.saveStatuses(id, next), moved: stranded.length };
-  }
-  /** 共用同一份状态配置的卡片：单项目后端是数据目录里的全部卡片，按看板路由的后端是该看板的卡片。 */
-  async cardsSharingStatuses(boardId) {
-    return this.statusConfig?.scope === "project" ? await this.list() : await this.list({ boardId });
-  }
-  /** 项目是否有自己配置过的状态集（`config.yml` 里有 `statuses`）；没有就在用"未配置"默认集。 */
-  async hasStatusConfig(boardId) {
-    return Boolean(await this.statusConfig?.read(normalizeBoardId(boardId) ?? "default"));
-  }
-  /**
-   * 该项目的状态定义，按看板列顺序（界面的列与下拉）。项目还没有自己的状态集时，只列默认 5 个加上
-   * 实际有卡在用的 triage / backlog——与迁移之后得到的一致，不会凭空多出两列空的旧状态；接受什么
-   * 输入仍由 {@link statusRegistryFor} 决定（那里不看卡片，旧值照常能用）。
-   */
-  async listStatuses(boardId) {
-    const registry = await this.statusRegistryFor(boardId);
-    if (!this.statusConfig || await this.hasStatusConfig(boardId)) {
-      return [...registry.list];
-    }
-    const usage = {};
-    for (const card of await this.cardsSharingStatuses(normalizeBoardId(boardId) ?? "default")) {
-      usage[card.status] = (usage[card.status] ?? 0) + 1;
-    }
-    return defaultMigratedStatuses(usage);
-  }
-  /**
-   * 整体保存该项目的状态定义。还有卡片在用、却不在新列表里的状态时拒绝（先把卡移走），这样
-   * 不会留下"状态不存在"的孤儿卡。需要项目已有可写的 `.taskfold/`（格式版本比本版新时拒绝）。
-   */
-  async saveStatuses(boardId, definitions) {
-    if (!this.statusConfig) {
-      throw new Error("this store does not support custom statuses.");
-    }
-    const id = normalizeBoardId(boardId) ?? "default";
-    const next = validateStatusDefinitions(definitions);
-    return await this.enqueueMutation(async () => {
-      const nextIds = new Set(next.map((definition) => definition.id));
-      const stranded = /* @__PURE__ */ new Map();
-      for (const card of await this.cardsSharingStatuses(id)) {
-        if (!nextIds.has(card.status)) {
-          stranded.set(card.status, (stranded.get(card.status) ?? 0) + 1);
-        }
-      }
-      if (stranded.size > 0) {
-        const detail = [...stranded].map(([status, count]) => `${status} (${count})`).join(", ");
-        throw new Error(`cannot remove statuses that cards still use: ${detail}. Move those cards first.`);
-      }
-      const saved = await this.statusConfig.write(id, next);
-      await this.changes.recordChange();
-      return saved;
-    });
-  }
-  announceChangeEpoch() {
-    this.changes.announceEpoch();
-  }
-  reconcileExternalChanges() {
-    return this.changes.reconcileExternalChanges();
-  }
-  currentChange() {
-    return this.changes.current();
-  }
-  /** 每次这个 store 的变更游标前进（本进程写入、或 {@link reconcileExternalChanges} 轮询到别处的变化）都会回调。 */
-  subscribeChanges(listener) {
-    return this.changes.subscribe(listener);
-  }
-  async waitForChange(after, timeoutMs) {
-    return await this.changes.waitForChange(after, timeoutMs);
-  }
-  async enqueueMutation(run) {
-    const runAndNotify = async () => await this.changes.runMutation(run);
-    const result = this.mutationQueue.then(runAndNotify, runAndNotify);
-    this.mutationQueue = result.then(
-      () => void 0,
-      () => void 0
-    );
-    return await result;
-  }
-  async updateMetadata(id, mutate, options = {}) {
-    return await this.retryOnRevisionConflict(
-      async () => await this.enqueueMutation(async () => {
-        const existing = await this.get(id);
-        if (!existing) {
-          throw new Error(`card not found: ${id}`);
-        }
-        return await this.updateCard(
-          id,
-          { metadata: mutate(existing) },
-          { ...options, expectedRevision: existing.revision }
-        );
-      })
-    );
-  }
-  async deleteDetachedAttachments(existing, next) {
-    const nextIds = new Set(next.metadata?.attachments?.map((attachment) => attachment.id) ?? []);
-    for (const attachment of existing.metadata?.attachments ?? []) {
-      if (!nextIds.has(attachment.id)) {
-        await this.attachmentStore.delete(attachment.id);
-      }
-    }
-  }
-  nextNotificationSequence(now) {
-    const base = Math.max(0, Math.trunc(now)) * 1e3;
-    this.lastNotificationSequence = Math.max(this.lastNotificationSequence + 1, base);
-    return this.lastNotificationSequence;
-  }
-  async list(options = {}) {
-    const boardId = normalizeBoardId(options.boardId);
-    const entries = await this.store.entries();
-    return entries.map((entry) => entry.value).filter(
-      (entry) => entry?.version === 1 && Boolean(entry.card?.id)
-    ).map((entry) => entry.card).filter((card) => !boardId || cardBoardId(card) === boardId).toSorted(compareCards);
-  }
-  async listBoards() {
-    const boards = /* @__PURE__ */ new Map();
-    for (const entry of await this.boardStore.entries()) {
-      if (entry.value?.version !== 1 || !entry.value.board?.id) {
-        continue;
-      }
-      const board = entry.value.board;
-      boards.set(board.id, {
-        id: board.id,
-        ...board.name ? { name: board.name } : {},
-        ...board.description ? { description: board.description } : {},
-        ...board.icon ? { icon: board.icon } : {},
-        ...board.color ? { color: board.color } : {},
-        ...board.position !== void 0 ? { position: board.position } : {},
-        ...board.version ? { version: board.version } : {},
-        ...board.currentObjective ? { currentObjective: board.currentObjective } : {},
-        ...board.coreValue ? { coreValue: board.coreValue } : {},
-        ...board.sourceOfTruth ? { sourceOfTruth: board.sourceOfTruth } : {},
-        ...board.repositoryUrl ? { repositoryUrl: board.repositoryUrl } : {},
-        ...board.planningPath ? { planningPath: board.planningPath } : {},
-        ...board.homepageUrl ? { homepageUrl: board.homepageUrl } : {},
-        ...board.defaultWorkspace ? { defaultWorkspace: board.defaultWorkspace } : {},
-        ...board.orchestration ? { orchestration: board.orchestration } : {},
-        ...board.boardView ? { boardView: board.boardView } : {},
-        total: 0,
-        active: 0,
-        archived: 0,
-        byStatus: {},
-        updatedAt: board.updatedAt,
-        ...board.archivedAt ? { archivedAt: board.archivedAt } : {}
-      });
-    }
-    if (!boards.has("default")) {
-      boards.set("default", {
-        id: "default",
-        total: 0,
-        active: 0,
-        archived: 0,
-        byStatus: {}
-      });
-    }
-    for (const card of await this.list()) {
-      const boardId = cardBoardId(card);
-      const summary = boards.get(boardId) ?? {
-        id: boardId,
-        total: 0,
-        active: 0,
-        archived: 0,
-        byStatus: {}
-      };
-      summary.total += 1;
-      if (card.metadata?.archivedAt) {
-        summary.archived += 1;
-      } else {
-        summary.active += 1;
-      }
-      summary.byStatus[card.status] = (summary.byStatus[card.status] ?? 0) + 1;
-      summary.updatedAt = Math.max(summary.updatedAt ?? 0, card.updatedAt);
-      boards.set(boardId, summary);
-    }
-    return {
-      boards: [...boards.values()].toSorted(
-        (a, b) => a.id === "default" ? -1 : b.id === "default" ? 1 : a.id.localeCompare(b.id)
-      )
-    };
-  }
-  async isProjectArchived(boardId) {
-    const board = await this.boardStore.lookup(boardId);
-    return Boolean(board?.version === 1 && board.board.archivedAt);
-  }
-  async upsertBoard(input) {
-    return await this.enqueueMutation(async () => {
-      const id = normalizeBoardIdRequired(input.id);
-      const existing = await this.boardStore.lookup(id);
-      const board = normalizeBoardMetadata({ ...input, id }, existing?.board);
-      await this.boardStore.register(id, { version: 1, board });
-      return board;
-    });
-  }
-  async archiveBoard(id, archived = true) {
-    return await this.upsertBoard({ id, archived });
-  }
-  async deleteBoard(id) {
-    return await this.enqueueMutation(async () => {
-      const boardId = normalizeBoardIdRequired(id);
-      if (boardId === "default") {
-        throw new Error("default board cannot be deleted.");
-      }
-      if ((await this.list({ boardId })).length > 0) {
-        throw new Error("board still has cards; archive it or move/delete the cards first.");
-      }
-      for (const entry of await this.subscriptionStore.entries()) {
-        if (entry.value?.version === 1 && entry.value.subscription?.boardId === boardId) {
-          await this.subscriptionStore.delete(entry.key);
-        }
-      }
-      return { deleted: await this.boardStore.delete(boardId) };
-    });
-  }
-  /**
-   * 状态模型迁移（需求/22-状态模型 第 3 步）：把项目的状态集写进 `.taskfold/config.yml`（升到格式版本 4），
-   * 并把磁盘上已退役的 ready / scheduled / blocked 换成新表示。幂等：迁移过的项目再跑是空操作；
-   * 中途中断（崩溃、有卡输给并发写入）重跑即可补完。`dryRun` 只返回计划，什么都不写。
-   *
-   * 顺序：备份 → 写状态集（同时把旧版 core 挡进只读）→ 逐卡重写（保持更新时间、不记历史事件）。
-   * 先升格式再改卡，是为了不让旧版 core 在卡片已经半转换时还能写。
-   */
-  async migrateStatusModel(boardId, options = {}) {
-    if (!this.statusConfig) {
-      throw new Error("this store does not support custom statuses.");
-    }
-    const id = normalizeBoardId(boardId) ?? "default";
-    const dryRun = options.dryRun === true;
-    return await this.enqueueMutation(async () => {
-      const configured = await this.statusConfig.read(id);
-      const cards = await this.cardsSharingStatuses(id);
-      const plan = planStatusMigration(cards, configured);
-      if (plan.orphans.length > 0) {
-        throw new Error(
-          `cannot migrate: cards use statuses that are not in the project's status list: ${plan.orphans.join(", ")}. Add them to the project's statuses or move those cards first.`
-        );
-      }
-      const report = {
-        boardId: id,
-        dryRun,
-        changed: false,
-        statuses: plan.statuses,
-        wroteStatuses: false,
-        total: cards.length,
-        usage: plan.usage,
-        rewrites: plan.rewrites,
-        conflicts: []
-      };
-      if (dryRun || !plan.writeStatuses && plan.rewrites.length === 0) {
-        return report;
-      }
-      const label = new Date(options.now ?? Date.now()).toISOString().replace(/[:.]/g, "-");
-      const backupDir = await this.statusConfig.backup?.(id, label);
-      if (plan.writeStatuses) {
-        await this.statusConfig.write(id, plan.statuses);
-      }
-      const registry = createStatusRegistry(plan.statuses);
-      for (const rewrite of plan.rewrites) {
-        const card = await this.get(rewrite.cardId);
-        if (!card || !isRetiredTaskfoldStatusId(card.status) || registry.has(card.status)) {
-          continue;
-        }
-        const target = rewriteForMigration(card, registry);
-        const metadata = removeUndefinedMetadataFields({ ...card.metadata, ...target.flags });
-        const next = removeUndefinedCardFields({
-          ...card,
-          status: target.status,
-          ...metadataIsEmpty(metadata) ? { metadata: void 0 } : { metadata }
-        });
-        try {
-          await this.persistCard(next, card.revision);
-        } catch (error) {
-          if (error instanceof TaskfoldRevisionConflictError) {
-            report.conflicts.push(card.id);
-            continue;
-          }
-          throw error;
-        }
-      }
-      return {
-        ...report,
-        changed: true,
-        wroteStatuses: plan.writeStatuses,
-        ...backupDir ? { backupDir } : {}
-      };
-    });
-  }
-  async stats(input = {}, now = Date.now()) {
-    const cards = await this.list(input);
-    const boardId = normalizeBoardId(input.boardId) ?? "all";
-    const byStatus = {};
-    const byAgent = /* @__PURE__ */ Object.create(null);
-    let oldestReadyAt;
-    let updatedAt;
-    let archived = 0;
-    for (const card of cards) {
-      byStatus[card.status] = (byStatus[card.status] ?? 0) + 1;
-      byAgent[card.agentId ?? "(default)"] = (byAgent[card.agentId ?? "(default)"] ?? 0) + 1;
-      if (card.metadata?.archivedAt) {
-        archived += 1;
-      }
-      if (isDispatchReadyCard(card) && !card.metadata?.archivedAt) {
-        oldestReadyAt = Math.min(oldestReadyAt ?? card.updatedAt, card.updatedAt);
-      }
-      updatedAt = Math.max(updatedAt ?? 0, card.updatedAt);
-    }
-    return {
-      id: boardId,
-      total: cards.length,
-      active: cards.length - archived,
-      archived,
-      byStatus,
-      byAgent,
-      ...oldestReadyAt ? { oldestReadyAgeMs: Math.max(0, now - oldestReadyAt) } : {},
-      ...updatedAt ? { updatedAt } : {}
-    };
-  }
-  async get(id) {
-    const entry = await this.store.lookup(id.trim());
-    return entry?.version === 1 ? entry.card : void 0;
-  }
-  async removeReferencesToCard(cardId) {
-    for (const card of await this.list()) {
-      const links = card.metadata?.links;
-      if (!links?.some((link) => link.targetCardId === cardId)) {
-        continue;
-      }
-      await this.updateCard(card.id, {
-        metadata: {
-          ...card.metadata,
-          links: links.filter((link) => link.targetCardId !== cardId)
-        }
-      });
-    }
-  }
-  async create(input, scope) {
-    return await this.enqueueMutation(async () => {
-      let card = await this.createDirect(input, scope);
-      const requirementId = normalizeOptionalString(input.requirementId);
-      if (!requirementId) {
-        return card;
-      }
-      try {
-        card = await this.setCardRequirementDirect(card.id, requirementId, Date.now(), scope);
-        return card;
-      } catch (error) {
-        const current = await this.get(card.id);
-        if (current && sameTaskfoldCardState(current, card)) {
-          await this.store.delete(card.id);
-          await this.removeReferencesToCard(card.id);
-        }
-        throw error;
-      }
-    });
-  }
-  async createDirect(input, scope, options = {}) {
-    const now = Date.now();
-    const kind = normalizeCardKind(input.kind);
-    const cards = await this.list();
-    const parents = normalizeStringList(input.parents, "parents", 120);
-    const automation = normalizeCardAutomation(input);
-    const statusRegistry = await this.statusRegistryFor(automation?.boardId);
-    const retiredInput = isRetiredTaskfoldStatusId(input.status) && !statusRegistry.has(input.status) ? phasePatch({ status: statusRegistry.defaultStatus }, input.status, statusRegistry, { now }) : void 0;
-    const requestedStatus = retiredInput?.status ?? normalizeStatus(input.status, statusRegistry.defaultStatus, statusRegistry);
-    const heldBySchedule = Boolean(automation?.scheduledAt && automation.scheduledAt > now) && !retiredInput?.flags.blocked;
-    let status = requestedStatus;
-    let flags = retiredInput?.flags;
-    if (heldBySchedule && !statusRegistry.isUnstarted(status)) {
-      status = statusRegistry.defaultStatus;
-    }
-    let heldByDependencies = false;
-    if (parents.length > 0 && statusRegistry.isStarted(status)) {
-      status = statusRegistry.defaultStatus;
-      heldByDependencies = true;
-    }
-    if (!statusRegistry.isUnstarted(status) && flags?.dispatchReady) {
-      flags = { ...flags, dispatchReady: void 0 };
-    }
-    if (automation?.idempotencyKey) {
-      const existing = cards.find(
-        (card2) => card2.metadata?.automation?.idempotencyKey === automation.idempotencyKey && card2.metadata?.automation?.tenant === automation.tenant && cardBoardId(card2) === (automation.boardId ?? "default")
-      );
-      if (existing) {
-        return existing;
-      }
-    }
-    const cardsById = new Map(cards.map((card2) => [card2.id, card2]));
-    const parentCards = parents.map((parentId) => {
-      const parent = cardsById.get(parentId);
-      if (!parent) {
-        throw new Error(`card not found: ${parentId}`);
-      }
-      return parent;
-    });
-    const childAutomation = normalizeAutomation(
-      {
-        ...automation,
-        createdByCardId: automation?.createdByCardId ?? (parents.length === 1 ? parents[0] : void 0)
-      },
-      automation
-    );
-    const normalizedPosition = normalizePosition(input.position, Number.NaN);
-    const notes = normalizeNotes(input.notes);
-    const agentId = normalizeOptionalString(input.agentId);
-    const sessionKey = normalizeOptionalString(input.sessionKey);
-    const runId = normalizeOptionalString(input.runId);
-    const taskId = normalizeOptionalString(input.taskId);
-    const sourceUrl = normalizeOptionalString(input.sourceUrl);
-    const normalizedExecution = normalizeExecution(input.execution);
-    const delivery = normalizeDelivery(input.delivery, void 0, now);
-    const execution = normalizedExecution?.status === "running" && (heldBySchedule || heldByDependencies) ? void 0 : normalizedExecution;
-    const startedAt = input.startedAt === void 0 ? statusRegistry.isStarted(status) ? now : void 0 : normalizeTimestamp(input.startedAt, 0) || void 0;
-    const completedAt = input.completedAt === void 0 ? statusRegistry.isCompleted(status) ? now : void 0 : normalizeTimestamp(input.completedAt, 0) || void 0;
-    const metadata = normalizeMetadata(
-      input.metadata,
-      {
-        templateId: normalizeTemplateId(input.templateId),
-        ...childAutomation ? { automation: childAutomation } : {},
-        ...flags?.blocked ? { blocked: flags.blocked } : {},
-        ...flags?.dispatchReady ? { dispatchReady: true } : {}
-      },
-      { allowDependencyLinks: false }
-    );
-    const syncedMetadata = trimMetadataToBudget(
-      syncExecutionAttemptMetadata(metadata, execution, now)
-    );
-    const boardId = syncedMetadata.automation?.boardId ?? "default";
-    const milestoneId = normalizeOptionalString(input.milestoneId);
-    const position = Number.isFinite(normalizedPosition) ? normalizedPosition : Math.max(
-      0,
-      ...cards.filter(
-        (card2) => cardBoardId(card2) === boardId && card2.milestoneId === milestoneId
-      ).map((card2) => card2.position)
-    ) + POSITION_STEP;
-    let card = {
-      id: options.cardId ?? randomUUID6(),
-      title: normalizeTitle(input.title),
-      ...kind === "requirement" ? { kind } : {},
-      status,
-      priority: normalizePriority(input.priority, "normal"),
-      labels: normalizeLabels(input.labels),
-      ...milestoneId ? { milestoneId } : {},
-      position,
-      createdAt: now,
-      updatedAt: now,
-      // Stamped to the first real revision by the persistence boundary below.
-      revision: 0,
-      events: [
-        {
-          id: randomUUID6(),
-          kind: "created",
-          at: now,
-          toStatus: status,
-          ...sessionKey ? { sessionKey } : {},
-          ...runId ? { runId } : {}
-        }
-      ],
-      ...notes ? { notes } : {},
-      ...agentId ? { agentId } : {},
-      ...sessionKey ? { sessionKey } : {},
-      ...runId ? { runId } : {},
-      ...taskId ? { taskId } : {},
-      ...sourceUrl ? { sourceUrl } : {},
-      ...execution ? { execution } : {},
-      ...delivery ? { delivery } : {},
-      ...startedAt ? { startedAt } : {},
-      ...completedAt ? { completedAt } : {},
-      ...!metadataIsEmpty(syncedMetadata) ? { metadata: syncedMetadata } : {}
-    };
-    if (options.insertIfAbsent && this.store.registerIfAbsent) {
-      const inserted = await this.store.registerIfAbsent(card.id, { version: 1, card });
-      if (!inserted) {
-        const winner = await this.get(card.id);
-        if (!winner) {
-          throw new Error("captured session card disappeared during creation.");
-        }
-        return winner;
-      }
-    } else {
-      await this.store.register(card.id, { version: 1, card });
-    }
-    try {
-      if (kind === "requirement" && parentCards.length > 0) {
-        throw new Error("requirement cards cannot be child cards.");
-      }
-      for (const parent of parentCards) {
-        if (isRequirementCard(parent)) {
-          throw new Error("requirement cards cannot be execution dependencies.");
-        }
-        card = await this.linkCardsDirect(parent.id, card.id, now, {
-          allowStatusOnlyActiveChild: true,
-          scope
-        });
-      }
-    } catch (error) {
-      const current = await this.get(card.id);
-      if (current && sameTaskfoldCardState(current, card)) {
-        await this.store.delete(card.id);
-        await this.removeReferencesToCard(card.id);
-      }
-      throw error;
-    }
-    return card;
-  }
-  /**
-   * Turn an already-running session into a card, once. Idempotent by
-   * `sessionKey`: a second call for the same key returns the existing card
-   * unchanged, or restores it first if it was archived, instead of creating a
-   * duplicate.
-   */
-  async captureSession(input) {
-    return await this.retryOnRevisionConflict(async () => await this.captureSessionOnce(input));
-  }
-  async captureSessionOnce(input) {
-    return await this.enqueueMutation(async () => {
-      const sessionKey = normalizeOptionalString(input.sessionKey);
-      if (!sessionKey) {
-        throw new Error("sessionKey is required.");
-      }
-      const boardId = normalizeBoardId(input.boardId) ?? "default";
-      const matches = (await this.list()).filter((card) => cardSessionKey(card) === sessionKey).toSorted((left, right) => right.updatedAt - left.updatedAt);
-      const existing = matches.find((card) => !card.metadata?.archivedAt) ?? matches.find((card) => Boolean(card.metadata?.archivedAt));
-      if (existing) {
-        if (!existing.metadata?.archivedAt) {
-          return existing;
-        }
-        if (cardSessionKey(existing) !== sessionKey) {
-          throw new Error("captured session identity collision.");
-        }
-        return await this.updateCard(
-          existing.id,
-          { metadata: { ...existing.metadata, archivedAt: 0 } },
-          { expectedRevision: existing.revision }
-        );
-      }
-      const winner = await this.createDirect(
-        { ...input, boardId, parents: void 0 },
-        void 0,
-        { cardId: sessionCaptureCardId(sessionKey), insertIfAbsent: true }
-      );
-      if (cardSessionKey(winner) !== sessionKey) {
-        throw new Error("captured session identity collision.");
-      }
-      return winner;
-    });
-  }
-  async update(id, patch, options = {}) {
-    const run = async () => await this.enqueueMutation(
-      async () => await this.updateCard(id, patch, {
-        allowMetadataDependencyLinks: false,
-        enforceStatusHolds: true,
-        ...options.expectedRevision !== void 0 ? { expectedRevision: options.expectedRevision } : {}
-      })
-    );
-    return options.expectedRevision !== void 0 ? await run() : await this.retryOnRevisionConflict(run);
-  }
-  async updateCard(id, patch, options = {}) {
-    const existing = await this.get(id);
-    if (!existing) {
-      throw new Error(`card not found: ${id}`);
-    }
-    if (options.expectedRevision !== void 0 && existing.revision !== options.expectedRevision) {
-      throw new TaskfoldRevisionConflictError(id, options.expectedRevision);
-    }
-    const statusRegistry = await this.statusRegistryFor(cardBoardId(existing));
-    const lifecycleStatusSourceUpdatedAt = lifecycleStatusSourceUpdatedAtFromPatch(patch.metadata);
-    const existingLifecycleStatusSourceUpdatedAt = existing.metadata?.lifecycleStatusSourceUpdatedAt;
-    const hasFreshLifecycleStatusSource = lifecycleStatusSourceUpdatedAt !== void 0 && lifecycleStatusSourceUpdatedAt !== existingLifecycleStatusSourceUpdatedAt;
-    let effectivePatch = patch;
-    if (patch.status !== void 0 && lifecycleStatusSourceUpdatedAt !== void 0 && shouldSkipPersistedLifecycleStatusUpdate(existing, lifecycleStatusSourceUpdatedAt, statusRegistry)) {
-      effectivePatch = { ...patch, status: void 0 };
-      if (patch.metadata && typeof patch.metadata === "object" && !Array.isArray(patch.metadata)) {
-        const metadataPatch = patch.metadata;
-        const { lifecycleStatusSourceUpdatedAt: _ignored, ...rest } = metadataPatch;
-        effectivePatch.metadata = Object.keys(rest).length > 0 ? rest : void 0;
-      }
-      const hasSemanticPatch = Object.entries(effectivePatch).some(
-        ([key, value]) => key !== "status" && key !== "metadata" && value !== void 0
-      );
-      if (!hasSemanticPatch && effectivePatch.metadata === void 0) {
-        return existing;
-      }
-    }
-    const now = Date.now();
-    const retiredInput = isRetiredTaskfoldStatusId(effectivePatch.status) && !statusRegistry.has(effectivePatch.status) ? phasePatch(existing, effectivePatch.status, statusRegistry, { now }) : void 0;
-    const status = retiredInput?.status ?? normalizeStatus(effectivePatch.status, existing.status, statusRegistry);
-    const startedAt = effectivePatch.startedAt === void 0 ? statusRegistry.isStarted(status) ? existing.startedAt ?? now : existing.startedAt : normalizeTimestamp(effectivePatch.startedAt, 0) || void 0;
-    const completedAt = effectivePatch.completedAt === void 0 ? statusRegistry.isCompleted(status) ? existing.completedAt ?? now : void 0 : normalizeTimestamp(effectivePatch.completedAt, 0) || void 0;
-    const sessionKey = effectivePatch.sessionKey === void 0 ? existing.sessionKey : normalizeOptionalString(effectivePatch.sessionKey);
-    const execution = effectivePatch.execution === void 0 ? effectivePatch.sessionKey === void 0 ? existing.execution : syncExecutionSessionKey(existing.execution, sessionKey) : normalizeExecution(effectivePatch.execution);
-    let metadata = normalizeMetadata(effectivePatch.metadata, existing.metadata, {
-      allowDependencyLinks: options.allowMetadataDependencyLinks !== false,
-      preserveProofId: options.preserveProofId,
-      allowAutomationLaunch: options.allowAutomationLaunch,
-      allowQuestionWrites: options.allowQuestionWrites
-    });
-    if (status !== existing.status && !hasFreshLifecycleStatusSource) {
-      metadata = { ...metadata, lifecycleStatusSourceUpdatedAt: void 0 };
-    }
-    if (options.phaseFlags) {
-      metadata = { ...metadata, ...options.phaseFlags };
-    } else if (retiredInput) {
-      metadata = { ...metadata, ...retiredInput.flags };
-    } else if (effectivePatch.status !== void 0 && (status !== existing.status || options.enforceStatusHolds)) {
-      if (JSON.stringify(metadata.blocked) === JSON.stringify(existing.metadata?.blocked)) {
-        metadata = { ...metadata, blocked: void 0 };
-      }
-      if (metadata.dispatchReady === existing.metadata?.dispatchReady) {
-        metadata = { ...metadata, dispatchReady: void 0 };
-      }
-    }
-    const effectivePatchRecord = effectivePatch;
-    const automationPatch = {};
-    for (const key of [
-      "tenant",
-      "boardId",
-      "createdByCardId",
-      "idempotencyKey",
-      "skills",
-      "workspace",
-      "workspaceAccess",
-      "maxRuntimeSeconds",
-      "maxRetries",
-      "scheduledAt"
-    ]) {
-      if (Object.hasOwn(effectivePatchRecord, key) && effectivePatchRecord[key] !== void 0) {
-        automationPatch[key] = effectivePatchRecord[key];
-      }
-    }
-    if (Object.keys(automationPatch).length > 0) {
-      metadata = trimMetadataToBudget(
-        {
-          ...metadata,
-          automation: normalizeAutomationPatch(automationPatch, metadata.automation)
-        },
-        options
-      );
-    }
-    const next = removeUndefinedCardFields({
-      ...existing,
-      title: effectivePatch.title === void 0 ? existing.title : normalizeTitle(effectivePatch.title),
-      notes: effectivePatch.notes === void 0 ? existing.notes : normalizeNotes(effectivePatch.notes),
-      status,
-      priority: effectivePatch.priority === void 0 ? existing.priority : normalizePriority(effectivePatch.priority, existing.priority),
-      labels: effectivePatch.labels === void 0 ? existing.labels : normalizeLabels(effectivePatch.labels),
-      agentId: effectivePatch.agentId === void 0 ? existing.agentId : normalizeOptionalString(effectivePatch.agentId),
-      sessionKey,
-      runId: effectivePatch.runId === void 0 ? existing.runId : normalizeOptionalString(effectivePatch.runId),
-      taskId: effectivePatch.taskId === void 0 ? existing.taskId : normalizeOptionalString(effectivePatch.taskId),
-      sourceUrl: effectivePatch.sourceUrl === void 0 ? existing.sourceUrl : normalizeOptionalString(effectivePatch.sourceUrl),
-      execution,
-      delivery: effectivePatch.delivery === void 0 ? existing.delivery : normalizeDelivery(effectivePatch.delivery, existing.delivery, now),
-      metadata: effectivePatch.templateId === void 0 ? metadata : { ...metadata, templateId: normalizeTemplateId(effectivePatch.templateId) },
-      position: effectivePatchRecord.position === void 0 ? existing.position : normalizePosition(effectivePatchRecord.position, existing.position),
-      updatedAt: now,
-      ...startedAt ? { startedAt } : {},
-      ...completedAt ? { completedAt } : {}
-    });
-    next.metadata = trimMetadataToBudget(
-      syncExecutionAttemptMetadata(next.metadata ?? {}, execution, now),
-      options
-    );
-    next.events = appendEvent(next, updateEvent(existing, next), now);
-    if (options.enforceStatusHolds && (effectivePatch.status !== void 0 || isDispatchReadyCard(next) && !isDispatchReadyCard(existing))) {
-      await this.assertActiveStatusAllowed(next, now, statusRegistry);
-    }
-    if (!statusRegistry.isCompleted(status)) {
-      delete next.completedAt;
-    }
-    if (effectivePatch.startedAt !== void 0 && !startedAt) {
-      delete next.startedAt;
-    }
-    if (effectivePatch.completedAt !== void 0 && !completedAt) {
-      delete next.completedAt;
-    }
-    if (metadataIsEmpty(next.metadata)) {
-      delete next.metadata;
-    }
-    await this.persistCard(next, options.expectedRevision ?? existing.revision);
-    await this.deleteDetachedAttachments(existing, next);
-    return next;
-  }
-  /**
-   * Single card write boundary. With `expectedRevision` the backend performs the
-   * check and the write atomically (`compareAndSwap` is required on the cards
-   * store, 需求/16 R1); without it this is an unconditional write.
-   *
-   * `protected`, not `private`: {@link compensateCardMutation} below and
-   * store-workflow.ts's `decompose` rollback both need to persist an already-
-   * merged card verbatim (no re-normalization, no patch semantics), which
-   * `update`/`updateCard` do not offer.
-   */
-  async persistCard(card, expectedRevision) {
-    if (expectedRevision === void 0) {
-      await this.store.register(card.id, { version: 1, card });
-      return;
-    }
-    let reason;
-    const swapped = await this.store.compareAndSwap(
-      card.id,
-      expectedRevision,
-      { version: 1, card },
-      (rejected) => {
-        reason = rejected;
-      }
-    );
-    if (!swapped) {
-      throw new TaskfoldRevisionConflictError(card.id, expectedRevision, reason);
-    }
-  }
-  /**
-   * Retries `run` when it loses a compare-and-swap race. Callers must re-read the
-   * card inside `run` so each attempt swaps against the revision it actually saw.
-   */
-  async retryOnRevisionConflict(run) {
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        return await run();
-      } catch (error) {
-        if (!(error instanceof TaskfoldRevisionConflictError) || attempt >= CARD_CAS_MAX_ATTEMPTS) {
-          throw error;
-        }
-      }
-    }
-  }
-  /**
-   * Read-invert-persist compensation loop shared by {@link compensateWorkspaceMutation}
-   * and store-workflow.ts's `decompose` rollback (需求/15.8-并发与补偿设计.md §4.4).
-   * `before`/`after` bracket the single edit the caller wants to undo; each attempt
-   * re-reads the live card, computes `invert(before, after, current)`, and swaps it
-   * in with `current.revision` as the CAS guard, preserving whatever a concurrent
-   * writer did to the card that `before`/`after` never touched.
-   *
-   * This does not call {@link enqueueMutation}: it assumes the caller either holds a
-   * mutation-queue slot already (decompose, which runs entirely inside one) or takes
-   * its own slot around the call (see {@link compensateWorkspaceMutation}). Wrapping
-   * it here too would deadlock a caller invoking this from inside its own
-   * enqueueMutation-wrapped operation, because enqueueMutation chains onto a queue
-   * that will not advance until that outer operation returns. `protected`: store-
-   * workflow.ts's `decompose` rollback calls this directly with
-   * {@link invertTaskfoldCardMutation} for that reason -- it already runs entirely
-   * inside its own enqueueMutation call.
-   */
-  async compensateCardMutation(id, before, after, invert) {
-    for (let attempt = 1; ; attempt += 1) {
-      const current = await this.get(id);
-      if (!current) {
-        return;
-      }
-      const merged = invert(before, after, current);
-      if (sameTaskfoldCardState(current, merged)) {
-        return;
-      }
-      try {
-        await this.persistCard(merged, current.revision);
-        return;
-      } catch (error) {
-        if (!(error instanceof TaskfoldRevisionConflictError) || attempt >= CARD_CAS_MAX_ATTEMPTS) {
-          throw new Error(`card changed repeatedly during compensation: ${id}`);
-        }
-      }
-    }
-  }
-  /**
-   * Rolls back a workspace materialization that a caller (dispatcher.ts,
-   * card-execution.ts) already committed via {@link update} but must now undo
-   * because starting the run failed. Unlike the callers' old plain
-   * `store.update(id, { workspace: ... })` rollback, this preserves any edit a
-   * concurrent UI/agent write made to the card during the materialize-then-fail
-   * window instead of silently overwriting it (需求/15.8-并发与补偿设计.md §2.4).
-   *
-   * Takes its own {@link enqueueMutation} slot: both call sites invoke this from
-   * outside any store mutation of their own.
-   */
-  async compensateWorkspaceMutation(before, after) {
-    await this.enqueueMutation(
-      async () => await this.compensateCardMutation(before.id, before, after, invertTaskfoldWorkspaceMutation)
-    );
-  }
-  async assertActiveStatusAllowed(next, now, registry) {
-    const intendsActive = isDispatchReadyCard(next) || registry.isStarted(next.status) || registry.isCompleted(next.status);
-    if (!intendsActive || isBlockedCard(next)) {
-      return;
-    }
-    const parents = cardParentIds(next);
-    const cards = parents.length > 0 ? new Map((await this.list()).map((card) => [card.id, card])) : void 0;
-    if (parents.length > 0 && !parents.every((parentId) => {
-      const parent = cards?.get(parentId);
-      return parent !== void 0 && registry.isCompleted(parent.status);
-    })) {
-      throw new Error("card dependencies are not done.");
-    }
-    if (registry.isCompleted(next.status)) {
-      return;
-    }
-    const scheduledAt = next.metadata?.automation?.scheduledAt;
-    if (scheduledAt && scheduledAt > now) {
-      throw new Error("card is scheduled for later.");
-    }
-  }
-  async delete(id) {
-    return await this.enqueueMutation(async () => await this.deleteDirect(id));
-  }
-  async deleteDirect(id) {
-    const cardId = id.trim();
-    const deleted = await this.store.delete(cardId);
-    if (!deleted) {
-      return { deleted: false };
-    }
-    for (const entry of await this.subscriptionStore.entries()) {
-      if (entry.value?.version === 1 && entry.value.subscription?.cardId === cardId) {
-        await this.subscriptionStore.delete(entry.key);
-      }
-    }
-    for (const entry of await this.attachmentStore.entries()) {
-      if (entry.value?.version === 1 && entry.value.attachment?.cardId === cardId) {
-        await this.attachmentStore.delete(entry.key);
-      }
-    }
-    await this.removeReferencesToCard(cardId);
-    return { deleted: true };
-  }
-  async addComment(id, input, scope) {
-    const now = Date.now();
-    const body = normalizeBoundedString(input.body, void 0, 2e3, "comment body");
-    if (!body) {
-      throw new Error("comment body is required.");
-    }
-    const comment = { id: randomUUID6(), body, createdAt: now };
-    return await this.updateMetadata(id, (existing) => {
-      assertCanMutateClaimedCard(existing, scope);
-      return {
-        ...existing.metadata,
-        comments: [...existing.metadata?.comments ?? [], comment].slice(-MAX_CARD_COMMENTS)
-      };
-    });
-  }
-  async addSourceReference(id, input) {
-    const now = Date.now();
-    const label = normalizeTitle(input.label);
-    const target = normalizeBoundedString(input.target, void 0, 2e3, "source reference target");
-    const note = normalizeBoundedString(input.note, void 0, 2e3, "source reference note");
-    if (!target || target.includes("\0") || target.includes("\n")) {
-      throw new Error("source reference target is required and must be a single line.");
-    }
-    return await this.mutateSourceReferences(id, (references) => [
-      ...references,
-      {
-        id: randomUUID6(),
-        label,
-        target,
-        position: Math.max(0, ...references.map((reference) => reference.position)) + POSITION_STEP,
-        createdAt: now,
-        updatedAt: now,
-        ...note ? { note } : {}
-      }
-    ]);
-  }
-  async updateSourceReference(id, input) {
-    const sourceReferenceId = normalizeBoundedString(
-      input.sourceReferenceId,
-      void 0,
-      120,
-      "source reference id"
-    );
-    if (!sourceReferenceId) {
-      throw new Error("sourceReferenceId is required.");
-    }
-    return await this.mutateSourceReferences(id, (references) => {
-      const existing = references.find((reference) => reference.id === sourceReferenceId);
-      if (!existing) {
-        throw new Error(`source reference not found: ${sourceReferenceId}`);
-      }
-      const label = input.label === void 0 ? existing.label : normalizeTitle(input.label);
-      const target = input.target === void 0 ? existing.target : normalizeBoundedString(input.target, void 0, 2e3, "source reference target");
-      const note = input.note === void 0 ? existing.note : normalizeBoundedString(input.note, void 0, 2e3, "source reference note");
-      if (!target || target.includes("\0") || target.includes("\n")) {
-        throw new Error("source reference target is required and must be a single line.");
-      }
-      return references.map((reference) => {
-        if (reference.id !== sourceReferenceId) {
-          return reference;
-        }
-        const next = {
-          ...reference,
-          label,
-          target,
-          updatedAt: Date.now(),
-          ...note ? { note } : {}
-        };
-        if (!note) {
-          delete next.note;
-        }
-        return next;
-      });
-    });
-  }
-  async deleteSourceReference(id, input) {
-    const sourceReferenceId = normalizeBoundedString(
-      input.sourceReferenceId,
-      void 0,
-      120,
-      "source reference id"
-    );
-    if (!sourceReferenceId) {
-      throw new Error("sourceReferenceId is required.");
-    }
-    return await this.mutateSourceReferences(id, (references) => {
-      if (!references.some((reference) => reference.id === sourceReferenceId)) {
-        throw new Error(`source reference not found: ${sourceReferenceId}`);
-      }
-      return references.filter((reference) => reference.id !== sourceReferenceId);
-    });
-  }
-  async reorderSourceReferences(id, input) {
-    if (!Array.isArray(input.sourceReferenceIds) || input.sourceReferenceIds.some((value) => typeof value !== "string")) {
-      throw new Error("sourceReferenceIds are required.");
-    }
-    const sourceReferenceIds = input.sourceReferenceIds;
-    return await this.mutateSourceReferences(id, (references) => {
-      if (sourceReferenceIds.length !== references.length || new Set(sourceReferenceIds).size !== sourceReferenceIds.length) {
-        throw new Error("sourceReferenceIds must contain every source reference exactly once.");
-      }
-      const byId = new Map(references.map((reference) => [reference.id, reference]));
-      const now = Date.now();
-      return sourceReferenceIds.map((sourceReferenceId, index) => {
-        const reference = byId.get(sourceReferenceId);
-        if (!reference) {
-          throw new Error(`source reference not found: ${sourceReferenceId}`);
-        }
-        return {
-          ...reference,
-          position: (index + 1) * POSITION_STEP,
-          updatedAt: now
-        };
-      });
-    });
-  }
-  async mutateSourceReferences(id, mutate) {
-    return await this.retryOnRevisionConflict(async () => await this.enqueueMutation(async () => {
-      const existing = await this.get(id);
-      if (!existing) {
-        throw new Error(`card not found: ${id}`);
-      }
-      const sourceReferences = mutate(
-        [...existing.sourceReferences ?? []].toSorted(
-          (left, right) => left.position - right.position || left.createdAt - right.createdAt
-        )
-      );
-      const now = Date.now();
-      const next = removeUndefinedCardFields({
-        ...existing,
-        ...sourceReferences.length ? { sourceReferences } : {},
-        updatedAt: now
-      });
-      if (!sourceReferences.length) {
-        delete next.sourceReferences;
-      }
-      next.events = appendEvent(next, { kind: "edited" }, now);
-      await this.persistCard(next, existing.revision);
-      return next;
-    }));
-  }
-  async addLink(id, input) {
-    const now = Date.now();
-    const targetCardId = normalizeBoundedString(input.targetCardId, void 0, 120, "link target");
-    const url = normalizeBoundedString(input.url, void 0, 2e3, "link URL");
-    const title = normalizeBoundedString(input.title, void 0, 180, "link title");
-    if (!targetCardId && !url) {
-      throw new Error("link targetCardId or url is required.");
-    }
-    const type = normalizeLinkType(input.type, "relates_to");
-    if (type === "parent" || type === "child") {
-      throw new Error("parent and child dependency links must use linkDependency.");
-    }
-    if (type === "contains" || type === "contained_by") {
-      throw new Error("requirement hierarchy links must use setCardRequirement.");
-    }
-    const link = {
-      id: randomUUID6(),
-      type,
-      createdAt: now,
-      ...targetCardId ? { targetCardId } : {},
-      ...title ? { title } : {},
-      ...url ? { url } : {}
-    };
-    return await this.updateMetadata(id, (existing) => ({
-      ...existing.metadata,
-      links: appendLinkPreservingDependencies(existing.metadata?.links ?? [], link)
-    }));
-  }
-  async createGraphRelation(sourceId, targetId, type, scope) {
-    if (sourceId === targetId) throw new Error("a card cannot link to itself.");
-    const source = await this.get(sourceId);
-    const target = await this.get(targetId);
-    if (!source || !target) throw new Error("relation card not found.");
-    if (cardBoardId(source) !== cardBoardId(target)) throw new Error("relation cards must belong to the same project.");
-    if (source.metadata?.archivedAt || target.metadata?.archivedAt || await this.isProjectArchived(cardBoardId(source))) {
-      throw new Error("archived cards or projects cannot be linked.");
-    }
-    assertCanMutateClaimedCard(source, scope);
-    assertCanMutateClaimedCard(target, scope);
-    if (type === "parent") return await this.linkCards(source.id, target.id, scope);
-    if (type !== "blocks" && type !== "relates_to") throw new Error("unsupported graph relation type.");
-    if (source.metadata?.links?.some((link) => link.type === type && link.targetCardId === target.id)) return source;
-    return await this.addLink(source.id, { type, targetCardId: target.id });
-  }
-  async deleteGraphRelation(sourceId, targetId, type, scope) {
-    return await this.enqueueMutation(async () => {
-      const source = await this.get(sourceId);
-      const target = await this.get(targetId);
-      if (!source || !target) throw new Error("relation card not found.");
-      if (cardBoardId(source) !== cardBoardId(target)) throw new Error("relation cards must belong to the same project.");
-      if (await this.isProjectArchived(cardBoardId(source))) throw new Error("project is archived.");
-      assertCanMutateClaimedCard(source, scope);
-      assertCanMutateClaimedCard(target, scope);
-      const sourceType = type === "parent" ? "child" : type;
-      const sourceLinks = source.metadata?.links ?? [];
-      if (!sourceLinks.some((link) => link.type === sourceType && link.targetCardId === target.id)) {
-        throw new Error("graph relation not found.");
-      }
-      const updatedSource = await this.updateCard(source.id, {
-        metadata: { ...source.metadata, links: sourceLinks.filter((link) => !(link.type === sourceType && link.targetCardId === target.id)) }
-      }, { expectedRevision: source.revision });
-      if (type !== "parent") return updatedSource;
-      try {
-        await this.updateCard(target.id, {
-          metadata: { ...target.metadata, links: (target.metadata?.links ?? []).filter((link) => !(link.type === "parent" && link.targetCardId === source.id)) }
-        }, { expectedRevision: target.revision });
-      } catch (error) {
-        await this.compensateCardMutation(source.id, source, updatedSource, invertTaskfoldCardMutation).catch(() => void 0);
-        throw error;
-      }
-      return await this.promoteDependencyReady(target.id);
-    });
-  }
-  async linkCards(parentId, childId, scope) {
-    return await this.enqueueMutation(
-      async () => await this.linkCardsDirect(parentId, childId, Date.now(), { scope })
-    );
-  }
-  async setCardRequirement(childId, requirementId, scope) {
-    return await this.enqueueMutation(
-      async () => await this.setCardRequirementDirect(childId, requirementId, Date.now(), scope)
-    );
-  }
-  /**
-   * 需求挂载的层级校验（需求/24 §三 R2，放在 detach 之前做，校验失败不改动任何卡）：
-   *
-   * - **防环**：沿 `contained_by` 链从目标需求上行，链中不得出现被挂卡（写法参照
-   *   {@link linkCardsDirect} 的 "dependency link would create a cycle."）。上行时按
-   *   已访问集合截断——旧数据可能带着别处写入的环，这里只保证自己不死循环。
-   * - **深度**：最顶层需求到被挂子树的最深后代不得超过 {@link MAX_REQUIREMENT_DEPTH} 层，
-   *   所以被挂的整棵子树一起算（把一棵深树挂到深处同样超限，而不是只算这一张卡）。
-   */
-  async assertRequirementMountAllowed(child, requirement) {
-    const cardsById = new Map((await this.list()).map((card) => [card.id, card]));
-    const seen = /* @__PURE__ */ new Set([requirement.id]);
-    let ancestorId = cardRequirementId(requirement);
-    while (ancestorId && !seen.has(ancestorId)) {
-      if (ancestorId === child.id) {
-        throw new Error("requirement link would create a cycle.");
-      }
-      seen.add(ancestorId);
-      const ancestor = cardsById.get(ancestorId);
-      ancestorId = ancestor ? cardRequirementId(ancestor) : void 0;
-    }
-    const target = cardRequirementPosition(requirement.id, cardsById);
-    const mounted = cardRequirementPosition(child.id, cardsById);
-    if (target.level + mounted.height > MAX_REQUIREMENT_DEPTH) {
-      throw new Error(
-        `requirement nesting cannot exceed ${MAX_REQUIREMENT_DEPTH} levels from the top requirement.`
-      );
-    }
-  }
-  async setCardRequirementDirect(childId, requirementId, now = Date.now(), scope) {
-    const child = await this.get(childId);
-    if (!child) {
-      throw new Error(`card not found: ${childId}`);
-    }
-    const boardId = cardBoardId(child);
-    if (await this.isProjectArchived(boardId)) {
-      throw new Error("project is archived.");
-    }
-    assertCanMutateClaimedCard(child, scope);
-    const currentRequirementId = cardRequirementId(child);
-    const detach = async (parentId) => {
-      const parent = await this.get(parentId);
-      if (!parent) {
-        return;
-      }
-      assertCanMutateClaimedCard(parent, scope);
-      await this.updateCard(parent.id, {
-        metadata: {
-          ...parent.metadata,
-          links: (parent.metadata?.links ?? []).filter(
-            (link) => !(link.type === "contains" && link.targetCardId === child.id)
-          )
-        }
-      });
-    };
-    if (!requirementId) {
-      if (!currentRequirementId) {
-        return child;
-      }
-      await detach(currentRequirementId);
-      return await this.updateCard(child.id, {
-        metadata: {
-          ...child.metadata,
-          links: (child.metadata?.links ?? []).filter((link) => link.type !== "contained_by")
-        }
-      });
-    }
-    const normalizedRequirementId = requirementId.trim();
-    if (!normalizedRequirementId) {
-      return await this.setCardRequirementDirect(child.id, void 0, now, scope);
-    }
-    if (normalizedRequirementId === child.id) {
-      throw new Error("a card cannot be its own requirement.");
-    }
-    const requirement = await this.get(normalizedRequirementId);
-    if (!requirement) {
-      throw new Error(`card not found: ${normalizedRequirementId}`);
-    }
-    if (!isRequirementCard(requirement)) {
-      throw new Error("target card is not a requirement.");
-    }
-    if (cardBoardId(requirement) !== boardId) {
-      throw new Error("requirement must belong to the same project.");
-    }
-    await this.assertRequirementMountAllowed(child, requirement);
-    assertCanMutateClaimedCard(requirement, scope);
-    if (currentRequirementId && currentRequirementId !== requirement.id) {
-      await detach(currentRequirementId);
-    }
-    const requirementLinks = requirement.metadata?.links ?? [];
-    const childLinks = child.metadata?.links ?? [];
-    const nextRequirementLinks = requirementLinks.some(
-      (link) => link.type === "contains" && link.targetCardId === child.id
-    ) ? requirementLinks : appendLinkPreservingDependencies(requirementLinks, {
-      id: randomUUID6(),
-      type: "contains",
-      targetCardId: child.id,
-      createdAt: now
-    });
-    const nextChildLinks = [
-      ...childLinks.filter((link) => link.type !== "contained_by"),
-      {
-        id: randomUUID6(),
-        type: "contained_by",
-        targetCardId: requirement.id,
-        createdAt: now
-      }
-    ];
-    await this.updateCard(requirement.id, {
-      metadata: { ...requirement.metadata, links: nextRequirementLinks }
-    });
-    return await this.updateCard(child.id, {
-      metadata: { ...child.metadata, links: nextChildLinks }
-    });
-  }
-  async linkCardsDirect(parentId, childId, now = Date.now(), options = {}) {
-    if (parentId.trim() === childId.trim()) {
-      throw new Error("parent and child cards must differ.");
-    }
-    const parent = await this.get(parentId);
-    const child = await this.get(childId);
-    if (!parent) {
-      throw new Error(`card not found: ${parentId}`);
-    }
-    if (!child) {
-      throw new Error(`card not found: ${childId}`);
-    }
-    if (isRequirementCard(parent) || child.kind === "requirement") {
-      throw new Error("requirement cards cannot be execution dependencies.");
-    }
-    assertCanMutateClaimedCard(parent, options.scope);
-    assertCanMutateClaimedCard(child, options.scope);
-    const statusRegistry = await this.statusRegistryFor(cardBoardId(child));
-    if (statusRegistry.isCompleted(child.status) || isBlockedCard(child)) {
-      const cardsById = new Map((await this.list()).map((card) => [card.id, card]));
-      const parentIds = [...cardParentIds(child), parent.id].filter(
-        (id, index, ids) => ids.indexOf(id) === index
-      );
-      if (parentIds.some((id) => {
-        const entry = cardsById.get(id);
-        return entry === void 0 || !statusRegistry.isCompleted(entry.status);
-      })) {
-        throw new Error("terminal child cards cannot gain incomplete parent dependencies.");
-      }
-    }
-    if (isActiveDependencyTarget(child, statusRegistry, {
-      allowStatusOnly: options.allowStatusOnlyActiveChild
-    })) {
-      throw new Error("active child cards cannot gain parent dependencies.");
-    }
-    if (await this.dependsOn(parent.id, child.id)) {
-      throw new Error("dependency link would create a cycle.");
-    }
-    const parentLinks = parent.metadata?.links ?? [];
-    const childLinks = child.metadata?.links ?? [];
-    const nextParentLinks = parentLinks.some(
-      (link) => link.type === "child" && link.targetCardId === child.id
-    ) ? parentLinks : appendLinkPreservingDependencies(parentLinks, {
-      id: randomUUID6(),
-      type: "child",
-      targetCardId: child.id,
-      createdAt: now
-    });
-    const nextChildLinks = childLinks.some(
-      (link) => link.type === "parent" && link.targetCardId === parent.id
-    ) ? childLinks : appendLinkPreservingDependencies(childLinks, {
-      id: randomUUID6(),
-      type: "parent",
-      targetCardId: parent.id,
-      createdAt: now
-    });
-    const updatedParent = await this.updateCard(parent.id, {
-      metadata: { ...parent.metadata, links: nextParentLinks }
-    });
-    let nextChild;
-    try {
-      nextChild = await this.updateCard(child.id, {
-        metadata: { ...child.metadata, links: nextChildLinks }
-      });
-    } catch (error) {
-      await this.compensateCardMutation(
-        parent.id,
-        parent,
-        updatedParent,
-        invertTaskfoldCardMutation
-      ).catch(() => void 0);
-      throw error;
-    }
-    return await this.promoteDependencyReady(nextChild.id);
-  }
-  /**
-   * 依赖与定时对一张未开始的卡意味着什么：返回应该切换到的阶段，不需要改动返回 `undefined`。
-   * 只有"未开始且没被阻塞"的卡会被自动推进；已经开始 / 结束 / 阻塞的卡不动。
-   */
-  async dependencyTargetPhase(card, now, registry) {
-    if (!isDependencyPromotableCard(card, registry)) {
-      return void 0;
-    }
-    const phase = cardPhase(card, registry, now);
-    const scheduledAt = card.metadata?.automation?.scheduledAt;
-    const parents = cardParentIds(card);
-    let target;
-    if (scheduledAt && scheduledAt > now) {
-      target = "scheduled";
-    } else if (parents.length > 0) {
-      const parentCards = await Promise.all(parents.map((parentId) => this.get(parentId)));
-      const parentsDone = parentCards.every(
-        (parent) => parent !== void 0 && registry.isCompleted(parent.status)
-      );
-      target = parentsDone ? "ready" : isDispatchReadyCard(card) ? "todo" : void 0;
-    } else if (phase === "scheduled") {
-      target = "ready";
-    } else if (scheduledAt && phase === "todo" && !card.metadata?.automation?.dispatchCount && card.updatedAt <= scheduledAt) {
-      target = "ready";
-    }
-    return target === void 0 || target === phase ? void 0 : target;
-  }
-  async dependsOn(cardId, targetParentId) {
-    const cards = new Map((await this.list()).map((entry) => [entry.id, entry]));
-    const seen = /* @__PURE__ */ new Set();
-    const visit = (id) => {
-      if (id === targetParentId) {
-        return true;
-      }
-      if (seen.has(id)) {
-        return false;
-      }
-      seen.add(id);
-      const card = cards.get(id);
-      return Boolean(card && cardParentIds(card).some(visit));
-    };
-    return visit(cardId);
-  }
-  async recordDispatch(card, now) {
-    const metadata = trimMetadataToBudget(
-      normalizeMetadata(
-        {
-          ...card.metadata,
-          automation: normalizeAutomation(
-            {
-              ...card.metadata?.automation,
-              dispatchCount: (card.metadata?.automation?.dispatchCount ?? 0) + 1,
-              lastDispatchAt: now
-            },
-            card.metadata?.automation
-          )
-        },
-        card.metadata
-      )
-    );
-    const next = removeUndefinedCardFields({
-      ...card,
-      ...!metadataIsEmpty(metadata) ? { metadata } : { metadata: void 0 },
-      events: appendEvent(card, { kind: "dispatch" }, now)
-    });
-    await this.persistCard(next, card.revision);
-    return next;
-  }
-  async recordOrchestrationCandidate(card, now) {
-    const metadata = trimMetadataToBudget({
-      ...card.metadata,
-      workerLogs: [
-        ...card.metadata?.workerLogs ?? [],
-        {
-          id: randomUUID6(),
-          level: "info",
-          message: "Auto orchestration marked this triage card for specification or decomposition.",
-          createdAt: now
-        }
-      ].slice(-MAX_CARD_WORKER_LOGS),
-      workerProtocol: {
-        state: "idle",
-        updatedAt: now,
-        detail: "Awaiting taskfold_specify or taskfold_decompose."
-      }
-    });
-    const next = removeUndefinedCardFields({
-      ...card,
-      ...!metadataIsEmpty(metadata) ? { metadata } : { metadata: void 0 },
-      events: appendEvent(card, { kind: "orchestration" }, now)
-    });
-    await this.persistCard(next, card.revision);
-    return next;
-  }
-  async promoteDependencyReady(id, now = Date.now()) {
-    const card = await this.get(id);
-    if (!card) {
-      throw new Error(`card not found: ${id}`);
-    }
-    if (card.metadata?.archivedAt) {
-      return card;
-    }
-    const registry = await this.statusRegistryFor(cardBoardId(card));
-    const target = await this.dependencyTargetPhase(card, now, registry);
-    if (target === void 0) {
-      return card;
-    }
-    const patch = phasePatch(card, target, registry, { now });
-    return await this.updateCard(card.id, {
-      status: patch.status,
-      metadata: { ...card.metadata, ...patch.flags }
-    });
-  }
-};
-
 // src/backend/src/gateway-workspace-methods.ts
 var WRITE_SCOPE = "operator.write";
-function readOptionalExpectedRevision(requestParams) {
-  const value = requestParams.expectedRevision;
-  if (value === void 0) {
-    return void 0;
-  }
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new Error("expectedRevision must be a non-negative safe integer.");
-  }
-  return value;
-}
 async function resolveGatewayWorkspaceMutationAccess(request, value) {
   const access = await canonicalizeTaskfoldWorkspaceAccess(
     resolveGatewayTaskfoldWorkspaceAccess({
@@ -12806,7 +11334,7 @@ function registerTaskfoldWorkspaceCardMethods(params) {
       const { params: requestParams, respond } = request;
       try {
         const id = readId(requestParams);
-        const expectedRevision = readOptionalExpectedRevision(requestParams);
+        const expectedRevision = optionalExpectedRevisionParam(requestParams);
         const patch = withoutTaskfoldCasParams(withoutTaskfoldWorkspaceAccess(readPatch(requestParams)));
         const access = await resolveGatewayWorkspaceMutationAccess(request, patch);
         let updated;
@@ -13189,9 +11717,10 @@ function createTaskfoldDeliveryCache(options = {}) {
 
 // ../core/src/project-document-reader.ts
 init_card_image_ref();
-import { createHash as createHash4, randomUUID as randomUUID7 } from "node:crypto";
-import fs11 from "node:fs/promises";
-import path18 from "node:path";
+init_workspace_path();
+import { createHash as createHash4, randomUUID as randomUUID9 } from "node:crypto";
+import fs13 from "node:fs/promises";
+import path19 from "node:path";
 var MAX_PROJECT_DOCUMENT_BYTES = 1024 * 1024;
 var MARKDOWN_EXTENSIONS = /* @__PURE__ */ new Set([".md", ".markdown"]);
 function documentRevision(bytes) {
@@ -13226,27 +11755,29 @@ function assertMarkdownPath(document) {
   if (document.type !== "path" || !document.target) {
     throw new Error("only Markdown documents and Markdown file paths can be previewed.");
   }
-  const fileName = path18.basename(document.target).toLowerCase();
+  const fileName = path19.basename(document.target).toLowerCase();
   if (fileName === ".env" || fileName.startsWith(".env.")) {
     throw new Error("environment files cannot be previewed as project documents.");
   }
-  if (!MARKDOWN_EXTENSIONS.has(path18.extname(document.target).toLowerCase())) {
+  if (!MARKDOWN_EXTENSIONS.has(path19.extname(document.target).toLowerCase())) {
     throw new Error("project document paths must reference a Markdown file.");
   }
   return document.target;
 }
 async function resolveProjectDocumentFile(params) {
-  const target = assertMarkdownPath(params.document);
+  const rawTarget = assertMarkdownPath(params.document);
+  const projectRoot = typeof params.projectRoot === "string" ? params.projectRoot.trim() : "";
+  const target = !path19.isAbsolute(rawTarget) && !isAbsoluteWorkspacePath(rawTarget) && projectRoot ? path19.resolve(projectRoot, rawTarget) : rawTarget;
   let resolvedPath;
   try {
-    resolvedPath = await fs11.realpath(target);
+    resolvedPath = await fs13.realpath(target);
   } catch {
     throw new Error("project document file does not exist.");
   }
   await params.assertPathAllowed(resolvedPath);
   let stat2;
   try {
-    stat2 = await fs11.stat(resolvedPath);
+    stat2 = await fs13.stat(resolvedPath);
   } catch {
     throw new Error("project document file cannot be read.");
   }
@@ -13258,7 +11789,7 @@ async function resolveProjectDocumentFile(params) {
   }
   let bytes;
   try {
-    bytes = await fs11.readFile(resolvedPath);
+    bytes = await fs13.readFile(resolvedPath);
   } catch {
     throw new Error("project document file cannot be read.");
   }
@@ -13294,34 +11825,35 @@ async function writeTaskfoldProjectDocumentPath(params) {
   if (documentRevision(current.bytes) !== params.expectedRevision) {
     throw new Error("project document changed on disk; reload it before saving.");
   }
-  const directory = path18.dirname(current.path);
-  const temporaryPath = path18.join(
+  const directory = path19.dirname(current.path);
+  const temporaryPath = path19.join(
     directory,
-    `.${path18.basename(current.path)}.taskfold-${randomUUID7()}.tmp`
+    `.${path19.basename(current.path)}.taskfold-${randomUUID9()}.tmp`
   );
   const originalMode = Number(current.stat.mode) & 4095;
   try {
-    const handle = await fs11.open(temporaryPath, "wx", originalMode);
+    const handle = await fs13.open(temporaryPath, "wx", originalMode);
     try {
       await handle.writeFile(content);
       await handle.sync();
     } finally {
       await handle.close();
     }
-    await fs11.chmod(temporaryPath, originalMode);
-    await fs11.rename(temporaryPath, current.path);
+    await fs13.chmod(temporaryPath, originalMode);
+    await fs13.rename(temporaryPath, current.path);
   } catch (error) {
-    await fs11.rm(temporaryPath, { force: true }).catch(() => void 0);
+    await fs13.rm(temporaryPath, { force: true }).catch(() => void 0);
     throw error;
   }
   return await readTaskfoldProjectDocument({
     document: params.document,
-    assertPathAllowed: params.assertPathAllowed
+    assertPathAllowed: params.assertPathAllowed,
+    ...params.projectRoot !== void 0 ? { projectRoot: params.projectRoot } : {}
   });
 }
 var MAX_DOCUMENT_IMAGE_BYTES = 16 * 1024 * 1024;
 function documentAssetsDirName(documentFile) {
-  const base = path18.basename(documentFile, path18.extname(documentFile));
+  const base = path19.basename(documentFile, path19.extname(documentFile));
   return `${base}.assets`;
 }
 function encodeRefSegment(segment) {
@@ -13344,26 +11876,26 @@ async function readTaskfoldProjectDocumentAsset(params) {
     throw new Error("invalid document image reference.");
   }
   const document = await resolveProjectDocumentFile(params);
-  const target = path18.resolve(path18.dirname(document.path), relative);
+  const target = path19.resolve(path19.dirname(document.path), relative);
   let resolvedPath;
   try {
-    resolvedPath = await fs11.realpath(target);
+    resolvedPath = await fs13.realpath(target);
   } catch {
     throw new Error("document image does not exist.");
   }
   await params.assertPathAllowed(resolvedPath);
-  const mimeType = taskfoldCardImageMimeType(path18.extname(resolvedPath).slice(1));
+  const mimeType = taskfoldCardImageMimeType(path19.extname(resolvedPath).slice(1));
   if (!mimeType) {
     throw new Error("invalid document image reference.");
   }
-  const stat2 = await fs11.stat(resolvedPath);
+  const stat2 = await fs13.stat(resolvedPath);
   if (!stat2.isFile()) {
     throw new Error("document image must be a regular file.");
   }
   if (stat2.size > MAX_DOCUMENT_IMAGE_BYTES) {
     throw new Error("document image exceeds the size limit.");
   }
-  return { mimeType, contentBase64: (await fs11.readFile(resolvedPath)).toString("base64") };
+  return { mimeType, contentBase64: (await fs13.readFile(resolvedPath)).toString("base64") };
 }
 async function writeTaskfoldProjectDocumentAsset(params) {
   if (params.document.type !== "path") {
@@ -13384,16 +11916,16 @@ async function writeTaskfoldProjectDocumentAsset(params) {
     throw new Error("document image must be png, jpeg, gif, webp, avif or bmp.");
   }
   const document = await resolveProjectDocumentFile(params);
-  const directory = path18.dirname(document.path);
+  const directory = path19.dirname(document.path);
   const assetsDirName = documentAssetsDirName(document.path);
-  const assetsDir = path18.join(directory, assetsDirName);
-  const existing = await fs11.lstat(assetsDir).catch(() => void 0);
+  const assetsDir = path19.join(directory, assetsDirName);
+  const existing = await fs13.lstat(assetsDir).catch(() => void 0);
   if (existing && (existing.isSymbolicLink() || !existing.isDirectory())) {
     throw new Error(`${assetsDirName} must be a regular directory.`);
   }
-  await fs11.mkdir(assetsDir, { recursive: true });
-  const name = `img-${Date.now().toString(36)}-${randomUUID7().slice(0, 6)}.${extension}`;
-  await fs11.writeFile(path18.join(assetsDir, name), bytes, { flag: "wx", mode: 420 });
+  await fs13.mkdir(assetsDir, { recursive: true });
+  const name = `img-${Date.now().toString(36)}-${randomUUID9().slice(0, 6)}.${extension}`;
+  await fs13.writeFile(path19.join(assetsDir, name), bytes, { flag: "wx", mode: 420 });
   return {
     ref: `${encodeRefSegment(assetsDirName)}/${name}`,
     name,
@@ -14242,11 +12774,7 @@ function registerTaskfoldGatewayMethods(params) {
       async ({ params: requestParams, respond }) => {
         try {
           const source = readId(requestParams);
-          const target = requestParams.target;
-          const type = requestParams.type;
-          if (typeof target !== "string" || !target.trim() || type !== "parent" && type !== "blocks" && type !== "relates_to") {
-            throw new Error("target and supported relation type are required.");
-          }
+          const { target, type } = parseGraphRelationParams(requestParams);
           const card = action === "create" ? await store.createGraphRelation(source, target, type) : await store.deleteGraphRelation(source, target, type);
           respond(true, { card: redactClaimToken(card) });
         } catch (error) {
@@ -14260,11 +12788,7 @@ function registerTaskfoldGatewayMethods(params) {
     "taskfold.cards.requirement.set",
     async ({ params: requestParams, respond }) => {
       try {
-        const rawRequirementId = requestParams.requirementId;
-        if (rawRequirementId !== void 0 && rawRequirementId !== null && typeof rawRequirementId !== "string") {
-          throw new Error("requirementId must be a card id or empty.");
-        }
-        const requirementId = typeof rawRequirementId === "string" && rawRequirementId.trim() ? rawRequirementId.trim() : void 0;
+        const requirementId = parseOptionalRequirementIdParam(requestParams.requirementId);
         respond(true, {
           card: redactClaimToken(await store.setCardRequirement(readId(requestParams), requirementId))
         });
@@ -14304,12 +12828,9 @@ function registerTaskfoldGatewayMethods(params) {
     "taskfold.cards.proof.delete",
     async ({ params: requestParams, respond }) => {
       try {
-        const proofId = requestParams.proofId;
-        if (typeof proofId !== "string" || !proofId.trim()) {
-          throw new Error("proofId is required.");
-        }
+        const proofId = requiredStringParam(requestParams, "proofId");
         respond(true, {
-          card: redactClaimToken(await store.deleteProof(readId(requestParams), proofId.trim()))
+          card: redactClaimToken(await store.deleteProof(readId(requestParams), proofId))
         });
       } catch (error) {
         respondError(respond, error);
@@ -14321,12 +12842,9 @@ function registerTaskfoldGatewayMethods(params) {
     "taskfold.cards.artifact.delete",
     async ({ params: requestParams, respond }) => {
       try {
-        const artifactId = requestParams.artifactId;
-        if (typeof artifactId !== "string" || !artifactId.trim()) {
-          throw new Error("artifactId is required.");
-        }
+        const artifactId = requiredStringParam(requestParams, "artifactId");
         respond(true, {
-          card: redactClaimToken(await store.deleteArtifact(readId(requestParams), artifactId.trim()))
+          card: redactClaimToken(await store.deleteArtifact(readId(requestParams), artifactId))
         });
       } catch (error) {
         respondError(respond, error);
@@ -14527,9 +13045,11 @@ function registerTaskfoldGatewayMethods(params) {
       try {
         respond(
           true,
-          await store.deleteStatus(requestParams.boardId, String(requestParams.id ?? ""), {
-            ...typeof requestParams.moveCardsTo === "string" ? { moveCardsTo: requestParams.moveCardsTo } : {}
-          })
+          await store.deleteStatus(
+            requestParams.boardId,
+            String(requestParams.id ?? ""),
+            typeof requestParams.moveCardsTo === "string" ? { moveCardsTo: requestParams.moveCardsTo } : {}
+          )
         );
       } catch (error) {
         respondError(respond, error);
@@ -14702,13 +13222,10 @@ function registerTaskfoldGatewayMethods(params) {
     "taskfold.cards.attachments.delete",
     async ({ params: requestParams, respond }) => {
       try {
-        const attachmentId = requestParams.attachmentId;
-        if (typeof attachmentId !== "string" || !attachmentId.trim()) {
-          throw new Error("attachmentId is required.");
-        }
+        const attachmentId = requiredStringParam(requestParams, "attachmentId");
         respond(true, {
           card: redactClaimToken(
-            await store.deleteAttachment(readId(requestParams), attachmentId.trim())
+            await store.deleteAttachment(readId(requestParams), attachmentId)
           )
         });
       } catch (error) {
@@ -14732,13 +13249,10 @@ function registerTaskfoldGatewayMethods(params) {
     "taskfold.cards.images.get",
     async ({ params: requestParams, respond }) => {
       try {
-        const name = requestParams.name;
-        if (typeof name !== "string" || !name.trim()) {
-          throw new Error("name is required.");
-        }
+        const name = requiredStringParam(requestParams, "name");
         const image = await store.getCardImage(readId(requestParams), name);
         if (!image) {
-          throw new Error(`card image not found: ${name.trim()}`);
+          throw new Error(`card image not found: ${name}`);
         }
         respond(true, image);
       } catch (error) {
@@ -15105,8 +13619,464 @@ function registerTaskfoldCommand(params) {
   });
 }
 
-// src/backend/index.ts
-init_project_routed_stores();
+// src/backend/src/project-routed-stores.ts
+init_file_store_atomic();
+import fs14 from "node:fs";
+import path20 from "node:path";
+init_file_store_paths();
+init_file_store_card_images();
+
+// src/backend/src/change-aggregator.ts
+import { randomUUID as randomUUID10 } from "node:crypto";
+var TaskfoldAggregatedChangeSource = class {
+  /**
+   * @param discover 找出新出现的项目目录并打开（组合 store 给出）；返回是否打开了新项目。
+   *   poll 是同步契约，这里只把它发起、不等它：新项目在下一次 poll 时算作一次变化。
+   */
+  constructor(discover, warn) {
+    this.discover = discover;
+    this.warn = warn;
+  }
+  epoch = randomUUID10();
+  revision = 0;
+  projects = /* @__PURE__ */ new Set();
+  dirty = /* @__PURE__ */ new Set();
+  discovering = false;
+  discovered = false;
+  addProject(source) {
+    this.projects.add(source);
+  }
+  /** 本进程刚往这个项目写过：下一次 record() 在它的 changes.log 里记一笔。 */
+  markDirty(source) {
+    this.dirty.add(source);
+  }
+  announce() {
+    this.startDiscovery();
+    return this.next();
+  }
+  async record() {
+    const dirty = [...this.dirty];
+    this.dirty.clear();
+    for (const source of dirty) {
+      await source.record();
+    }
+    return this.next();
+  }
+  poll() {
+    let changed = this.discovered;
+    this.discovered = false;
+    for (const source of this.projects) {
+      changed = source.poll() !== void 0 || changed;
+    }
+    this.startDiscovery();
+    return changed ? this.next() : void 0;
+  }
+  startDiscovery() {
+    if (!this.discover || this.discovering) {
+      return;
+    }
+    this.discovering = true;
+    this.discover().then(
+      (found) => {
+        this.discovering = false;
+        this.discovered ||= found;
+      },
+      (error) => {
+        this.discovering = false;
+        this.warn?.(`taskfold: project discovery failed: ${String(error)}`);
+      }
+    );
+  }
+  next() {
+    this.revision += 1;
+    return { epoch: this.epoch, revision: this.revision };
+  }
+};
+
+// src/backend/src/project-routed-stores.ts
+var BOARD_DIR_NAME = /^[a-z0-9][a-z0-9._-]{0,79}$/;
+function taskfoldPluginProjectDataDir(pluginDir, boardId) {
+  return path20.join(pluginDir, "projects", boardId);
+}
+function taskfoldProjectDataDir(pluginDir, boardId, board) {
+  const workspace = board?.defaultWorkspace;
+  if (workspace && (workspace.kind === "dir" || workspace.kind === "worktree") && (workspace.sourcePath ?? workspace.path)) {
+    return resolveTaskfoldDataDir(workspace);
+  }
+  return taskfoldPluginProjectDataDir(pluginDir, boardId);
+}
+function isDirectory(target) {
+  try {
+    return fs14.statSync(target).isDirectory();
+  } catch {
+    return false;
+  }
+}
+function listDirectoryNames(dir) {
+  try {
+    return fs14.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+function cardBoardId2(value) {
+  return value.card.metadata?.automation?.boardId ?? "default";
+}
+function createTaskfoldProjectRoutedStores(options) {
+  const pluginDir = path20.resolve(options.pluginDir);
+  const warn = options.warn ?? ((message) => console.warn(message));
+  const projectsRootDir = path20.join(pluginDir, "projects");
+  const pluginLayout = resolveTaskfoldFileStoreLayout({ dataDir: projectsRootDir, pluginDir });
+  const ensurePluginDir = () => ensureTaskfoldPluginDirectories(pluginLayout);
+  const rawBoards = createTaskfoldFileBoardStore({ projectsJsonPath: pluginLayout.projectsJsonPath });
+  const rawSubscriptions = createTaskfoldFileSubscriptionStore({ subscriptionsDir: pluginLayout.subscriptionsDir });
+  const roots = /* @__PURE__ */ new Map();
+  const mainCheckoutCache = /* @__PURE__ */ new Map();
+  const warned = /* @__PURE__ */ new Set();
+  const changeSource = new TaskfoldAggregatedChangeSource(discoverRoots, warn);
+  function mainCheckout(dataDir) {
+    let resolved = mainCheckoutCache.get(dataDir);
+    if (resolved === void 0) {
+      resolved = resolveTaskfoldMainCheckoutPath(dataDir);
+      mainCheckoutCache.set(dataDir, resolved);
+    }
+    return resolved;
+  }
+  async function dataDirForBoardId(boardId) {
+    const board = await rawBoards.lookup(boardId);
+    return mainCheckout(taskfoldProjectDataDir(pluginDir, boardId, board?.version === 1 ? board.board : void 0));
+  }
+  async function knownDataDirs() {
+    const dirs = new Set(roots.keys());
+    for (const { value } of await rawBoards.entries()) {
+      if (value?.version === 1 && value.board?.id) {
+        dirs.add(mainCheckout(taskfoldProjectDataDir(pluginDir, value.board.id, value.board)));
+      }
+    }
+    for (const name of listDirectoryNames(projectsRootDir)) {
+      if (BOARD_DIR_NAME.test(name)) {
+        dirs.add(path20.join(projectsRootDir, name));
+      }
+    }
+    return [...dirs];
+  }
+  function openRoot(dataDir, create) {
+    const existing = roots.get(dataDir);
+    if (existing) {
+      return existing;
+    }
+    if (!create && !isDirectory(dataDir)) {
+      return void 0;
+    }
+    if (dataDir.startsWith(`${projectsRootDir}${path20.sep}`)) {
+      ensurePluginDir();
+    }
+    const stores = createTaskfoldFileStores({ dataDir });
+    const root = {
+      dataDir,
+      attachmentsDir: resolveTaskfoldFileStoreLayout({ dataDir }).attachmentsDir,
+      stores
+    };
+    roots.set(dataDir, root);
+    changeSource.addProject(stores.changeSource);
+    return root;
+  }
+  async function openRoots() {
+    for (const dataDir of await knownDataDirs()) {
+      openRoot(dataDir, false);
+    }
+    return [...roots.values()];
+  }
+  async function discoverRoots() {
+    let opened = false;
+    for (const dataDir of await knownDataDirs()) {
+      if (!roots.has(dataDir) && openRoot(dataDir, false)) {
+        opened = true;
+      }
+    }
+    return opened;
+  }
+  async function targetRoot(boardId) {
+    return openRoot(await dataDirForBoardId(boardId), true);
+  }
+  function markDirty(root) {
+    changeSource.markDirty(root.stores.changeSource);
+  }
+  async function locate(spec, key) {
+    const found = [];
+    for (const root of await openRoots()) {
+      const value = await spec.pick(root.stores).lookup(key);
+      if (value !== void 0) {
+        found.push({ root, value });
+      }
+    }
+    return found;
+  }
+  async function choose(spec, key, found) {
+    if (found.length === 1) {
+      return found[0];
+    }
+    const scored = await Promise.all(
+      found.map(async (candidate, index) => ({
+        candidate,
+        index,
+        revision: spec.revisionOf?.(candidate.value) ?? 0,
+        home: await dataDirForBoardId(spec.boardOf(candidate.value)) === candidate.root.dataDir
+      }))
+    );
+    scored.sort((a, b) => b.revision - a.revision || Number(b.home) - Number(a.home) || a.index - b.index);
+    const chosen = scored[0].candidate;
+    const places = scored.map(({ candidate, revision }) => `${candidate.root.dataDir}${spec.revisionOf ? ` (revision ${revision})` : ""}`).join(", ");
+    const signature = `${spec.label}:${key}:${places}`;
+    if (!warned.has(signature)) {
+      warned.add(signature);
+      warn(
+        `taskfold: ${spec.label} ${key} exists in ${found.length} project data roots: ${places}; using the copy in ${chosen.root.dataDir}. Remove the other copy once you have checked it.`
+      );
+    }
+    return chosen;
+  }
+  async function removeOtherCopies(spec, key, found, keep) {
+    for (const { root } of found) {
+      if (root === keep) {
+        continue;
+      }
+      try {
+        if (await spec.pick(root.stores).delete(key)) {
+          markDirty(root);
+        }
+      } catch (error) {
+        warn(
+          `taskfold: ${spec.label} ${key} was written to ${keep.dataDir}, but its old copy in ${root.dataDir} could not be removed (${String(error)}); both copies exist until it is removed by hand.`
+        );
+      }
+    }
+  }
+  function copyAttachmentBlobs(card, from, to) {
+    copyTaskfoldCardImageDir(from.attachmentsDir, to.attachmentsDir, card.id);
+    for (const attachment of card.metadata?.attachments ?? []) {
+      const target = path20.join(to.attachmentsDir, attachment.id);
+      const content = readBufferIfExists(path20.join(from.attachmentsDir, attachment.id));
+      if (content !== void 0 && !fs14.existsSync(target)) {
+        writeFileAtomic(target, content);
+      }
+    }
+  }
+  async function writeTarget(spec, current, value) {
+    if (current && spec.boardOf(current.value) === spec.boardOf(value)) {
+      return current.root;
+    }
+    return await targetRoot(spec.boardOf(value));
+  }
+  function routedEntityStore(spec) {
+    return {
+      async register(key, value) {
+        const found = await locate(spec, key);
+        const current = found.length > 0 ? await choose(spec, key, found) : void 0;
+        const target = await writeTarget(spec, current, value);
+        await spec.pick(target.stores).register(key, value);
+        markDirty(target);
+        await removeOtherCopies(spec, key, found, target);
+      },
+      async lookup(key) {
+        const found = await locate(spec, key);
+        return found.length > 0 ? (await choose(spec, key, found)).value : void 0;
+      },
+      async delete(key) {
+        let deleted = false;
+        for (const { root } of await locate(spec, key)) {
+          if (await spec.pick(root.stores).delete(key)) {
+            deleted = true;
+            markDirty(root);
+          }
+        }
+        return deleted;
+      },
+      async entries() {
+        const byKey = /* @__PURE__ */ new Map();
+        for (const root of await openRoots()) {
+          for (const { key, value } of await spec.pick(root.stores).entries()) {
+            const list = byKey.get(key) ?? [];
+            list.push({ root, value });
+            byKey.set(key, list);
+          }
+        }
+        const result = [];
+        for (const [key, found] of byKey) {
+          result.push({ key, value: (await choose(spec, key, found)).value });
+        }
+        return result;
+      },
+      // 里程碑/文档没有条件写的调用方（需求/16 R1 只要求卡片）；显式拒绝，绝不静默穿透。
+      compareAndSwap: unsupportedTaskfoldCompareAndSwap
+    };
+  }
+  const cardSpec = {
+    label: "card",
+    pick: (stores) => stores.cards,
+    boardOf: cardBoardId2,
+    revisionOf: (value) => value.card.revision
+  };
+  const routedCards = routedEntityStore(cardSpec);
+  const cards = {
+    ...routedCards,
+    async register(key, value) {
+      const found = await locate(cardSpec, key);
+      const current = found.length > 0 ? await choose(cardSpec, key, found) : void 0;
+      const target = await writeTarget(cardSpec, current, value);
+      if (current && target !== current.root) {
+        copyAttachmentBlobs(value.card, current.root, target);
+      }
+      await target.stores.cards.register(key, value);
+      markDirty(target);
+      await removeOtherCopies(cardSpec, key, found, target);
+    },
+    async compareAndSwap(key, expectedRevision, value, onReject) {
+      const found = await locate(cardSpec, key);
+      if (found.length === 0) {
+        onReject?.("missing");
+        return false;
+      }
+      const current = await choose(cardSpec, key, found);
+      const target = await writeTarget(cardSpec, current, value);
+      if (target === current.root) {
+        const swapped = await current.root.stores.cards.compareAndSwap(key, expectedRevision, value, onReject);
+        if (swapped) {
+          markDirty(current.root);
+          await removeOtherCopies(cardSpec, key, found, current.root);
+        }
+        return swapped;
+      }
+      if (current.value.card.revision !== expectedRevision) {
+        onReject?.("revision");
+        return false;
+      }
+      copyAttachmentBlobs(value.card, current.root, target);
+      await target.stores.cards.register(key, value);
+      markDirty(target);
+      await removeOtherCopies(cardSpec, key, found, target);
+      return true;
+    },
+    async registerIfAbsent(key, value) {
+      if ((await locate(cardSpec, key)).length > 0) {
+        return false;
+      }
+      const target = await targetRoot(cardBoardId2(value));
+      const inserted = await target.stores.cards.registerIfAbsent(key, value);
+      if (inserted) {
+        markDirty(target);
+      }
+      return inserted;
+    }
+  };
+  const milestones = routedEntityStore({
+    label: "milestone",
+    pick: (stores) => stores.milestones,
+    boardOf: (value) => value.milestone.boardId
+  });
+  const documents = routedEntityStore({
+    label: "project document",
+    pick: (stores) => stores.documents,
+    boardOf: (value) => value.document.boardId
+  });
+  const attachments = {
+    async register(key, value) {
+      const owners = await locate(cardSpec, value.attachment.cardId);
+      if (owners.length === 0) {
+        throw new Error(`taskfold: card ${value.attachment.cardId} not found for attachment ${key}`);
+      }
+      const owner = await choose(cardSpec, value.attachment.cardId, owners);
+      await owner.root.stores.attachments.register(key, value);
+    },
+    async lookup(key) {
+      for (const root of await openRoots()) {
+        const value = await root.stores.attachments.lookup(key);
+        if (value !== void 0) {
+          return value;
+        }
+      }
+      return void 0;
+    },
+    async delete(key) {
+      let deleted = false;
+      for (const root of await openRoots()) {
+        deleted = await root.stores.attachments.delete(key) || deleted;
+      }
+      return deleted;
+    },
+    async entries() {
+      const seen = /* @__PURE__ */ new Set();
+      const result = [];
+      for (const root of await openRoots()) {
+        for (const entry of await root.stores.attachments.entries()) {
+          if (!seen.has(entry.key)) {
+            seen.add(entry.key);
+            result.push(entry);
+          }
+        }
+      }
+      return result;
+    },
+    // 附件没有条件写的调用方（需求/16 R1 只要求卡片）；显式拒绝，绝不静默穿透。
+    compareAndSwap: unsupportedTaskfoldCompareAndSwap
+  };
+  async function cardImageOwner(cardId) {
+    const owners = await locate(cardSpec, cardId);
+    if (owners.length === 0) {
+      throw new Error(`taskfold: card ${cardId} not found for card image`);
+    }
+    return (await choose(cardSpec, cardId, owners)).root;
+  }
+  const cardImages = {
+    async put(cardId, extension, bytes) {
+      return await (await cardImageOwner(cardId)).stores.cardImages.put(cardId, extension, bytes);
+    },
+    async get(cardId, name) {
+      return await (await cardImageOwner(cardId)).stores.cardImages.get(cardId, name);
+    },
+    async list(cardId) {
+      return await (await cardImageOwner(cardId)).stores.cardImages.list(cardId);
+    },
+    async removeCard(cardId) {
+      let removed = false;
+      for (const root of await openRoots()) {
+        removed = await root.stores.cardImages.removeCard(cardId) || removed;
+      }
+      return removed;
+    }
+  };
+  const statusConfig = {
+    async read(boardId) {
+      const root = openRoot(await dataDirForBoardId(boardId), false);
+      return root ? await root.stores.statusConfig.read(boardId) : void 0;
+    },
+    async write(boardId, definitions) {
+      const root = await targetRoot(boardId);
+      const saved = await root.stores.statusConfig.write(boardId, definitions);
+      markDirty(root);
+      return saved;
+    },
+    async backup(boardId, label) {
+      const root = openRoot(await dataDirForBoardId(boardId), false);
+      return root ? await root.stores.statusConfig.backup?.(boardId, label) : void 0;
+    }
+  };
+  const boards = {
+    ...rawBoards,
+    async register(key, value) {
+      ensurePluginDir();
+      await rawBoards.register(key, value);
+    }
+  };
+  const subscriptions = {
+    ...rawSubscriptions,
+    async register(key, value) {
+      ensurePluginDir();
+      await rawSubscriptions.register(key, value);
+    }
+  };
+  return { cards, boards, milestones, documents, subscriptions, attachments, cardImages, statusConfig, changeSource };
+}
 
 // src/backend/src/reconciler.ts
 init_card_phase();
@@ -15394,28 +14364,10 @@ function createTaskfoldReconcilerService(params) {
   };
 }
 
-// src/backend/src/sqlite-migration-check.ts
-import fs13 from "node:fs";
-import path20 from "node:path";
-function createTaskfoldSqliteMigrationCheckService(pluginDir) {
-  return {
-    id: "taskfold-sqlite-migration-check",
-    start(ctx) {
-      const sqlitePath = path20.join(pluginDir, "taskfold.sqlite");
-      const projectsJsonPath = path20.join(pluginDir, "projects.json");
-      if (fs13.existsSync(sqlitePath) && !fs13.existsSync(projectsJsonPath)) {
-        ctx.logger.warn(
-          `taskfold: ${sqlitePath} exists but ${projectsJsonPath} does not: Taskfold now stores data in files and your SQLite data has not been migrated yet. Run "openclaw taskfold migrate-sqlite --dry-run" to preview, then "openclaw taskfold migrate-sqlite --apply".`
-        );
-      }
-    }
-  };
-}
-
 // ../core/src/store-dispatch.ts
 init_card_phase();
 init_store_card_helpers();
-import { randomUUID as randomUUID13 } from "node:crypto";
+import { randomUUID as randomUUID15 } from "node:crypto";
 init_store_constants();
 init_store_normalizers();
 
@@ -15425,7 +14377,7 @@ init_store_card_helpers();
 init_card_phase();
 init_store_constants();
 init_store_normalizers();
-import { randomUUID as randomUUID12 } from "node:crypto";
+import { randomUUID as randomUUID14 } from "node:crypto";
 import { stat } from "node:fs/promises";
 
 // ../core/src/store-notifications.ts
@@ -15435,7 +14387,7 @@ init_store_normalizers();
 // ../core/src/store-workflow.ts
 init_card_phase();
 init_card_questions();
-import { randomUUID as randomUUID11 } from "node:crypto";
+import { randomUUID as randomUUID13 } from "node:crypto";
 import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
 init_sdk_utils();
 init_store_card_helpers();
@@ -15446,7 +14398,7 @@ init_store_normalizers();
 init_card_phase();
 init_store_card_helpers();
 init_store_constants();
-import { randomUUID as randomUUID10 } from "node:crypto";
+import { randomUUID as randomUUID12 } from "node:crypto";
 
 // ../core/src/store-enrichment.ts
 init_card_questions();
@@ -15454,7 +14406,7 @@ init_file_store_card_images();
 init_card_phase();
 init_store_card_helpers();
 init_store_constants();
-import { randomUUID as randomUUID9 } from "node:crypto";
+import { randomUUID as randomUUID11 } from "node:crypto";
 init_store_normalizers();
 var TaskfoldEnrichmentStore = class extends TaskfoldCoreStore {
   async addProof(id, input, scope) {
@@ -15646,7 +14598,7 @@ var TaskfoldEnrichmentStore = class extends TaskfoldCoreStore {
     const sessionKey = normalizeBoundedString(input.sessionKey, void 0, 240, "session key");
     const runId = normalizeBoundedString(input.runId, void 0, 160, "run id");
     const log = {
-      id: randomUUID9(),
+      id: randomUUID11(),
       level,
       message,
       createdAt: now,
@@ -15673,7 +14625,7 @@ var TaskfoldEnrichmentStore = class extends TaskfoldCoreStore {
       const sessionKey = normalizeBoundedString(input.sessionKey, void 0, 240, "session key");
       const runId = normalizeBoundedString(input.runId, void 0, 160, "run id");
       const log = {
-        id: randomUUID9(),
+        id: randomUUID11(),
         level: "error",
         message: detail,
         createdAt: now,
@@ -15683,7 +14635,7 @@ var TaskfoldEnrichmentStore = class extends TaskfoldCoreStore {
       const execution = card.execution?.status === "running" ? { ...card.execution, status: "blocked", updatedAt: now } : card.execution;
       const attempts = closeRunningAttempts(card.metadata?.attempts, now, "blocked", detail);
       const notification = {
-        id: randomUUID9(),
+        id: randomUUID11(),
         kind: "failed",
         createdAt: now,
         sequence: this.nextNotificationSequence(now),
@@ -15698,7 +14650,7 @@ var TaskfoldEnrichmentStore = class extends TaskfoldCoreStore {
         ...execution ? { execution } : {},
         metadata: {
           ...card.metadata,
-          ...blockedPatch?.flags ?? {},
+          ...blockedPatch?.flags,
           workerLogs: [...card.metadata?.workerLogs ?? [], log].slice(-MAX_CARD_WORKER_LOGS),
           workerProtocol: {
             state: "violated",
@@ -15727,7 +14679,7 @@ var TaskfoldEnrichmentStore = class extends TaskfoldCoreStore {
     }
     const askedBy = normalizeBoundedString(input.askedBy, void 0, MAX_QUESTION_ACTOR_LENGTH, "askedBy");
     const question = {
-      id: randomUUID9(),
+      id: randomUUID11(),
       text: text2,
       status: "open",
       askedAt: Date.now(),
@@ -15883,7 +14835,7 @@ var TaskfoldPromoteStore = class extends TaskfoldEnrichmentStore {
       const reason = normalizeBoundedString(input.reason, void 0, 1e3, "promote reason");
       const comments = reason ? [
         ...existing.metadata?.comments ?? [],
-        { id: randomUUID10(), body: reason, createdAt: Date.now() }
+        { id: randomUUID12(), body: reason, createdAt: Date.now() }
       ].slice(-MAX_CARD_COMMENTS) : existing.metadata?.comments;
       const ready = phasePatch(existing, "ready", await this.statusRegistryFor(cardBoardId(existing)));
       return await this.updateCard(
@@ -15918,7 +14870,7 @@ function assertClaimIdentity(claim, input) {
   }
 }
 function taskfoldInstanceId() {
-  return resolveGlobalSingleton(Symbol.for("taskfold.instanceId"), () => randomUUID11());
+  return resolveGlobalSingleton(Symbol.for("taskfold.instanceId"), () => randomUUID13());
 }
 function preparedLaunchMatchesCard(card, expected) {
   const launch = card.metadata?.automation?.launch;
@@ -16004,7 +14956,7 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
       if (existingClaim && (isFutureDateTimestampMs(existingClaim.expiresAt, { nowMs: now }) || !isTaskfoldClaimReclaimable(existingClaim, now))) {
         throw new Error(`card already claimed by ${existingClaim.ownerId}.`);
       }
-      const token = randomUUID11();
+      const token = randomUUID13();
       const expiresAt = addTaskfoldDurationMs(
         now,
         ttlSeconds ? secondsToDurationMs(ttlSeconds) : DEFAULT_CLAIM_TTL_MS
@@ -16222,7 +15174,7 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
             execution: null,
             metadata: {
               ...metadata,
-              ...failed?.flags ?? {},
+              ...failed?.flags,
               claim: void 0,
               attempts: closeRunningAttempts(metadata.attempts, failedAt, "blocked", reason),
               automation: { ...metadata.automation, launch }
@@ -16260,7 +15212,7 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
             attempts: closeRunningAttempts(existing.metadata?.attempts, now, "stopped", reason),
             comments: [
               ...existing.metadata?.comments ?? [],
-              { id: randomUUID11(), body: reason, createdAt: now }
+              { id: randomUUID13(), body: reason, createdAt: now }
             ].slice(-MAX_CARD_COMMENTS)
           }
         },
@@ -16331,7 +15283,7 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
       throw new Error("claim ownerId is required.");
     }
     const ttlSeconds = typeof input.ttlSeconds === "number" && Number.isFinite(input.ttlSeconds) ? Math.max(1, Math.trunc(input.ttlSeconds)) : void 0;
-    const token = normalizeBoundedString(input.token, void 0, 160, "claim token") ?? randomUUID11();
+    const token = normalizeBoundedString(input.token, void 0, 160, "claim token") ?? randomUUID13();
     const progress = { claimed: false };
     return await this.retryOnRevisionConflict(
       async () => await this.claimOnce(id, { ownerId, ttlSeconds, token }, options, progress)
@@ -16441,7 +15393,7 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
       return {
         ...metadata,
         claim: removeUndefinedMetadataFields({ claim: nextClaim }).claim,
-        comments: note ? [...metadata.comments ?? [], { id: randomUUID11(), body: note, createdAt: now }].slice(
+        comments: note ? [...metadata.comments ?? [], { id: randomUUID13(), body: note, createdAt: now }].slice(
           -MAX_CARD_COMMENTS
         ) : metadata.comments
       };
@@ -16506,7 +15458,7 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
     const artifacts = Array.isArray(input.artifacts) ? input.artifacts.map((artifact) => normalizeArtifact({ ...artifact, createdAt: now })).filter((artifact) => artifact !== null).slice(-MAX_CARD_ARTIFACTS) : [];
     const metadata = clearDiagnostics(existing.metadata, ["missing_proof"]);
     const notification = {
-      id: randomUUID11(),
+      id: randomUUID13(),
       kind: "completed",
       createdAt: now,
       sequence: this.nextNotificationSequence(now),
@@ -16537,7 +15489,7 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
           ),
           comments: summary ? [
             ...metadata.comments ?? [],
-            { id: randomUUID11(), body: summary, createdAt: now }
+            { id: randomUUID13(), body: summary, createdAt: now }
           ].slice(-MAX_CARD_COMMENTS) : metadata.comments,
           proof: proof ? appendCompletionProof(metadata.proof, proof, proofId) : metadata.proof,
           artifacts: artifacts.length ? [...metadata.artifacts ?? [], ...artifacts].slice(-MAX_CARD_ARTIFACTS) : metadata.artifacts,
@@ -16599,7 +15551,7 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
             ...patch.flags,
             proof: [...metadata.proof ?? [], ...proofs].slice(-MAX_CARD_PROOF),
             // 同一摘要重复提交不再记一条。
-            comments: summary && metadata.comments?.at(-1)?.body !== summary ? [...metadata.comments ?? [], { id: randomUUID11(), body: summary, createdAt: now }].slice(
+            comments: summary && metadata.comments?.at(-1)?.body !== summary ? [...metadata.comments ?? [], { id: randomUUID13(), body: summary, createdAt: now }].slice(
               -MAX_CARD_COMMENTS
             ) : metadata.comments
           }
@@ -16620,7 +15572,7 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
       const reason = normalizeBoundedString(input.reason, void 0, 2e3, "block reason") ?? "Taskfold card blocked.";
       const metadata = existing.metadata ?? {};
       const notification = {
-        id: randomUUID11(),
+        id: randomUUID13(),
         kind: "failed",
         createdAt: now,
         sequence: this.nextNotificationSequence(now),
@@ -16646,7 +15598,7 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
             failureCount: (metadata.failureCount ?? 0) + 1,
             comments: [
               ...metadata.comments ?? [],
-              { id: randomUUID11(), body: reason, createdAt: now }
+              { id: randomUUID13(), body: reason, createdAt: now }
             ].slice(-MAX_CARD_COMMENTS),
             notifications: [...metadata.notifications ?? [], notification].slice(
               -MAX_CARD_NOTIFICATIONS
@@ -16690,7 +15642,7 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
         ...shouldResetFailures ? { failureCount: 0 } : {},
         comments: reason ? [
           ...baseMetadata?.comments ?? [],
-          { id: randomUUID11(), body: reason, createdAt: Date.now() }
+          { id: randomUUID13(), body: reason, createdAt: Date.now() }
         ].slice(-MAX_CARD_COMMENTS) : baseMetadata?.comments
       };
       return await this.updateCard(
@@ -16719,12 +15671,12 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
           execution: existing.execution?.status === "running" ? null : existing.execution,
           metadata: {
             ...existing.metadata,
-            ...requeued?.flags ?? {},
+            ...requeued?.flags,
             claim: void 0,
             attempts: closeRunningAttempts(existing.metadata?.attempts, now, "stopped", reason),
             comments: [
               ...existing.metadata?.comments ?? [],
-              { id: randomUUID11(), body: reason, createdAt: now }
+              { id: randomUUID13(), body: reason, createdAt: now }
             ].slice(-MAX_CARD_COMMENTS),
             stale: null
           }
@@ -16765,7 +15717,7 @@ var TaskfoldWorkflowStore = class extends TaskfoldPromoteStore {
         ...existing.metadata,
         comments: summary ? [
           ...existing.metadata?.comments ?? [],
-          { id: randomUUID11(), body: summary, createdAt: now }
+          { id: randomUUID13(), body: summary, createdAt: now }
         ].slice(-MAX_CARD_COMMENTS) : existing.metadata?.comments,
         automation: normalizeAutomation(
           {
@@ -17024,7 +15976,7 @@ var TaskfoldNotificationStore = class extends TaskfoldWorkflowStore {
 
 // ../core/src/project-document-discovery.ts
 import { createHash as createHash5 } from "node:crypto";
-import fs14 from "node:fs/promises";
+import fs15 from "node:fs/promises";
 import path21 from "node:path";
 var MAX_DISCOVERED_DOCUMENTS = 500;
 var MARKDOWN_EXTENSIONS2 = /* @__PURE__ */ new Set([".md", ".markdown"]);
@@ -17056,23 +16008,23 @@ function isMarkdownPath(relativePath) {
   return MARKDOWN_EXTENSIONS2.has(path21.extname(relativePath).toLocaleLowerCase());
 }
 function sourceForDocument(relativePath) {
-  const normalized2 = relativePath.toLocaleLowerCase();
-  if (normalized2 === ".github/copilot-instructions.md" || normalized2 === ".claude/skills/deploy-test/skill.md" || normalized2 === ".claude/skills/deploy-prod/skill.md" || /^(?:[^/]+\/)?(?:agents|claude)\.md$/.test(normalized2)) {
+  const normalized = relativePath.toLocaleLowerCase();
+  if (normalized === ".github/copilot-instructions.md" || normalized === ".claude/skills/deploy-test/skill.md" || normalized === ".claude/skills/deploy-prod/skill.md" || /^(?:[^/]+\/)?(?:agents|claude)\.md$/.test(normalized)) {
     return "ai_system";
   }
   return "project";
 }
 function sectionForDocument(relativePath) {
-  const normalized2 = relativePath.toLocaleLowerCase();
-  if (/(?:^|\/)(?:deploy|deployment|environment|operations|ops|runbook)(?:\/|$)/.test(normalized2)) {
+  const normalized = relativePath.toLocaleLowerCase();
+  if (/(?:^|\/)(?:deploy|deployment|environment|operations|ops|runbook)(?:\/|$)/.test(normalized)) {
     return "environment";
   }
   return "project";
 }
 function candidateKey(relativePath, source) {
   if (source === "ai_system") {
-    const normalized2 = relativePath.toLocaleLowerCase().replace(/\.(?:md|markdown)$/i, "").replace(/[\\/]+/g, ".").replace(/[^a-z0-9._-]/g, "-").replace(/^\.+/, "");
-    return `ai.${normalized2}`;
+    const normalized = relativePath.toLocaleLowerCase().replace(/\.(?:md|markdown)$/i, "").replace(/[\\/]+/g, ".").replace(/[^a-z0-9._-]/g, "-").replace(/^\.+/, "");
+    return `ai.${normalized}`;
   }
   return `file.${createHash5("sha256").update(relativePath).digest("hex").slice(0, 24)}`;
 }
@@ -17081,7 +16033,7 @@ function candidateTitle(relativePath) {
 }
 async function directoryEntries(directory) {
   try {
-    return await fs14.readdir(directory, { encoding: "utf8", withFileTypes: true });
+    return await fs15.readdir(directory, { encoding: "utf8", withFileTypes: true });
   } catch {
     return [];
   }
@@ -17093,7 +16045,7 @@ async function addCandidate(params) {
   const candidatePath = path21.join(params.root, params.relativePath);
   let target;
   try {
-    target = await fs14.realpath(candidatePath);
+    target = await fs15.realpath(candidatePath);
   } catch {
     return;
   }
@@ -17102,7 +16054,7 @@ async function addCandidate(params) {
   }
   let stat2;
   try {
-    stat2 = await fs14.stat(target);
+    stat2 = await fs15.stat(target);
   } catch {
     return;
   }
@@ -17151,13 +16103,13 @@ async function addTopLevelModuleAiInstructions(params) {
 async function resolveTaskfoldProjectDocumentWorkspacePath(workspacePath) {
   let root;
   try {
-    root = await fs14.realpath(workspacePath);
+    root = await fs15.realpath(workspacePath);
   } catch {
     throw new Error("project default workspace does not exist.");
   }
   let rootStat;
   try {
-    rootStat = await fs14.stat(root);
+    rootStat = await fs15.stat(root);
   } catch {
     throw new Error("project default workspace cannot be read.");
   }
@@ -17361,7 +16313,7 @@ var TaskfoldProjectStore = class extends TaskfoldNotificationStore {
       )) + POSITION_STEP;
       nextPositionBySection.set(candidate.section, position);
       const document = {
-        id: randomUUID12(),
+        id: randomUUID14(),
         boardId: board.id,
         key: candidate.key,
         section: candidate.section,
@@ -17554,7 +16506,7 @@ var TaskfoldProjectStore = class extends TaskfoldNotificationStore {
     const description = normalizeBoundedString(input.description, void 0, 2e3, "milestone description");
     const color = normalizeBoundedString(input.color, void 0, 40, "milestone color");
     return {
-      id: randomUUID12(),
+      id: randomUUID14(),
       boardId,
       title,
       position: normalizePosition(input.position, POSITION_STEP),
@@ -17841,7 +16793,7 @@ var TaskfoldProjectStore = class extends TaskfoldNotificationStore {
       );
       const now = Date.now();
       const document = {
-        id: randomUUID12(),
+        id: randomUUID14(),
         boardId,
         key,
         section,
@@ -18053,7 +17005,7 @@ var TaskfoldDispatchStore = class extends TaskfoldProjectStore {
                 notifications: [
                   ...latest.metadata?.notifications ?? [],
                   {
-                    id: randomUUID13(),
+                    id: randomUUID15(),
                     kind: "failed",
                     createdAt: now,
                     sequence: this.nextNotificationSequence(now),
@@ -18082,7 +17034,7 @@ var TaskfoldDispatchStore = class extends TaskfoldProjectStore {
                 notifications: [
                   ...latest.metadata?.notifications ?? [],
                   {
-                    id: randomUUID13(),
+                    id: randomUUID15(),
                     kind: "failed",
                     createdAt: now,
                     sequence: this.nextNotificationSequence(now),
@@ -23807,7 +22759,6 @@ var index_default = definePluginEntry({
     registerTaskfoldGatewayMethods({ api, store });
     registerTaskfoldCommand({ api, store });
     api.registerService(createTaskfoldChangeEventService(store));
-    api.registerService(createTaskfoldSqliteMigrationCheckService(pluginDir));
     api.registerService(createTaskfoldReconcilerService({ store, runtime: api.runtime }));
     api.on("subagent_ended", async (event) => {
       await store.finishExecutionForRun(event.runId, {
@@ -23826,7 +22777,7 @@ var index_default = definePluginEntry({
     api.registerCli(
       async ({ program }) => {
         const { registerTaskfoldCli: registerTaskfoldCli2 } = await Promise.resolve().then(() => (init_cli(), cli_exports));
-        registerTaskfoldCli2({ program, store, pluginDir });
+        registerTaskfoldCli2({ program, store });
       },
       TASKFOLD_CLI_OPTIONS
     );

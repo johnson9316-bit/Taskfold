@@ -52,7 +52,11 @@ export function renderQuestionsSection(controller: TaskfoldProjectViewController
   }
   const open = questions.filter((question) => question.status === "open");
   const closed = questions.filter((question) => question.status !== "open");
-  const busy = controller.state.busy;
+  const locked = Boolean(
+    controller.state.busy ||
+      controller.state.project?.board.archivedAt ||
+      card.metadata?.archivedAt,
+  );
   return html`
     <details class="taskfold-project__detail-section taskfold-project__questions" open>
       <summary>
@@ -66,6 +70,9 @@ export function renderQuestionsSection(controller: TaskfoldProjectViewController
               data-taskfold-form="answer-questions"
               @submit=${(event: SubmitEvent) => {
                 event.preventDefault();
+                if (locked) {
+                  return;
+                }
                 const form = new FormData(event.currentTarget as HTMLFormElement);
                 const answers = open
                   .map((question) => ({ questionId: question.id, answer: String(form.get(`answer-${question.id}`) ?? "").trim() }))
@@ -85,19 +92,19 @@ export function renderQuestionsSection(controller: TaskfoldProjectViewController
                       rows="2"
                       placeholder=${t("taskfoldProject.questions.answerPlaceholder")}
                       aria-label=${question.text}
-                      ?disabled=${busy}
+                      ?disabled=${locked}
                     ></textarea>
                     <button
                       class="tf-btn"
                       type="button"
                       data-taskfold-action="withdraw-question"
-                      ?disabled=${busy}
+                      ?disabled=${locked}
                       @click=${() => controller.withdrawQuestion(card.id, question.id)}
                     >${t("taskfoldProject.questions.withdraw")}</button>
                   </div>
                 `,
               )}
-              <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${busy}>${t("taskfoldProject.questions.submit")}</button>
+              <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${locked}>${t("taskfoldProject.questions.submit")}</button>
             </form>
           `
         : nothing}
@@ -136,13 +143,19 @@ export function renderApproveCompletion(
     return nothing;
   }
   const status = statusLabel(done, registry, t);
+  const locked = Boolean(
+    controller.state.busy ||
+      !controller.connected ||
+      controller.state.project?.board.archivedAt ||
+      card.metadata?.archivedAt,
+  );
   return html`
     <div class="taskfold-project__approve">
       <button
         class="tf-btn tf-btn--primary"
         type="button"
         data-taskfold-action="approve-completion"
-        ?disabled=${controller.state.busy || !controller.connected}
+        ?disabled=${locked}
         @click=${() => controller.updateCardStatus(card.id, done)}
       >${t("taskfoldProject.approveCompletion")}</button>
       <small>${t("taskfoldProject.approveCompletionHelp", { status })}</small>

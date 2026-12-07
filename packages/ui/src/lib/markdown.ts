@@ -1,5 +1,5 @@
 import DOMPurify from "dompurify";
-import { marked } from "marked";
+import { marked, type Token } from "marked";
 import { noChange } from "lit";
 import { Directive, directive, type ElementPart, type PartInfo, PartType } from "lit/directive.js";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
@@ -95,6 +95,111 @@ export function renderTaskfoldMarkdown(content: string, options: { documentImage
 /** 看板卡片小标签里的备注预览：它直接输出原文，图片引用会变成一长串路径，去掉只留 alt。 */
 export function plainTextFromMarkdown(content: string): string {
   return content.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\n{3,}/g, "\n\n");
+}
+
+const BASIC_HTML_ENTITIES: Readonly<Record<string, string>> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&apos;": "'",
+  "&nbsp;": " ",
+};
+
+function decodeBasicEntities(text: string): string {
+  return text.replace(/&(?:amp|lt|gt|quot|#39|apos|nbsp);/g, (entity) => BASIC_HTML_ENTITIES[entity] ?? entity);
+}
+
+function collectTokenSummaryText(tokens: readonly Token[] | undefined, parts: string[]): void {
+  if (!tokens) {
+    return;
+  }
+  for (const token of tokens) {
+    switch (token.type) {
+      case "space":
+      case "hr":
+      case "br":
+        parts.push(" ");
+        break;
+      case "heading":
+      case "paragraph":
+      case "blockquote":
+        collectTokenSummaryText(token.tokens, parts);
+        parts.push(" ");
+        break;
+      case "list":
+        for (const item of token.items) {
+          collectTokenSummaryText(item.tokens, parts);
+          parts.push(" ");
+        }
+        break;
+      case "table":
+        for (const cell of token.header) {
+          collectTokenSummaryText(cell.tokens, parts);
+          parts.push(" ");
+        }
+        for (const row of token.rows) {
+          for (const cell of row) {
+            collectTokenSummaryText(cell.tokens, parts);
+            parts.push(" ");
+          }
+        }
+        break;
+      case "code":
+        parts.push(token.text, " ");
+        break;
+      case "codespan":
+        parts.push(token.text);
+        break;
+      case "image":
+        if (token.text) {
+          parts.push(decodeBasicEntities(token.text));
+        }
+        break;
+      case "html": {
+        const cleaned = decodeBasicEntities(token.text.replace(/<[^>]+>/g, " ")).trim();
+        if (cleaned) {
+          parts.push(cleaned, " ");
+        }
+        break;
+      }
+      case "strong":
+      case "em":
+      case "del":
+      case "link":
+        if ("tokens" in token && Array.isArray(token.tokens) && token.tokens.length > 0) {
+          collectTokenSummaryText(token.tokens, parts);
+        } else if ("text" in token && typeof token.text === "string") {
+          parts.push(decodeBasicEntities(token.text));
+        }
+        break;
+      case "text":
+        if ("tokens" in token && Array.isArray(token.tokens) && token.tokens.length > 0) {
+          collectTokenSummaryText(token.tokens, parts);
+        } else {
+          parts.push(decodeBasicEntities(token.text));
+        }
+        break;
+      default:
+        if ("tokens" in token && Array.isArray(token.tokens) && token.tokens.length > 0) {
+          collectTokenSummaryText(token.tokens, parts);
+        } else if ("text" in token && typeof token.text === "string") {
+          parts.push(decodeBasicEntities(token.text));
+        }
+        break;
+    }
+  }
+}
+
+/**
+ * 看板卡片 / 历史摘要用的纯文本预览：去掉标题 `#`、列表符号、粗斜体、`[链接](url)` 语法、
+ * 代码围栏、图片路径（只保留 alt）与 `<br />` 等 HTML 标签，避免界面露出原始 Markdown（card-99）。
+ */
+export function markdownSummaryText(content: string): string {
+  const parts: string[] = [];
+  collectTokenSummaryText(marked.lexer(unescapeLegacyUrls(content), { gfm: true, breaks: false }), parts);
+  return parts.join("").replace(/\s+/g, " ").trim();
 }
 
 type ImageResolver = (ref: string) => Promise<string | undefined>;

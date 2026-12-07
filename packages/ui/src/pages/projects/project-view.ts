@@ -33,7 +33,7 @@ import "../../components/markdown-editor.ts";
 import { isTaskfoldDocumentImageRef } from "@taskfold/core/card-image-ref.js";
 import "./graph-canvas.ts";
 import "./graph-mind-canvas.ts";
-import { buildGraphModel, resolveGraphDrop, type GraphFilter, type GraphRelation } from "./graph-model.ts";
+import { buildGraphModel, collectCardFlowEdges, resolveGraphDrop, type GraphFilter, type GraphRelation } from "./graph-model.ts";
 import { resolveMindCreate } from "./graph-mind-tree.ts";
 import {
   buildRequirementTreeIndex,
@@ -56,7 +56,7 @@ import type { TaskfoldCardSessionRecord } from "../../host.ts";
 import { t, type TaskfoldLocale } from "../../i18n/index.ts";
 import {
   hydrateMarkdownImages,
-  plainTextFromMarkdown,
+  markdownSummaryText,
   renderTaskfoldMarkdown,
 } from "../../lib/markdown.ts";
 import { buildCardTimeline, cardComments } from "../../lib/card-timeline.ts";
@@ -96,6 +96,7 @@ import type { TaskfoldDeliveryReport } from "@taskfold/core/delivery-verify.js";
 import "../../styles/taskfold-project.css";
 
 const PRIORITIES: readonly TaskfoldPriority[] = ["low", "normal", "high", "urgent"];
+const MAX_COMMENT_LENGTH = 2000;
 const BOARD_LAYOUTS: readonly TaskfoldBoardViewLayout[] = ["board", "list"];
 const BOARD_GROUPS: readonly TaskfoldBoardGroupBy[] = ["status", "milestone", "requirement", "assignee"];
 const BOARD_SORTS: readonly TaskfoldBoardSortBy[] = ["manual", "priority", "createdAt", "updatedAt"];
@@ -151,7 +152,7 @@ export type TaskfoldProjectModal =
   | { kind: "milestone"; milestone?: TaskfoldMilestone }
   /** 多命名视图（需求/24 §四 P5）：`viewId` 缺省 = 新建视图（带上可选的初始过滤）。 */
   | { kind: "board-view"; viewId?: string; requirementId?: string }
-  | { kind: "document"; document?: TaskfoldProjectDocument }
+  | { kind: "document"; document?: TaskfoldProjectDocument; documentType?: TaskfoldProjectDocumentType }
   | { kind: "card-detail"; cardId: string }
   /** 删除一个状态：用这个状态的卡要先选个去处。 */
   | { kind: "status-delete"; statusId: string }
@@ -224,8 +225,29 @@ export type TaskfoldProjectUiState = {
   quickAddColumnId: string | null;
   /** 卡片详情里评论 / 变更历史页签。 */
   cardActivityTab: "comments" | "history";
+  /** 卡片详情内部跳转（父需求 / 子需求 / 关联卡）返回栈。 */
+  cardDetailHistory: string[];
+  /** 卡片详情评论草稿（提交成功前保留，防止失败丢字及用于离开确认）。 */
+  cardCommentDraft: string;
   /** 卡片详情头部「更多」菜单是否展开。 */
   cardMenuOpen: boolean;
+  /** 正在行内编辑的来源资料 id。 */
+  editingSourceReferenceId: string | null;
+  /** 来源资料 / 验证证据 / 产物的新增表单展开状态。 */
+  addingSourceReference: boolean;
+  addingProof: boolean;
+  addingArtifact: boolean;
+  /** 交付事实是否处于编辑表单态（有数据时默认只读摘要）。 */
+  editingDelivery: boolean;
+  /** 标记阻塞内联表单是否展开。 */
+  cardBlockFormOpen: boolean;
+  /** 右栏新增关联关系内联表单是否展开。 */
+  addingCardRelation: boolean;
+  /** 图片点击放大灯箱状态。 */
+  cardImagePreview: {
+    items: Array<{ src: string; alt: string }>;
+    index: number;
+  } | null;
   /** 展开了「⋮」菜单的看板列（列 id）。 */
   columnMenuId: string | null;
   /**
@@ -275,12 +297,21 @@ export type TaskfoldProjectUiState = {
   agentActionFeedback: string | null;
   /** Antigravity 协作操作失败提示。 */
   agentActionError: string | null;
+  /** 连续快速内联操作尚未落盘前暂存的字段显示值，避免重渲染把选中的下拉框回弹。 */
+  pendingCardFields?: Record<string, TaskfoldPendingCardFieldPatch>;
+};
+
+export type TaskfoldPendingCardFieldPatch = {
+  status?: TaskfoldStatus;
+  priority?: TaskfoldPriority;
+  agentId?: string;
+  milestoneId?: string;
+  requirementId?: string;
 };
 
 /** 可在编辑模式里改的卡片字段。 */
 export type TaskfoldCardDraftFields = {
   title: string;
-  priority: TaskfoldPriority;
   notes: string;
 };
 
@@ -319,6 +350,12 @@ export type TaskfoldProjectViewController = {
   setScreen: (screen: TaskfoldProjectUiState["screen"]) => void;
   openModal: (modal: TaskfoldProjectModal) => void;
   closeModal: () => void;
+  /** 卡片详情内跳转到另一张卡（推入返回栈、校验未保存内容并复位滚动）。 */
+  navigateCardDetail?: (cardId: string) => void;
+  /** 返回上一张查看过的卡片。 */
+  navigateCardDetailBack?: () => void;
+  /** 由用户触发的关闭详情弹窗（带未保存确认）。 */
+  requestCloseModal?: () => void;
   createProject: (data: Record<string, string>) => void;
   updateProject: (data: Record<string, string>) => void;
   archiveProject: (archived: boolean) => void;
@@ -337,7 +374,7 @@ export type TaskfoldProjectViewController = {
   /** 就地改卡片标题（导图 F2）。 */
   updateCardTitle: (id: string, title: string) => void;
   updateCardLabels: (id: string, labels: string[]) => void;
-  addCardComment: (id: string, body: string) => void;
+  addCardComment: (id: string, body: string, onSuccess?: () => void) => void;
   /** 卡片流转（能力开关 `cardFlow`）：打阻塞标记 / 解除阻塞 / 加入派发队列。 */
   blockCard: (id: string, reason: string) => void;
   unblockCard: (id: string) => void;
@@ -386,7 +423,7 @@ export type TaskfoldProjectViewController = {
   saveDocument: (data: Record<string, string>) => void;
   hideDocument: (id: string, hidden: boolean) => void;
   deleteDocument: (id: string) => void;
-  updateCardDelivery: (id: string, data: Record<string, string>) => void;
+  updateCardDelivery: (id: string, data: Record<string, string>, onSuccess?: () => void) => void;
   /**
    * 交付事实表单第一次被改动时调用，记下当时卡片的 revision，提交时拿它做 CAS：之后的后台刷新
    * 会把 `card.revision` 更新成别人写入后的新值，提交时若拿新值比对，就会悄悄覆盖别人的修改。
@@ -394,6 +431,7 @@ export type TaskfoldProjectViewController = {
   beginDeliveryEdit: (id: string, revision: number) => void;
   startCardEdit: (id: string) => void;
   cancelCardEdit: () => void;
+  requestCancelCardEdit?: () => void;
   saveCardEdit: () => void;
   openCardFile: (id: string) => void;
   prepareCardExecution: (id: string) => void;
@@ -401,13 +439,13 @@ export type TaskfoldProjectViewController = {
   refreshCardExecution: (id: string) => void;
   steerCardExecution: (id: string, message: string) => void;
   abortCardExecution: (id: string) => void;
-  createSourceReference: (id: string, data: Record<string, string>) => void;
-  updateSourceReference: (id: string, data: Record<string, string>) => void;
+  createSourceReference: (id: string, data: Record<string, string>, onSuccess?: () => void) => void;
+  updateSourceReference: (id: string, data: Record<string, string>, onSuccess?: () => void) => void;
   deleteSourceReference: (id: string, sourceReferenceId: string) => void;
   reorderSourceReferences: (id: string, sourceReferenceIds: string[]) => void;
-  addProof: (id: string, data: Record<string, string>) => void;
+  addProof: (id: string, data: Record<string, string>, onSuccess?: () => void) => void;
   deleteProof: (id: string, proofId: string) => void;
-  addArtifact: (id: string, data: Record<string, string>) => void;
+  addArtifact: (id: string, data: Record<string, string>, onSuccess?: () => void) => void;
   deleteArtifact: (id: string, artifactId: string) => void;
   answerQuestions: (id: string, answers: Array<{ questionId: string; answer: string }>) => void;
   withdrawQuestion: (id: string, questionId: string) => void;
@@ -450,7 +488,17 @@ export function createTaskfoldProjectUiState(): TaskfoldProjectUiState {
     dragOverColumnId: null,
     quickAddColumnId: null,
     cardActivityTab: "comments",
+    cardDetailHistory: [],
+    cardCommentDraft: "",
     cardMenuOpen: false,
+    editingSourceReferenceId: null,
+    addingSourceReference: false,
+    addingProof: false,
+    addingArtifact: false,
+    editingDelivery: false,
+    cardBlockFormOpen: false,
+    addingCardRelation: false,
+    cardImagePreview: null,
     columnMenuId: null,
     collapsedCardIds: new Set(),
     focusRequirementId: null,
@@ -477,6 +525,7 @@ export function createTaskfoldProjectUiState(): TaskfoldProjectUiState {
     agentActionBusy: false,
     agentActionFeedback: null,
     agentActionError: null,
+    pendingCardFields: {},
   };
 }
 
@@ -617,6 +666,48 @@ function documentTypeLabel(type: TaskfoldProjectDocumentType): string {
   return t(`taskfoldProject.type${key}`);
 }
 
+function documentTargetLabel(type: TaskfoldProjectDocumentType): string {
+  switch (type) {
+    case "path":
+      return t("taskfoldProject.documentTarget");
+    case "link":
+      return t("taskfoldProject.documentTargetLink");
+    case "secret_ref":
+      return t("taskfoldProject.documentTargetSecretRef");
+    case "markdown":
+    case "json":
+    default:
+      return t("taskfoldProject.documentTargetGeneric");
+  }
+}
+
+function documentTargetPlaceholder(type: TaskfoldProjectDocumentType): string {
+  switch (type) {
+    case "path":
+      return t("taskfoldProject.documentTargetPlaceholderPath");
+    case "link":
+      return t("taskfoldProject.documentTargetPlaceholderLink");
+    case "secret_ref":
+      return t("taskfoldProject.documentTargetPlaceholderSecretRef");
+    case "markdown":
+    case "json":
+    default:
+      return t("taskfoldProject.documentTargetPlaceholderOptional");
+  }
+}
+
+function formatJsonDocumentContent(raw: string | undefined): string {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed) {
+    return "";
+  }
+  try {
+    return JSON.stringify(JSON.parse(trimmed), null, 2);
+  } catch {
+    return raw ?? "";
+  }
+}
+
 function documentSourceLabel(source: TaskfoldProjectDocumentSource): string {
   return t(`taskfoldProject.source${source === "ai_system" ? "AiSystem" : "Project"}`);
 }
@@ -644,11 +735,47 @@ function projectCardCount(project: TaskfoldBoardSummary): number {
   return project.active;
 }
 
-function readForm(event: SubmitEvent): Record<string, string> {
-  const form = event.currentTarget as HTMLFormElement;
+function readFormElement(form: HTMLFormElement): Record<string, string> {
   return Object.fromEntries(
     [...new FormData(form).entries()].map(([key, value]) => [key, String(value)]),
   );
+}
+
+function readForm(event: SubmitEvent): Record<string, string> {
+  return readFormElement(event.currentTarget as HTMLFormElement);
+}
+
+type UploadAwareEditor = HTMLElement & {
+  uploading?: boolean;
+  waitForUploads?: () => Promise<void>;
+};
+
+function submitAfterPendingUploads(
+  event: SubmitEvent,
+  onReady: (form: HTMLFormElement) => void,
+): void {
+  event.preventDefault();
+  const form = event.currentTarget as HTMLFormElement;
+  if (form.dataset.tfSubmitting === "true") {
+    return;
+  }
+  const pending = [...form.querySelectorAll<UploadAwareEditor>("taskfold-markdown-editor")].filter(
+    (editor) => editor.uploading && typeof editor.waitForUploads === "function",
+  );
+  if (pending.length === 0) {
+    onReady(form);
+    return;
+  }
+  form.dataset.tfSubmitting = "true";
+  void Promise.all(pending.map((editor) => editor.waitForUploads!()))
+    .finally(() => {
+      delete form.dataset.tfSubmitting;
+    })
+    .then(() => {
+      if (form.isConnected) {
+        onReady(form);
+      }
+    });
 }
 
 function setProjectCreateMode(event: Event): void {
@@ -1297,7 +1424,16 @@ function renderCard(
         ${mark ? renderCardMark(card, mark, controller.locale) : nothing}
         ${renderQuestionBadge(card)}
         ${renderDeliveryCheckBadge(controller, card, cardPhase(card, registry))}
-        ${card.notes ? html`<span class="taskfold-project__card-notes" title=${plainTextFromMarkdown(card.notes)}>${plainTextFromMarkdown(card.notes)}</span>` : nothing}
+        ${card.notes
+          ? (() => {
+              const summary = markdownSummaryText(card.notes);
+              if (!summary) {
+                return nothing;
+              }
+              const tooltip = summary.length > 160 ? `${summary.slice(0, 159)}…` : summary;
+              return html`<span class="taskfold-project__card-notes" title=${tooltip}>${summary}</span>`;
+            })()
+          : nothing}
         ${renderCardLabels(card.labels)}
         ${card.delivery
           ? html`
@@ -2432,8 +2568,9 @@ function renderDocumentIndex(
                             ? "tf-is-hidden"
                             : ""} ${document.id === state.selectedDocumentId ? "tf-is-selected" : ""}"
                           type="button"
-                          title=${documentPathLabel(document.target, workspacePath) ??
-                          documentTypeLabel(document.type)}
+                          title=${(document.type === "path"
+                            ? documentPathLabel(document.target, workspacePath)
+                            : document.target) ?? documentTypeLabel(document.type)}
                           @click=${() => controller.openDocument(document.id)}
                         >
                           ${document.title}
@@ -2537,6 +2674,88 @@ function renderDocuments(controller: TaskfoldProjectViewController) {
   `;
 }
 
+function renderDocumentPreviewBody(
+  controller: TaskfoldProjectViewController,
+  document: TaskfoldProjectDocument,
+  content: string,
+) {
+  if (document.type === "link") {
+    const target = document.target?.trim() ?? "";
+    const safeHref = /^https?:\/\//i.test(target) ? target : undefined;
+    if (!document.summary && !target) {
+      return html`<p class="taskfold-project__document-reader-message">${t(
+        "taskfoldProject.noDocumentContent",
+      )}</p>`;
+    }
+    return html`
+      <div class="taskfold-project__document-meta-preview">
+        ${document.summary
+          ? html`<p class="taskfold-project__document-summary">${document.summary}</p>`
+          : nothing}
+        ${safeHref
+          ? html`
+              <p class="taskfold-project__document-link-row">
+                <a
+                  class="taskfold-project__document-link"
+                  href=${safeHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >${safeHref}</a>
+              </p>
+            `
+          : target
+            ? html`<p class="taskfold-project__document-link-row"><code>${target}</code></p>`
+            : nothing}
+      </div>
+    `;
+  }
+  if (document.type === "json") {
+    const formatted = formatJsonDocumentContent(document.content);
+    if (!document.summary && !formatted) {
+      return html`<p class="taskfold-project__document-reader-message">${t(
+        "taskfoldProject.noDocumentContent",
+      )}</p>`;
+    }
+    return html`
+      <div class="taskfold-project__document-meta-preview">
+        ${document.summary
+          ? html`<p class="taskfold-project__document-summary">${document.summary}</p>`
+          : nothing}
+        ${formatted
+          ? html`<pre class="taskfold-project__document-code"><code>${formatted}</code></pre>`
+          : nothing}
+      </div>
+    `;
+  }
+  if (document.type === "secret_ref") {
+    const target = document.target?.trim() ?? "";
+    if (!document.summary && !target) {
+      return html`<p class="taskfold-project__document-reader-message">${t(
+        "taskfoldProject.noDocumentContent",
+      )}</p>`;
+    }
+    return html`
+      <div class="taskfold-project__document-meta-preview">
+        ${document.summary
+          ? html`<p class="taskfold-project__document-summary">${document.summary}</p>`
+          : nothing}
+        ${target
+          ? html`
+              <div class="taskfold-project__document-secret-ref">
+                <span>${t("taskfoldProject.secretRefKey")}</span>
+                <code>${target}</code>
+              </div>
+            `
+          : nothing}
+      </div>
+    `;
+  }
+  return html`<article
+    class="taskfold-markdown"
+    ${hydrateMarkdownImages((ref) => controller.documentImages.resolve(document.id, ref))}
+  >${renderTaskfoldMarkdown(content, { documentImages: true })}</article>`;
+}
+
 function renderDocumentPreview(controller: TaskfoldProjectViewController) {
   const { state } = controller;
   const document =
@@ -2562,10 +2781,13 @@ function renderDocumentPreview(controller: TaskfoldProjectViewController) {
   );
   const moveUp = reorderVisibleItemIds(sectionDocuments, sameSourceDocuments, document.id, -1);
   const moveDown = reorderVisibleItemIds(sectionDocuments, sameSourceDocuments, document.id, 1);
-  const displayPath = documentPathLabel(
-    preview?.path ?? document.target,
-    state.project?.board.defaultWorkspace?.path,
-  );
+  const displayPath =
+    document.type === "path"
+      ? documentPathLabel(
+          preview?.path ?? document.target,
+          state.project?.board.defaultWorkspace?.path,
+        )
+      : document.target;
   return html`
     <section class="taskfold-project__document-reader">
       <header>
@@ -2704,15 +2926,89 @@ function renderDocumentPreview(controller: TaskfoldProjectViewController) {
             : state.documentPreviewError
               ? html`<p class="taskfold-project__document-reader-message tf-is-error">${state.documentPreviewError}</p>`
             : preview
-              ? html`<article
-                  class="taskfold-markdown"
-                  ${hydrateMarkdownImages((ref) => controller.documentImages.resolve(document.id, ref))}
-                >${renderTaskfoldMarkdown(content, { documentImages: true })}</article>`
+              ? renderDocumentPreviewBody(controller, document, content)
               : html`<p class="taskfold-project__document-reader-message">${t(
                   "taskfoldProject.noDocumentContent",
                 )}</p>`}
     </section>
   `;
+}
+
+/** 卡片详情内跳转到另一张卡，优先走控制器的历史栈与未保存保护。 */
+function openDetailCard(controller: TaskfoldProjectViewController, cardId: string) {
+  if (controller.navigateCardDetail) {
+    controller.navigateCardDetail(cardId);
+    return;
+  }
+  const currentId =
+    controller.state.modal?.kind === "card-detail" ? controller.state.modal.cardId : undefined;
+  if (currentId && currentId !== cardId) {
+    controller.state.cardDetailHistory = [...controller.state.cardDetailHistory, currentId];
+  }
+  controller.openModal({ kind: "card-detail", cardId });
+}
+
+function navigateDetailBack(controller: TaskfoldProjectViewController) {
+  if (controller.navigateCardDetailBack) {
+    controller.navigateCardDetailBack();
+    return;
+  }
+  const history = controller.state.cardDetailHistory;
+  if (history.length === 0) {
+    return;
+  }
+  const targetId = history[history.length - 1]!;
+  controller.state.cardDetailHistory = history.slice(0, -1);
+  controller.openModal({ kind: "card-detail", cardId: targetId });
+}
+
+function closeDetailModal(controller: TaskfoldProjectViewController) {
+  if (controller.requestCloseModal) {
+    controller.requestCloseModal();
+    return;
+  }
+  controller.closeModal();
+}
+
+function isSafeHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function formatDetailTime(at: number | undefined, locale: TaskfoldLocale): string {
+  if (!at || !Number.isFinite(at) || at <= 0) {
+    return "";
+  }
+  return new Date(at).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" });
+}
+
+function openCardImageLightbox(controller: TaskfoldProjectViewController, event: MouseEvent) {
+  const target = event.target as Element | null;
+  const img = target?.closest("img");
+  if (!img || !(img instanceof HTMLImageElement)) {
+    return;
+  }
+  const src = img.getAttribute("src") ?? "";
+  if (!src || img.dataset.state === "error" || img.dataset.state === "blocked") {
+    return;
+  }
+  const scope = img.closest(".taskfold-project__detail-panel") ?? img.closest(".taskfold-markdown") ?? img.parentElement;
+  const allImages = scope
+    ? [...scope.querySelectorAll<HTMLImageElement>(".taskfold-markdown img[src]")].filter(
+        (candidate) => candidate.dataset.state !== "error" && candidate.dataset.state !== "blocked",
+      )
+    : [img];
+  const items = allImages.map((candidate) => ({
+    src: candidate.getAttribute("src") ?? "",
+    alt: candidate.getAttribute("alt") ?? "",
+  }));
+  const index = Math.max(0, allImages.indexOf(img));
+  controller.state.cardImagePreview = { items, index };
+  controller.requestUpdate();
 }
 
 /**
@@ -2733,38 +3029,54 @@ function renderCardFlow(controller: TaskfoldProjectViewController, card: Taskfol
   }
   const locked = isArchivedCard(card) || Boolean(project.board.archivedAt) || !controller.connected || controller.state.busy;
   const finished = registry.isTerminal(card.status);
-  const canPromote = phase === "todo" || phase === "triage";
+  const canPromote = controller.executionEnabled && (phase === "todo" || phase === "triage");
   return html`
     <div class="taskfold-project__detail-field taskfold-project__flow">
-      <span>${t("taskfoldProject.flow.title")}</span>
-      ${mark ? renderCardMark(card, mark, controller.locale) : nothing}
-      ${phase === "blocked" && card.metadata?.blocked?.reason
-        ? html`<small>${card.metadata.blocked.reason}</small>`
+      ${mark
+        ? html`
+            <span>${t("taskfoldProject.flow.title")}</span>
+            ${renderCardMark(card, mark, controller.locale)}
+            ${phase === "blocked" && card.metadata?.blocked?.reason
+              ? html`<small>${card.metadata.blocked.reason}</small>`
+              : nothing}
+          `
         : nothing}
       ${flow && !locked
         ? html`
-            ${phase === "blocked"
-              ? html`<button class="tf-btn" type="button" @click=${() => controller.unblockCard(card.id)}>${t("taskfoldProject.flow.unblock")}</button>`
-              : nothing}
-            ${canPromote
-              ? html`<button class="tf-btn" type="button" title=${t("taskfoldProject.flow.promoteHelp")}
-                  @click=${() => controller.promoteCard(card.id)}>${t("taskfoldProject.flow.promote")}</button>`
-              : nothing}
-            ${phase !== "blocked" && !finished
+            <div class="taskfold-project__flow-actions">
+              ${phase === "blocked"
+                ? html`<button class="tf-btn" type="button" @click=${() => controller.unblockCard(card.id)}>${t("taskfoldProject.flow.unblock")}</button>`
+                : nothing}
+              ${canPromote
+                ? html`<button class="tf-btn" type="button" title=${t("taskfoldProject.flow.promoteHelp")}
+                    @click=${() => controller.promoteCard(card.id)}>${t("taskfoldProject.flow.promote")}</button>`
+                : nothing}
+              ${phase !== "blocked" && !finished && !controller.state.cardBlockFormOpen
+                ? html`<button class="tf-btn" type="button" @click=${() => {
+                    controller.state.cardBlockFormOpen = true;
+                    controller.requestUpdate();
+                  }}>${t("taskfoldProject.flow.block")}</button>`
+                : nothing}
+            </div>
+            ${phase !== "blocked" && !finished && controller.state.cardBlockFormOpen
               ? html`
-                  <details class="taskfold-project__flow-block">
-                    <summary>${t("taskfoldProject.flow.block")}</summary>
-                    <form
-                      @submit=${(event: SubmitEvent) => {
-                        event.preventDefault();
-                        controller.blockCard(card.id, readForm(event).reason ?? "");
-                      }}
-                    >
-                      <input name="reason" type="text" maxlength="400" placeholder=${t("taskfoldProject.flow.blockReason")}
-                        aria-label=${t("taskfoldProject.flow.blockReason")} />
+                  <form
+                    class="taskfold-project__flow-block-form"
+                    @submit=${(event: SubmitEvent) => {
+                      event.preventDefault();
+                      controller.blockCard(card.id, readForm(event).reason ?? "");
+                    }}
+                  >
+                    <input name="reason" type="text" maxlength="400" placeholder=${t("taskfoldProject.flow.blockReason")}
+                      aria-label=${t("taskfoldProject.flow.blockReason")} />
+                    <div class="taskfold-project__inline-actions">
                       <button class="tf-btn" type="submit">${t("taskfoldProject.flow.blockConfirm")}</button>
-                    </form>
-                  </details>
+                      <button class="tf-btn" type="button" @click=${() => {
+                        controller.state.cardBlockFormOpen = false;
+                        controller.requestUpdate();
+                      }}>${t("common.cancel")}</button>
+                    </div>
+                  </form>
                 `
               : nothing}
           `
@@ -2786,12 +3098,18 @@ function describeCardEvent(event: TaskfoldEvent, registry: TaskfoldStatusRegistr
   return text === key ? t("taskfoldProject.event.other") : text;
 }
 
-function renderCardActivity(controller: TaskfoldProjectViewController, card: TaskfoldCard) {
+function renderCardActivity(
+  controller: TaskfoldProjectViewController,
+  card: TaskfoldCard,
+  locked: boolean,
+) {
   const { state } = controller;
   const tab = state.cardActivityTab;
   const comments = cardComments(card);
   const timeline = buildCardTimeline(card);
   const formatTime = (at: number) => new Date(at).toLocaleString(controller.locale);
+  const draftLength = state.cardCommentDraft.trim().length;
+  const overLimit = draftLength > MAX_COMMENT_LENGTH;
   const setTab = (next: TaskfoldProjectUiState["cardActivityTab"]) => {
     state.cardActivityTab = next;
     controller.requestUpdate();
@@ -2819,24 +3137,50 @@ function renderCardActivity(controller: TaskfoldProjectViewController, card: Tas
             <form
               class="taskfold-project__comment-form"
               @submit=${(event: SubmitEvent) => {
-                event.preventDefault();
-                const form = event.currentTarget as HTMLFormElement;
-                const body = readForm(event).body ?? "";
-                if (body.trim() && !state.busy) {
-                  controller.addCardComment(card.id, body);
-                  form.reset();
-                }
+                submitAfterPendingUploads(event, (form) => {
+                  if (locked) {
+                    return;
+                  }
+                  const body = readFormElement(form).body ?? "";
+                  const trimmed = body.trim();
+                  if (trimmed && trimmed.length <= MAX_COMMENT_LENGTH && !state.busy) {
+                    controller.addCardComment(card.id, body, () => {
+                      state.cardCommentDraft = "";
+                      form.reset();
+                    });
+                  }
+                });
               }}
             >
               <taskfold-markdown-editor
                 name="body"
+                ?disabled=${locked}
                 placeholder=${t("taskfoldProject.commentPlaceholder")}
                 .uploadImage=${(file: File) => controller.cardImages.upload(card.id, file)}
                 .resolveImage=${controller.cardImages.resolve}
+                @markdown-change=${(event: CustomEvent<string>) => {
+                  state.cardCommentDraft = event.detail;
+                  controller.requestUpdate();
+                }}
               ></taskfold-markdown-editor>
-              <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${state.busy}>
-                ${t("taskfoldProject.addComment")}
-              </button>
+              <div class="taskfold-project__comment-footer">
+                ${draftLength > 0
+                  ? html`<small class=${overLimit ? "tf-is-over-limit" : ""}>
+                      ${overLimit
+                        ? t("taskfoldProject.commentTooLong", {
+                            count: String(draftLength),
+                            max: String(MAX_COMMENT_LENGTH),
+                          })
+                        : t("taskfoldProject.commentLengthLimit", {
+                            count: String(draftLength),
+                            max: String(MAX_COMMENT_LENGTH),
+                          })}
+                    </small>`
+                  : html`<span></span>`}
+                <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${locked || overLimit}>
+                  ${t("taskfoldProject.addComment")}
+                </button>
+              </div>
             </form>
             ${comments.length
               ? html`<ul class="taskfold-project__timeline">
@@ -2844,7 +3188,11 @@ function renderCardActivity(controller: TaskfoldProjectViewController, card: Tas
                     (comment) => html`
                       <li>
                         <time>${formatTime(comment.createdAt)}</time>
-                        <article class="taskfold-markdown" ${hydrateMarkdownImages(controller.cardImages.resolve)}>${renderTaskfoldMarkdown(comment.body)}</article>
+                        <article
+                          class="taskfold-markdown"
+                          ${hydrateMarkdownImages(controller.cardImages.resolve)}
+                          @click=${(event: MouseEvent) => openCardImageLightbox(controller, event)}
+                        >${renderTaskfoldMarkdown(comment.body)}</article>
                       </li>
                     `,
                   )}
@@ -2858,7 +3206,7 @@ function renderCardActivity(controller: TaskfoldProjectViewController, card: Tas
                   <li>
                     <time>${formatTime(entry.at)}</time>
                     ${entry.type === "comment"
-                      ? html`<span>${t("taskfoldProject.eventComment")}：${entry.body}</span>`
+                      ? html`<span>${t("taskfoldProject.eventComment")}：${markdownSummaryText(entry.body) || t("taskfoldProject.commentImageSummary")}</span>`
                       : html`<span>${describeCardEvent(entry.event, statusRegistryOf(state.project))}</span>`}
                   </li>
                 `,
@@ -2873,13 +3221,14 @@ function renderCardLabelEditor(
   controller: TaskfoldProjectViewController,
   card: TaskfoldCard,
   disabled: boolean,
+  structuralLocked: boolean,
 ) {
   return html`
     <div class="taskfold-project__label-editor">
       ${card.labels.map(
         (label) => html`
-          <span class="taskfold-project__label tf-label-${labelColorIndex(label)}">
-            ${label}
+          <span class="taskfold-project__label tf-label-${labelColorIndex(label)}" title=${label}>
+            <span class="taskfold-project__label-text">${label}</span>
             <button
               type="button"
               class="taskfold-project__label-remove"
@@ -2894,12 +3243,16 @@ function renderCardLabelEditor(
       <input
         placeholder=${t("taskfoldProject.addLabelPlaceholder")}
         aria-label=${t("taskfoldProject.labels")}
-        ?disabled=${disabled}
+        ?disabled=${structuralLocked}
+        aria-busy=${controller.state.busy ? "true" : nothing}
         @keydown=${(event: KeyboardEvent) => {
           if (event.key !== "Enter" || event.isComposing) {
             return;
           }
           event.preventDefault();
+          if (structuralLocked || controller.state.busy) {
+            return;
+          }
           const input = event.currentTarget as HTMLInputElement;
           const value = input.value.trim();
           if (value && !card.labels.includes(value)) {
@@ -2908,6 +3261,178 @@ function renderCardLabelEditor(
           input.value = "";
         }}
       />
+    </div>
+  `;
+}
+
+function renderCardRelationsSection(
+  controller: TaskfoldProjectViewController,
+  card: TaskfoldCard,
+  project: TaskfoldProjectView,
+  locked: boolean,
+) {
+  const { state } = controller;
+  const cardsById = new Map(project.cards.map((candidate) => [candidate.id, candidate] as const));
+  const edges = collectCardFlowEdges(project.cards).filter(
+    (edge) => edge.source === card.id || edge.target === card.id,
+  );
+  const candidates = project.cards.filter(
+    (candidate) => !isArchivedCard(candidate) && candidate.id !== card.id,
+  );
+  const describeEdge = (edge: (typeof edges)[number]) => {
+    if (edge.relation === "parent") {
+      return edge.target === card.id
+        ? { label: t("taskfoldProject.relationParent"), peerId: edge.source }
+        : { label: t("taskfoldProject.relationChild"), peerId: edge.target };
+    }
+    if (edge.relation === "blocks") {
+      return edge.target === card.id
+        ? { label: t("taskfoldProject.relationBlockedBy"), peerId: edge.source }
+        : { label: t("taskfoldProject.relationBlocks"), peerId: edge.target };
+    }
+    const peerId = edge.source === card.id ? edge.target : edge.source;
+    return { label: t("taskfoldProject.relationRelatesTo"), peerId };
+  };
+  return html`
+    <div class="taskfold-project__detail-field taskfold-project__relations">
+      <div class="taskfold-project__relations-header">
+        <span>${t("taskfoldProject.cardRelations")}</span>
+        ${!locked && candidates.length
+          ? html`
+              <button
+                type="button"
+                class="taskfold-project__text-action"
+                data-taskfold-action="toggle-add-relation"
+                @click=${() => {
+                  state.addingCardRelation = !state.addingCardRelation;
+                  controller.requestUpdate();
+                }}
+              >${state.addingCardRelation ? t("common.cancel") : `+ ${t("taskfoldProject.graphAddRelation")}`}</button>
+            `
+          : nothing}
+      </div>
+      ${edges.length
+        ? html`
+            <ul class="taskfold-project__relation-list">
+              ${edges.map((edge) => {
+                const info = describeEdge(edge);
+                const peer = cardsById.get(info.peerId);
+                const peerLabel = peer
+                  ? `${peer.displayId ? `${peer.displayId} ` : ""}${peer.title}`
+                  : info.peerId;
+                return html`
+                  <li class="taskfold-project__relation-item">
+                    <small class="taskfold-project__relation-kind">${info.label}</small>
+                    ${peer
+                      ? html`<button
+                          type="button"
+                          class="taskfold-project__relation-link"
+                          title=${peerLabel}
+                          @click=${() => openDetailCard(controller, peer.id)}
+                        >${peerLabel}</button>`
+                      : html`<span class="taskfold-project__relation-missing">${peerLabel}</span>`}
+                    ${!locked
+                      ? html`
+                          <button
+                            type="button"
+                            class="taskfold-project__label-remove"
+                            aria-label=${t("taskfoldProject.graphRemoveRelation")}
+                            title=${t("taskfoldProject.graphRemoveRelation")}
+                            @click=${() =>
+                              controller.deleteGraphRelation(
+                                edge.source,
+                                edge.target,
+                                edge.relation as Exclude<GraphRelation, "contains">,
+                              )}
+                          >&times;</button>
+                        `
+                      : nothing}
+                  </li>
+                `;
+              })}
+            </ul>
+          `
+        : html`<small class="taskfold-project__detail-empty">${t("taskfoldProject.noRelations")}</small>`}
+      ${state.addingCardRelation && !locked && candidates.length
+        ? html`
+            <form
+              class="taskfold-project__relation-form"
+              @submit=${(event: SubmitEvent) => {
+                event.preventDefault();
+                const data = readForm(event);
+                const targetId = data.targetId;
+                const mode = data.mode;
+                if (!targetId || !mode) {
+                  return;
+                }
+                if (mode === "depends_on") {
+                  controller.createGraphRelation(targetId, card.id, "parent");
+                } else if (mode === "blocked_by") {
+                  controller.createGraphRelation(targetId, card.id, "blocks");
+                } else if (mode === "blocks") {
+                  controller.createGraphRelation(card.id, targetId, "blocks");
+                } else {
+                  controller.createGraphRelation(card.id, targetId, "relates_to");
+                }
+                state.addingCardRelation = false;
+              }}
+            >
+              <select name="mode" aria-label=${t("taskfoldProject.graphRelation")}>
+                <option value="depends_on">${t("taskfoldProject.relationParent")}</option>
+                <option value="blocked_by">${t("taskfoldProject.relationBlockedBy")}</option>
+                <option value="blocks">${t("taskfoldProject.relationBlocks")}</option>
+                <option value="relates_to">${t("taskfoldProject.relationRelatesTo")}</option>
+              </select>
+              <select name="targetId" aria-label=${t("taskfoldProject.graphRelationTarget")} required>
+                <option value="">${t("taskfoldProject.graphRelationTarget")}</option>
+                ${candidates.map(
+                  (candidate) =>
+                    html`<option value=${candidate.id}>${candidate.displayId ? `${candidate.displayId} · ` : ""}${candidate.title}</option>`,
+                )}
+              </select>
+              <button class="tf-btn" type="submit">${t("taskfoldProject.graphAddRelation")}</button>
+            </form>
+          `
+        : nothing}
+    </div>
+  `;
+}
+
+function renderCardMeta(controller: TaskfoldProjectViewController, card: TaskfoldCard) {
+  const claim = card.metadata?.claim;
+  const claimActive = Boolean(claim && (!claim.expiresAt || claim.expiresAt > Date.now()));
+  const created = formatDetailTime(card.createdAt, controller.locale);
+  const updated = formatDetailTime(card.updatedAt, controller.locale);
+  return html`
+    <div class="taskfold-project__detail-meta">
+      <div class="taskfold-project__detail-field taskfold-project__detail-meta-row">
+        <span>${t("taskfoldProject.boardId")}</span>
+        <strong>${boardId(card)}</strong>
+      </div>
+      ${claimActive && claim
+        ? html`
+            <div class="taskfold-project__detail-field taskfold-project__detail-meta-row">
+              <span>${t("taskfoldProject.claimedBy")}</span>
+              <strong>${claim.ownerId}${claim.expiresAt ? ` (${t("taskfoldProject.claimExpiresAt", { time: formatDetailTime(claim.expiresAt, controller.locale) })})` : ""}</strong>
+            </div>
+          `
+        : nothing}
+      ${created
+        ? html`
+            <div class="taskfold-project__detail-field taskfold-project__detail-meta-row">
+              <span>${t("taskfoldProject.createdAt")}</span>
+              <strong>${created}</strong>
+            </div>
+          `
+        : nothing}
+      ${updated
+        ? html`
+            <div class="taskfold-project__detail-field taskfold-project__detail-meta-row">
+              <span>${t("taskfoldProject.updatedAt")}</span>
+              <strong>${updated}</strong>
+            </div>
+          `
+        : nothing}
     </div>
   `;
 }
@@ -2922,7 +3447,31 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
     (candidate) => candidate.id !== boardId(card) && !candidate.archivedAt,
   );
   const projectArchived = Boolean(project.board.archivedAt);
-  const locked = state.busy || projectArchived || isArchivedCard(card);
+  const archived = isArchivedCard(card);
+  const structuralLocked = projectArchived || archived;
+  const locked = state.busy || structuralLocked;
+  const tree = buildRequirementTreeIndex(project.cards);
+  const currentRequirementId = cardRequirementParentId(card) ?? "";
+  const excludedIds = new Set<string>([
+    card.id,
+    ...tree.descendantsOf(card.id).map((descendant) => descendant.id),
+  ]);
+  const requirementCandidates = project.cards.filter(
+    (candidate) => !isArchivedCard(candidate) && !excludedIds.has(candidate.id),
+  );
+  const assignees = [
+    ...new Set(
+      project.cards
+        .map((candidate) => candidate.agentId?.trim())
+        .filter((value): value is string => Boolean(value)),
+    ),
+  ].toSorted((left, right) => left.localeCompare(right));
+  const bridge = controller.agentBridgeCapabilities;
+  const hasBridge = Boolean(bridge && typeof bridge === "object");
+  const canDispatch = Boolean(bridge?.canDispatchSession);
+  const canAttach = Boolean(bridge?.canUpdateContext);
+  const requirement = isRequirementCard(card);
+  const showFooter = boardId(card) !== project.board.id || archived;
   const closeMenu = () => {
     if (state.cardMenuOpen) {
       state.cardMenuOpen = false;
@@ -2932,6 +3481,8 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
   return html`
     <div
       class="taskfold-project__modal-panel taskfold-project__detail-panel"
+      data-card-id=${card.id}
+      aria-labelledby="taskfold-detail-title"
       @click=${(event: Event) => {
         if (!(event.target as Element).closest("[data-card-menu]")) {
           closeMenu();
@@ -2939,9 +3490,32 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
       }}
     >
       <header>
-        <div>
-          <small>${boardName(project.board)}</small>
-          <h2>${t("taskfoldProject.details")}</h2>
+        <div class="taskfold-project__detail-header">
+          <div class="taskfold-project__detail-topline">
+            ${state.cardDetailHistory.length > 0
+              ? html`
+                  <button
+                    type="button"
+                    class="taskfold-project__detail-back"
+                    title=${t("taskfoldProject.backToPreviousCard")}
+                    @click=${() => navigateDetailBack(controller)}
+                  >&#8592; ${t("common.back")}</button>
+                `
+              : nothing}
+            <small>${boardName(project.board)}</small>
+            ${requirement
+              ? html`<span class="taskfold-project__kind-badge">${t("taskfoldProject.requirementKind")}</span>`
+              : nothing}
+            ${archived
+              ? html`<span class="taskfold-project__badge">${t("taskfoldProject.archived")}</span>`
+              : nothing}
+          </div>
+          <div class="taskfold-project__detail-heading">
+            ${card.displayId
+              ? html`<code class="taskfold-project__card-id">${card.displayId}</code>`
+              : nothing}
+            <h2 id="taskfold-detail-title">${card.title}</h2>
+          </div>
         </div>
         <div class="taskfold-project__detail-actions">
           <div class="taskfold-project__card-menu" data-card-menu>
@@ -2969,23 +3543,43 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
                         controller.duplicateCard(card.id);
                       }}
                     >${t("taskfoldProject.duplicateCard")}</button>
+                    ${controller.projectManagementEnabled && otherProjects.length
+                      ? html`
+                          <button
+                            type="button"
+                            role="menuitem"
+                            ?disabled=${locked}
+                            @click=${() => {
+                              closeMenu();
+                              controller.openModal({ kind: "move-project", cardId: card.id });
+                            }}
+                          >${t("taskfoldProject.moveToProject")}</button>
+                        `
+                      : nothing}
+                    <hr class="taskfold-project__menu-divider" />
                     <button
                       type="button"
                       role="menuitem"
                       class="is-danger"
-                      ?disabled=${isArchivedCard(card) ? state.busy || projectArchived : locked}
+                      ?disabled=${archived ? state.busy || projectArchived : locked}
                       @click=${() => {
                         closeMenu();
                         // 日常删除 = 移入回收站（可恢复）；已在回收站里的卡，这一项才是彻底删除（带确认框）。
-                        if (isArchivedCard(card)) controller.deleteCard(card.id);
+                        if (archived) controller.deleteCard(card.id);
                         else controller.archiveCard(card.id, true);
                       }}
-                    >${isArchivedCard(card) ? t("taskfoldProject.deleteForever") : t("taskfoldProject.archiveCard")}</button>
+                    >${archived ? t("taskfoldProject.deleteForever") : t("taskfoldProject.archiveCard")}</button>
                   </div>
                 `
               : nothing}
           </div>
-          <button class="taskfold-project__icon-button" type="button" aria-label=${t("common.close")} @click=${controller.closeModal}>&times;</button>
+          <button
+            class="taskfold-project__icon-button"
+            type="button"
+            aria-label=${t("common.close")}
+            title=${t("common.close")}
+            @click=${() => closeDetailModal(controller)}
+          >&times;</button>
         </div>
       </header>
       ${state.error ? html`<div class="tf-callout tf-danger" role="alert">${state.error}</div>` : nothing}
@@ -2995,22 +3589,51 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
           ${controller.cardEditingEnabled && state.cardDraft?.cardId === card.id
             ? renderCardEditForm(controller, state.cardDraft)
             : html`
-                <h3>${card.title}</h3>
                 ${card.notes
-                  ? html`<article class="taskfold-markdown taskfold-project__detail-notes" ${hydrateMarkdownImages(controller.cardImages.resolve)}>${renderTaskfoldMarkdown(card.notes)}</article>`
+                  ? html`<article
+                      class="taskfold-markdown taskfold-project__detail-notes"
+                      ${hydrateMarkdownImages(controller.cardImages.resolve)}
+                      @click=${(event: MouseEvent) => openCardImageLightbox(controller, event)}
+                    >${renderTaskfoldMarkdown(card.notes)}</article>`
                   : html`<p class="taskfold-project__detail-empty">${t("taskfoldProject.noNotes")}</p>`}
-                ${controller.cardEditingEnabled || controller.openCardFileEnabled || isRequirementCard(card)
+                ${controller.cardEditingEnabled || controller.openCardFileEnabled || requirement || hasBridge
                   ? html`
-                      <div class="taskfold-project__inline-actions">
+                      <div class="taskfold-project__inline-actions taskfold-project__detail-toolbar">
                         ${controller.cardEditingEnabled
                           ? html`
                               <button
                                 class="tf-btn"
                                 type="button"
                                 data-taskfold-action="edit-card"
-                                ?disabled=${state.busy}
+                                ?disabled=${locked}
                                 @click=${() => controller.startCardEdit(card.id)}
                               >${t("taskfoldProject.editCard")}</button>
+                            `
+                          : nothing}
+                        ${hasBridge && !requirement
+                          ? html`
+                              <button
+                                class="tf-btn"
+                                type="button"
+                                data-taskfold-action=${canDispatch ? "agent-dispatch" : "agent-copy-prompt"}
+                                ?disabled=${state.agentActionBusy || !controller.connected || (canDispatch && locked)}
+                                @click=${() => controller.dispatchCardToAgent?.(card.id)}
+                              >
+                                ${canDispatch
+                                  ? t("taskfoldProject.agentBridge.dispatchToNewChat")
+                                  : t("taskfoldProject.agentBridge.copyWorkerPrompt")}
+                              </button>
+                            `
+                          : nothing}
+                        ${hasBridge && canAttach
+                          ? html`
+                              <button
+                                class="tf-btn"
+                                type="button"
+                                data-taskfold-action="agent-attach-context"
+                                ?disabled=${state.agentActionBusy || !controller.connected}
+                                @click=${() => controller.attachCardContext?.(card.id)}
+                              >${t("taskfoldProject.agentBridge.attachToChatContext")}</button>
                             `
                           : nothing}
                         ${controller.openCardFileEnabled
@@ -3023,7 +3646,7 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
                               >${t("taskfoldProject.openCardFile")}</button>
                             `
                           : nothing}
-                        ${isRequirementCard(card)
+                        ${requirement
                           ? html`
                               <button
                                 class="tf-btn"
@@ -3036,29 +3659,50 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
                       </div>
                     `
                   : nothing}
+                ${hasBridge && requirement && !canAttach
+                  ? html`<p class="taskfold-project__detail-empty">${t("taskfoldProject.agentBridge.requirementHint")}</p>`
+                  : nothing}
+                ${hasBridge && state.agentActionBusy
+                  ? html`<p class="taskfold-project__detail-empty" role="status">${t("taskfoldProject.agentBridge.working")}</p>`
+                  : nothing}
+                ${hasBridge && state.agentActionFeedback
+                  ? html`<div class="tf-callout taskfold-project__agent-feedback" role="status">${state.agentActionFeedback}</div>`
+                  : nothing}
+                ${hasBridge && state.agentActionError
+                  ? html`<div class="tf-callout tf-danger" role="alert">${state.agentActionError}</div>`
+                  : nothing}
               `}
-          ${renderSubRequirements(controller, card)}
+          ${renderSubRequirements(controller, card, locked)}
           ${renderQuestionsSection(controller, card)}
+          ${renderCardActivity(controller, card, locked)}
           ${renderExecutionSection(controller, card)}
-          ${renderAntigravitySection(controller, card)}
-          ${renderDeliverySection(controller, card)}
+          ${renderAntigravitySessionsSection(controller, card)}
           ${renderDeliveryCheckSection(controller, card)}
-          ${renderSourceReferenceSection(controller, card)}
-          ${renderEvidenceSection(controller, card)}
-          ${renderCardActivity(controller, card)}
+          ${renderDeliverySection(controller, card, locked)}
+          ${renderSourceReferenceSection(controller, card, locked)}
+          ${renderEvidenceSection(controller, card, locked)}
         </div>
         <aside class="taskfold-project__detail-side">
+          ${(() => {
+            const pending = controller.state.pendingCardFields?.[card.id];
+            const displayStatus = pending?.status ?? card.status;
+            const displayPriority = pending?.priority ?? card.priority;
+            const displayAgent = pending?.agentId !== undefined ? pending.agentId : (card.agentId ?? "");
+            const displayMilestoneId = pending?.milestoneId !== undefined ? pending.milestoneId : (card.milestoneId ?? "");
+            const displayRequirementId = pending?.requirementId !== undefined ? pending.requirementId : currentRequirementId;
+            return html`
           <label>
             ${t("taskfoldProject.status")}
             <select
-              .value=${card.status}
+              .value=${displayStatus}
+              ?disabled=${structuralLocked}
               @change=${(event: Event) =>
                 controller.updateCardStatus(
                   card.id,
                   (event.currentTarget as HTMLSelectElement).value as TaskfoldStatus,
                 )}
             >
-              ${renderStatusOptions(card.status, statusRegistryOf(controller.state.project))}
+              ${renderStatusOptions(displayStatus, statusRegistryOf(controller.state.project))}
             </select>
           </label>
           ${renderApproveCompletion(controller, card, statusRegistryOf(controller.state.project))}
@@ -3066,23 +3710,24 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
           <label>
             ${t("taskfoldProject.priority")}
             <select
-              .value=${card.priority}
-              ?disabled=${locked}
+              .value=${displayPriority}
+              ?disabled=${structuralLocked}
               @change=${(event: Event) =>
                 controller.updateCardPriority(
                   card.id,
                   (event.currentTarget as HTMLSelectElement).value as TaskfoldPriority,
                 )}
             >
-              ${renderPriorityOptions(card.priority)}
+              ${renderPriorityOptions(displayPriority)}
             </select>
           </label>
           <label>
             ${t("taskfoldProject.assignee")}
             <input
-              .value=${card.agentId ?? ""}
+              list="taskfold-assignee-options"
+              .value=${displayAgent}
               placeholder=${t("taskfoldProject.unassigned")}
-              ?disabled=${locked}
+              ?disabled=${structuralLocked}
               @change=${(event: Event) => {
                 const value = (event.currentTarget as HTMLInputElement).value.trim();
                 if (value !== (card.agentId ?? "")) {
@@ -3090,75 +3735,92 @@ function renderCardDetail(controller: TaskfoldProjectViewController, card: Taskf
                 }
               }}
             />
+            <datalist id="taskfold-assignee-options">
+              ${assignees.map((agent) => html`<option value=${agent}></option>`)}
+            </datalist>
           </label>
           <label>
-            ${t("taskfoldProject.moveTo")}
+            ${t("taskfoldProject.milestone")}
             <select
-              ?disabled=${projectArchived}
+              .value=${displayMilestoneId}
+              ?disabled=${structuralLocked}
               @change=${(event: Event) =>
                 controller.moveCardMilestone(
                   card.id,
                   (event.currentTarget as HTMLSelectElement).value || undefined,
                 )}
             >
-              <option value="" ?selected=${!card.milestoneId}>${t("taskfoldProject.unassigned")}</option>
+              <option value="" ?selected=${!displayMilestoneId}>${t("taskfoldProject.unassigned")}</option>
               ${project.milestones
                 // 可选的是进行中的里程碑；卡片当前所在的里程碑即使已完成或归档也要列出，否则会误显示成「未归属」。
                 .filter((milestone) => milestone.state === "active" || milestone.id === card.milestoneId)
                 .map(
                   (milestone) =>
-                    html`<option value=${milestone.id} ?selected=${milestone.id === card.milestoneId}>${milestone.title}</option>`,
+                    html`<option value=${milestone.id} ?selected=${milestone.id === displayMilestoneId}>${milestone.title}</option>`,
                 )}
             </select>
           </label>
+          <label>
+            ${t("taskfoldProject.parentRequirement")}
+            <select
+              .value=${displayRequirementId}
+              ?disabled=${structuralLocked}
+              @change=${(event: Event) =>
+                controller.moveCardRequirement(
+                  card.id,
+                  (event.currentTarget as HTMLSelectElement).value || undefined,
+                )}
+            >
+              <option value="" ?selected=${!displayRequirementId}>${t("taskfoldProject.noRequirement")}</option>
+              ${requirementCandidates.map(
+                (candidate) =>
+                  html`<option value=${candidate.id} ?selected=${candidate.id === displayRequirementId}>${candidate.displayId ? `${candidate.displayId} · ` : ""}${candidate.title}</option>`,
+              )}
+            </select>
+          </label>
+            `;
+          })()}
           <div class="taskfold-project__detail-field">
             <span>${t("taskfoldProject.labels")}</span>
-            ${renderCardLabelEditor(controller, card, locked)}
+            ${renderCardLabelEditor(controller, card, locked, structuralLocked)}
           </div>
-          <div class="taskfold-project__detail-field">
-            <span>${t("taskfoldProject.title")}</span>
-            <strong>${boardId(card)}</strong>
-          </div>
-          ${controller.projectManagementEnabled && otherProjects.length
-            ? html`
-                <button
-                  class="tf-btn"
-                  type="button"
-                  ?disabled=${projectArchived}
-                  @click=${() => controller.openModal({ kind: "move-project", cardId: card.id })}
-                >
-                  ${t("taskfoldProject.moveToProject")}
-                </button>
-              `
-            : nothing}
+          ${renderCardRelationsSection(controller, card, project, locked)}
+          ${renderCardMeta(controller, card)}
         </aside>
       </div>
-      <footer>
-        ${boardId(card) !== project.board.id
-          ? html`
-              <button
-                class="tf-btn"
-                type="button"
-                @click=${() => {
-                  controller.closeModal();
-                  controller.selectProject(boardId(card));
-                }}
-              >
-                ${t("taskfoldProject.viewProject")}
-              </button>
-            `
-          : nothing}
-        <button
-          class="tf-btn"
-          type="button"
-          @click=${() => controller.archiveCard(card.id, !isArchivedCard(card))}
-        >
-          ${isArchivedCard(card) ? t("taskfoldProject.restoreCard") : t("taskfoldProject.archiveCard")}
-        </button>
-        <button class="tf-btn tf-btn--primary" type="button" @click=${controller.closeModal}>
-          ${t("taskfoldProject.close")}
-        </button>
-      </footer>
+      ${showFooter
+        ? html`
+            <footer>
+              ${boardId(card) !== project.board.id
+                ? html`
+                    <button
+                      class="tf-btn"
+                      type="button"
+                      @click=${() => {
+                        controller.closeModal();
+                        controller.selectProject(boardId(card));
+                      }}
+                    >
+                      ${t("taskfoldProject.viewProject")}
+                    </button>
+                  `
+                : nothing}
+              ${archived
+                ? html`
+                    <button
+                      class="tf-btn tf-btn--primary"
+                      type="button"
+                      ?disabled=${state.busy || projectArchived}
+                      @click=${() => controller.archiveCard(card.id, false)}
+                    >
+                      ${t("taskfoldProject.restoreCard")}
+                    </button>
+                  `
+                : nothing}
+            </footer>
+          `
+        : nothing}
+      ${renderCardLightbox(controller)}
     </div>
   `;
 }
@@ -3184,13 +3846,13 @@ function renderRequirementBreadcrumb(controller: TaskfoldProjectViewController, 
             <button
               type="button"
               title=${ancestor.title}
-              @click=${() => controller.openModal({ kind: "card-detail", cardId: ancestor.id })}
-            >${ancestor.title}</button>
+              @click=${() => openDetailCard(controller, ancestor.id)}
+            >${ancestor.displayId ? `${ancestor.displayId} ` : ""}${ancestor.title}</button>
             <span class="taskfold-project__breadcrumb-separator" aria-hidden="true">/</span>
           </span>
         `,
       )}
-      <span class="taskfold-project__breadcrumb-current">${card.title}</span>
+      <span class="taskfold-project__breadcrumb-current">${card.displayId ?? card.title}</span>
     </nav>
   `;
 }
@@ -3199,7 +3861,11 @@ function renderRequirementBreadcrumb(controller: TaskfoldProjectViewController, 
  * 「子需求」区（需求/24 §四 P3）：直接子项列表 + 每项自己的 x/y，点进去看那一张；标题上给这张
  * 卡的总进度（含全部后代，不含自己）。只在需求卡上渲染。
  */
-function renderSubRequirements(controller: TaskfoldProjectViewController, card: TaskfoldCard) {
+function renderSubRequirements(
+  controller: TaskfoldProjectViewController,
+  card: TaskfoldCard,
+  locked: boolean,
+) {
   const project = controller.state.project;
   if (!project || !isRequirementCard(card)) {
     return nothing;
@@ -3210,15 +3876,46 @@ function renderSubRequirements(controller: TaskfoldProjectViewController, card: 
   const children = tree.childrenOf(card.id);
   return html`
     <section class="taskfold-project__detail-section taskfold-project__sub-requirements">
-      <h3>
-        ${t("taskfoldProject.subRequirements")}
-        ${progress.total > 0
-          ? html`<small class="taskfold-project__progress">${t("taskfoldProject.requirementProgress", {
-              done: String(progress.done),
-              total: String(progress.total),
-            })}</small>`
+      <div class="taskfold-project__section-title-row">
+        <h3>
+          ${t("taskfoldProject.subRequirements")}
+          ${progress.total > 0
+            ? html`<small class="taskfold-project__progress">${t("taskfoldProject.requirementProgress", {
+                done: String(progress.done),
+                total: String(progress.total),
+              })}</small>`
+            : nothing}
+        </h3>
+        ${!locked
+          ? html`
+              <div class="taskfold-project__inline-actions">
+                <button
+                  type="button"
+                  class="taskfold-project__text-action"
+                  data-taskfold-action="new-child-task"
+                  @click=${() =>
+                    controller.openModal({
+                      kind: "card",
+                      requirementId: card.id,
+                      milestoneId: card.milestoneId,
+                    })}
+                >+ ${t("taskfoldProject.newSubTask")}</button>
+                <button
+                  type="button"
+                  class="taskfold-project__text-action"
+                  data-taskfold-action="new-child-requirement"
+                  @click=${() =>
+                    controller.openModal({
+                      kind: "card",
+                      cardKind: "requirement",
+                      requirementId: card.id,
+                      milestoneId: card.milestoneId,
+                    })}
+                >+ ${t("taskfoldProject.newSubRequirement")}</button>
+              </div>
+            `
           : nothing}
-      </h3>
+      </div>
       ${children.length
         ? html`
             <ul>
@@ -3228,8 +3925,8 @@ function renderSubRequirements(controller: TaskfoldProjectViewController, card: 
                   <li>
                     <button
                       type="button"
-                      @click=${() => controller.openModal({ kind: "card-detail", cardId: child.id })}
-                    >${child.title}</button>
+                      @click=${() => openDetailCard(controller, child.id)}
+                    >${child.displayId ? html`<code>${child.displayId}</code> ` : nothing}${child.title}</button>
                     <small>${statusLabel(displayStatusId(child, registry), registry, t)}</small>
                     ${isRequirementCard(child) && childProgress.total > 0
                       ? html`<small class="taskfold-project__progress">${childProgress.done}/${childProgress.total}</small>`
@@ -3249,9 +3946,23 @@ function renderCardEditForm(controller: TaskfoldProjectViewController, draft: Ta
   return html`
     <form
       class="taskfold-project__delivery-form taskfold-project__card-edit"
-      @submit=${(event: SubmitEvent) => {
+      @keydown=${(event: KeyboardEvent) => {
+        if (event.key !== "Escape" || event.isComposing) {
+          return;
+        }
         event.preventDefault();
-        controller.saveCardEdit();
+        event.stopPropagation();
+        const dirty = draft.title !== draft.base.title || draft.notes !== draft.base.notes;
+        if (!dirty) {
+          controller.cancelCardEdit();
+        } else {
+          controller.requestCancelCardEdit?.();
+        }
+      }}
+      @submit=${(event: SubmitEvent) => {
+        submitAfterPendingUploads(event, () => {
+          controller.saveCardEdit();
+        });
       }}
     >
       <label>
@@ -3300,10 +4011,10 @@ function renderExecutionSection(controller: TaskfoldProjectViewController, card:
   const projectArchived = Boolean(state.project?.board.archivedAt);
   if (isRequirementCard(card)) {
     return html`
-      <section class="taskfold-project__detail-section taskfold-project__execution-section">
-        <h3>${t("taskfoldProject.execution")}</h3>
+      <details class="taskfold-project__detail-section taskfold-project__execution-section">
+        <summary>${t("taskfoldProject.execution")}</summary>
         <p class="taskfold-project__detail-empty">${t("taskfoldProject.requirementExecutionDisabled")}</p>
-      </section>
+      </details>
     `;
   }
   const inspection = inspectionForCard(state, card.id);
@@ -3470,183 +4181,197 @@ function formatSessionTimestamp(createdAt: number, locale: TaskfoldLocale): stri
   });
 }
 
-function renderAntigravitySection(controller: TaskfoldProjectViewController, card: TaskfoldCard) {
+function renderAntigravitySessionsSection(controller: TaskfoldProjectViewController, card: TaskfoldCard) {
   const bridge = controller.agentBridgeCapabilities;
   if (!bridge || typeof bridge !== "object") {
     return nothing;
   }
   const { state } = controller;
-  const requirement = isRequirementCard(card);
-  const canDispatch = Boolean(bridge.canDispatchSession);
-  const canAttach = Boolean(bridge.canUpdateContext);
   const sessions = [...(state.cardSessionsByCardId[card.id] ?? [])].toSorted(
     (left, right) => right.createdAt - left.createdAt,
   );
-
   return html`
-    <section
+    <details
       class="taskfold-project__detail-section taskfold-project__agent-section"
       data-taskfold-section="antigravity"
+      ?open=${sessions.length > 0}
     >
-      <h3>${t("taskfoldProject.agentBridge.title")}</h3>
-      ${!requirement || canAttach
+      <summary>
+        ${t("taskfoldProject.agentBridge.sessionsTitle")}
+        ${sessions.length ? html` <small>${sessions.length}</small>` : nothing}
+      </summary>
+      ${sessions.length
         ? html`
-            <div class="taskfold-project__inline-actions taskfold-project__agent-actions">
-              ${!requirement
-                ? html`
+            <ul class="taskfold-project__agent-session-list">
+              ${sessions.map((session) => {
+                const timeLabel = formatSessionTimestamp(session.createdAt, controller.locale);
+                const meta = [timeLabel, session.surface].filter(Boolean).join(" · ");
+                return html`
+                  <li
+                    class="taskfold-project__agent-session-item"
+                    data-conversation-id=${session.conversationId}
+                  >
+                    <div class="taskfold-project__agent-session-info">
+                      <code
+                        class="taskfold-project__agent-session-id"
+                        title=${session.conversationId}
+                      >${shortConversationId(session.conversationId)}</code>
+                      ${meta
+                        ? html`<span class="taskfold-project__agent-session-meta">${meta}</span>`
+                        : nothing}
+                    </div>
                     <button
-                      class=${canDispatch ? "tf-btn tf-btn--primary" : "tf-btn"}
+                      class="tf-btn taskfold-project__agent-copy-link"
                       type="button"
-                      data-taskfold-action=${canDispatch ? "agent-dispatch" : "agent-copy-prompt"}
-                      ?disabled=${state.agentActionBusy || !controller.connected}
-                      @click=${() => controller.dispatchCardToAgent?.(card.id)}
-                    >
-                      ${canDispatch
-                        ? t("taskfoldProject.agentBridge.dispatchToNewChat")
-                        : t("taskfoldProject.agentBridge.copyWorkerPrompt")}
-                    </button>
-                  `
-                : nothing}
-              ${canAttach
-                ? html`
-                    <button
-                      class="tf-btn"
-                      type="button"
-                      data-taskfold-action="agent-attach-context"
-                      ?disabled=${state.agentActionBusy || !controller.connected}
-                      @click=${() => controller.attachCardContext?.(card.id)}
-                    >
-                      ${t("taskfoldProject.agentBridge.attachToChatContext")}
-                    </button>
-                  `
-                : nothing}
-            </div>
-          `
-        : nothing}
-      ${requirement
-        ? html`<p class="taskfold-project__detail-empty">${t("taskfoldProject.agentBridge.requirementHint")}</p>`
-        : nothing}
-      ${state.agentActionBusy
-        ? html`<p class="taskfold-project__detail-empty" role="status">${t("taskfoldProject.agentBridge.working")}</p>`
-        : nothing}
-      ${state.agentActionFeedback
-        ? html`<div class="tf-callout taskfold-project__agent-feedback" role="status">${state.agentActionFeedback}</div>`
-        : nothing}
-      ${state.agentActionError
-        ? html`<div class="tf-callout tf-danger" role="alert">${state.agentActionError}</div>`
-        : nothing}
-      <div class="taskfold-project__agent-sessions">
-        <h4>
-          ${t("taskfoldProject.agentBridge.sessionsTitle")}
-          ${sessions.length ? html` <small>${sessions.length}</small>` : nothing}
-        </h4>
-        ${sessions.length
-          ? html`
-              <ul class="taskfold-project__agent-session-list">
-                ${sessions.map((session) => {
-                  const timeLabel = formatSessionTimestamp(session.createdAt, controller.locale);
-                  const meta = [timeLabel, session.surface].filter(Boolean).join(" · ");
-                  return html`
-                    <li
-                      class="taskfold-project__agent-session-item"
+                      data-taskfold-action="copy-conversation-link"
                       data-conversation-id=${session.conversationId}
+                      @click=${() => controller.copyConversationLink?.(session.conversationId)}
                     >
-                      <div class="taskfold-project__agent-session-info">
-                        <code
-                          class="taskfold-project__agent-session-id"
-                          title=${session.conversationId}
-                        >${shortConversationId(session.conversationId)}</code>
-                        ${meta
-                          ? html`<span class="taskfold-project__agent-session-meta">${meta}</span>`
-                          : nothing}
-                      </div>
-                      <button
-                        class="tf-btn taskfold-project__agent-copy-link"
-                        type="button"
-                        data-taskfold-action="copy-conversation-link"
-                        data-conversation-id=${session.conversationId}
-                        @click=${() => controller.copyConversationLink?.(session.conversationId)}
-                      >
-                        ${t("taskfoldProject.agentBridge.copyLink")}
-                      </button>
-                    </li>
-                  `;
-                })}
-              </ul>
-            `
-          : html`<p class="taskfold-project__detail-empty">${t("taskfoldProject.agentBridge.noSessions")}</p>`}
-      </div>
-    </section>
-  `;
-}
-
-function renderDeliverySection(controller: TaskfoldProjectViewController, card: TaskfoldCard) {
-  const delivery = card.delivery;
-  return html`
-    <details class="taskfold-project__detail-section" ?open=${Boolean(delivery)}>
-      <summary>${t("taskfoldProject.deliveryFacts")}</summary>
-      <form
-        class="taskfold-project__delivery-form"
-        @input=${() => controller.beginDeliveryEdit(card.id, card.revision)}
-        @submit=${(event: SubmitEvent) => {
-          event.preventDefault();
-          controller.updateCardDelivery(card.id, readForm(event));
-        }}
-      >
-        <label>
-          ${t("taskfoldProject.deliveryObjective")}
-          <textarea name="objective" .value=${delivery?.objective ?? ""}></textarea>
-        </label>
-        <label>
-          ${t("taskfoldProject.deliverySummary")}
-          <textarea name="deliverySummary" .value=${delivery?.deliverySummary ?? ""}></textarea>
-        </label>
-        <label>
-          ${t("taskfoldProject.deliveryOpenItems")}
-          <textarea name="openItems" .value=${delivery?.openItems ?? ""}></textarea>
-        </label>
-        <div class="taskfold-project__modal-grid">
-          <label>
-            ${t("taskfoldProject.deliveryImplementation")}
-            <select name="implementationState">
-              ${renderDeliveryOptions(
-                IMPLEMENTATION_STATES,
-                delivery?.implementationState,
-                "implementation",
-              )}
-            </select>
-          </label>
-          <label>
-            ${t("taskfoldProject.deliveryVerification")}
-            <select name="verificationState">
-              ${renderDeliveryOptions(
-                VERIFICATION_STATES,
-                delivery?.verificationState,
-                "verification",
-              )}
-            </select>
-          </label>
-          <label>
-            ${t("taskfoldProject.deliveryRelease")}
-            <select name="releaseState">
-              ${renderDeliveryOptions(RELEASE_STATES, delivery?.releaseState, "release")}
-            </select>
-          </label>
-        </div>
-        <button class="tf-btn" type="submit" ?disabled=${controller.state.busy}>
-          ${t("taskfoldProject.saveDelivery")}
-        </button>
-      </form>
+                      ${t("taskfoldProject.agentBridge.copyLink")}
+                    </button>
+                  </li>
+                `;
+              })}
+            </ul>
+          `
+        : html`<p class="taskfold-project__detail-empty">${t("taskfoldProject.agentBridge.noSessions")}</p>`}
     </details>
   `;
 }
 
-function renderSourceReferenceSection(controller: TaskfoldProjectViewController, card: TaskfoldCard) {
+function renderDeliverySection(
+  controller: TaskfoldProjectViewController,
+  card: TaskfoldCard,
+  locked: boolean,
+) {
+  const { state } = controller;
+  const delivery = card.delivery;
+  const editing = state.editingDelivery || !delivery;
+  return html`
+    <details class="taskfold-project__detail-section" ?open=${Boolean(delivery) || state.editingDelivery}>
+      <summary>${t("taskfoldProject.deliveryFacts")}</summary>
+      ${delivery && !editing
+        ? html`
+            <div class="taskfold-project__delivery-summary">
+              <dl>
+                ${delivery.objective
+                  ? html`<div><dt>${t("taskfoldProject.deliveryObjective")}</dt><dd>${delivery.objective}</dd></div>`
+                  : nothing}
+                ${delivery.deliverySummary
+                  ? html`<div><dt>${t("taskfoldProject.deliverySummary")}</dt><dd>${delivery.deliverySummary}</dd></div>`
+                  : nothing}
+                ${delivery.openItems
+                  ? html`<div><dt>${t("taskfoldProject.deliveryOpenItems")}</dt><dd>${delivery.openItems}</dd></div>`
+                  : nothing}
+                <div>
+                  <dt>${t("taskfoldProject.deliveryImplementation")}</dt>
+                  <dd>${deliveryStateLabel("implementation", delivery.implementationState)}</dd>
+                </div>
+                <div>
+                  <dt>${t("taskfoldProject.deliveryVerification")}</dt>
+                  <dd>${deliveryStateLabel("verification", delivery.verificationState)}</dd>
+                </div>
+                <div>
+                  <dt>${t("taskfoldProject.deliveryRelease")}</dt>
+                  <dd>${deliveryStateLabel("release", delivery.releaseState)}</dd>
+                </div>
+              </dl>
+              ${!locked
+                ? html`
+                    <div class="taskfold-project__inline-actions">
+                      <button
+                        class="tf-btn"
+                        type="button"
+                        @click=${() => {
+                          state.editingDelivery = true;
+                          controller.requestUpdate();
+                        }}
+                      >${t("taskfoldProject.editDelivery")}</button>
+                    </div>
+                  `
+                : nothing}
+            </div>
+          `
+        : html`
+            <form
+              class="taskfold-project__delivery-form"
+              @input=${() => controller.beginDeliveryEdit(card.id, card.revision)}
+              @submit=${(event: SubmitEvent) => {
+                event.preventDefault();
+                if (locked) {
+                  return;
+                }
+                controller.updateCardDelivery(card.id, readForm(event));
+              }}
+            >
+              <label>
+                ${t("taskfoldProject.deliveryObjective")}
+                <textarea name="objective" ?disabled=${locked} .value=${delivery?.objective ?? ""}></textarea>
+              </label>
+              <label>
+                ${t("taskfoldProject.deliverySummary")}
+                <textarea name="deliverySummary" ?disabled=${locked} .value=${delivery?.deliverySummary ?? ""}></textarea>
+              </label>
+              <label>
+                ${t("taskfoldProject.deliveryOpenItems")}
+                <textarea name="openItems" ?disabled=${locked} .value=${delivery?.openItems ?? ""}></textarea>
+              </label>
+              <div class="taskfold-project__modal-grid">
+                <label>
+                  ${t("taskfoldProject.deliveryImplementation")}
+                  <select name="implementationState" .value=${delivery?.implementationState ?? ""} ?disabled=${locked}>
+                    ${renderDeliveryOptions(
+                      IMPLEMENTATION_STATES,
+                      delivery?.implementationState,
+                      "implementation",
+                    )}
+                  </select>
+                </label>
+                <label>
+                  ${t("taskfoldProject.deliveryVerification")}
+                  <select name="verificationState" .value=${delivery?.verificationState ?? ""} ?disabled=${locked}>
+                    ${renderDeliveryOptions(
+                      VERIFICATION_STATES,
+                      delivery?.verificationState,
+                      "verification",
+                    )}
+                  </select>
+                </label>
+                <label>
+                  ${t("taskfoldProject.deliveryRelease")}
+                  <select name="releaseState" .value=${delivery?.releaseState ?? ""} ?disabled=${locked}>
+                    ${renderDeliveryOptions(RELEASE_STATES, delivery?.releaseState, "release")}
+                  </select>
+                </label>
+              </div>
+              <div class="taskfold-project__inline-actions">
+                ${delivery
+                  ? html`<button class="tf-btn" type="button" @click=${() => {
+                      state.editingDelivery = false;
+                      controller.requestUpdate();
+                    }}>${t("common.cancel")}</button>`
+                  : nothing}
+                <button class="tf-btn" type="submit" ?disabled=${locked}>
+                  ${t("taskfoldProject.saveDelivery")}
+                </button>
+              </div>
+            </form>
+          `}
+    </details>
+  `;
+}
+
+function renderSourceReferenceSection(
+  controller: TaskfoldProjectViewController,
+  card: TaskfoldCard,
+  locked: boolean,
+) {
+  const { state } = controller;
   const references = [...(card.sourceReferences ?? [])].toSorted(
     (left, right) => left.position - right.position || left.createdAt - right.createdAt,
   );
   return html`
-    <details class="taskfold-project__detail-section" ?open=${references.length > 0}>
+    <details class="taskfold-project__detail-section" ?open=${references.length > 0 || state.addingSourceReference}>
       <summary>${t("taskfoldProject.sourceReferences")}${references.length ? html` <small>${references.length}</small>` : nothing}</summary>
       <div class="taskfold-project__detail-list">
         ${references.length
@@ -3670,67 +4395,128 @@ function renderSourceReferenceSection(controller: TaskfoldProjectViewController,
                       ...ids.slice(index + 2),
                     ]
                   : undefined;
+              if (state.editingSourceReferenceId === reference.id && !locked) {
+                return html`
+                  <form
+                    class="taskfold-project__source-reference"
+                    @submit=${(event: SubmitEvent) => {
+                      event.preventDefault();
+                      controller.updateSourceReference(card.id, readForm(event));
+                    }}
+                  >
+                    <input type="hidden" name="sourceReferenceId" value=${reference.id} />
+                    <input name="label" aria-label=${t("taskfoldProject.sourceReferenceLabel")} .value=${reference.label} required />
+                    <input name="target" aria-label=${t("taskfoldProject.sourceReferenceTarget")} .value=${reference.target} required />
+                    <input name="note" aria-label=${t("taskfoldProject.sourceReferenceNote")} .value=${reference.note ?? ""} />
+                    <div class="taskfold-project__inline-actions">
+                      <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${locked}>
+                        ${t("taskfoldProject.save")}
+                      </button>
+                      <button class="tf-btn" type="button" @click=${() => {
+                        state.editingSourceReferenceId = null;
+                        controller.requestUpdate();
+                      }}>${t("common.cancel")}</button>
+                    </div>
+                  </form>
+                `;
+              }
               return html`
-                <form
-                  class="taskfold-project__source-reference"
-                  @submit=${(event: SubmitEvent) => {
-                    event.preventDefault();
-                    controller.updateSourceReference(card.id, readForm(event));
-                  }}
-                >
-                  <input type="hidden" name="sourceReferenceId" value=${reference.id} />
-                  <input name="label" aria-label=${t("taskfoldProject.sourceReferenceLabel")} .value=${reference.label} required />
-                  <input name="target" aria-label=${t("taskfoldProject.sourceReferenceTarget")} .value=${reference.target} required />
-                  <input name="note" aria-label=${t("taskfoldProject.sourceReferenceNote")} .value=${reference.note ?? ""} />
-                  <div class="taskfold-project__inline-actions">
-                    <button class="tf-btn" type="submit" ?disabled=${controller.state.busy}>
-                      ${t("taskfoldProject.save")}
-                    </button>
-                    ${renderOrderControls({
-                      canMoveUp: Boolean(moveUp),
-                      canMoveDown: Boolean(moveDown),
-                      onMoveUp: () =>
-                        moveUp && controller.reorderSourceReferences(card.id, moveUp),
-                      onMoveDown: () =>
-                        moveDown && controller.reorderSourceReferences(card.id, moveDown),
-                    })}
-                    <button
-                      class="taskfold-project__icon-button"
-                      type="button"
-                      title=${t("common.delete")}
-                      @click=${() => controller.deleteSourceReference(card.id, reference.id)}
-                    >&times;</button>
+                <div class="taskfold-project__source-item">
+                  <div class="taskfold-project__source-main">
+                    <strong>${reference.label}</strong>
+                    ${isSafeHttpUrl(reference.target)
+                      ? html`<a href=${reference.target} target="_blank" rel="noopener noreferrer">${reference.target}</a>`
+                      : html`<code>${reference.target}</code>`}
+                    ${reference.note ? html`<small>${reference.note}</small>` : nothing}
                   </div>
-                </form>
+                  ${!locked
+                    ? html`
+                        <div class="taskfold-project__inline-actions">
+                          <button
+                            class="taskfold-project__text-action"
+                            type="button"
+                            @click=${() => {
+                              state.editingSourceReferenceId = reference.id;
+                              controller.requestUpdate();
+                            }}
+                          >${t("taskfoldProject.edit")}</button>
+                          ${renderOrderControls({
+                            canMoveUp: Boolean(moveUp),
+                            canMoveDown: Boolean(moveDown),
+                            onMoveUp: () =>
+                              moveUp && controller.reorderSourceReferences(card.id, moveUp),
+                            onMoveDown: () =>
+                              moveDown && controller.reorderSourceReferences(card.id, moveDown),
+                          })}
+                          <button
+                            class="taskfold-project__icon-button"
+                            type="button"
+                            title=${t("common.delete")}
+                            aria-label=${t("common.delete")}
+                            @click=${() => controller.deleteSourceReference(card.id, reference.id)}
+                          >&times;</button>
+                        </div>
+                      `
+                    : nothing}
+                </div>
               `;
             })
           : html`<p class="taskfold-project__detail-empty">${t(
               "taskfoldProject.noSourceReferences",
             )}</p>`}
       </div>
-      <form
-        class="taskfold-project__source-reference"
-        @submit=${(event: SubmitEvent) => {
-          event.preventDefault();
-          controller.createSourceReference(card.id, readForm(event));
-        }}
-      >
-        <input name="label" placeholder=${t("taskfoldProject.sourceReferenceLabel")} required />
-        <input name="target" placeholder=${t("taskfoldProject.sourceReferenceTarget")} required />
-        <input name="note" placeholder=${t("taskfoldProject.sourceReferenceNote")} />
-        <button class="tf-btn" type="submit" ?disabled=${controller.state.busy}>
-          ${t("taskfoldProject.addSourceReference")}
-        </button>
-      </form>
+      ${!locked
+        ? state.addingSourceReference
+          ? html`
+              <form
+                class="taskfold-project__source-reference"
+                @submit=${(event: SubmitEvent) => {
+                  event.preventDefault();
+                  const form = event.currentTarget as HTMLFormElement;
+                  controller.createSourceReference(card.id, readForm(event), () => form.reset());
+                }}
+              >
+                <input name="label" placeholder=${t("taskfoldProject.sourceReferenceLabel")} required />
+                <input name="target" placeholder=${t("taskfoldProject.sourceReferenceTarget")} required />
+                <input name="note" placeholder=${t("taskfoldProject.sourceReferenceNote")} />
+                <div class="taskfold-project__inline-actions">
+                  <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${locked}>
+                    ${t("taskfoldProject.addSourceReference")}
+                  </button>
+                  <button class="tf-btn" type="button" @click=${() => {
+                    state.addingSourceReference = false;
+                    controller.requestUpdate();
+                  }}>${t("common.cancel")}</button>
+                </div>
+              </form>
+            `
+          : html`
+              <div class="taskfold-project__inline-actions">
+                <button
+                  class="tf-btn"
+                  type="button"
+                  @click=${() => {
+                    state.addingSourceReference = true;
+                    controller.requestUpdate();
+                  }}
+                >+ ${t("taskfoldProject.addSourceReference")}</button>
+              </div>
+            `
+        : nothing}
     </details>
   `;
 }
 
-function renderEvidenceSection(controller: TaskfoldProjectViewController, card: TaskfoldCard) {
+function renderEvidenceSection(
+  controller: TaskfoldProjectViewController,
+  card: TaskfoldCard,
+  locked: boolean,
+) {
+  const { state } = controller;
   const proof = card.metadata?.proof ?? [];
   const artifacts = card.metadata?.artifacts ?? [];
   return html`
-    <details class="taskfold-project__detail-section" ?open=${proof.length > 0}>
+    <details class="taskfold-project__detail-section" ?open=${proof.length > 0 || state.addingProof}>
       <summary>${t("taskfoldProject.proof")}${proof.length ? html` <small>${proof.length}</small>` : nothing}</summary>
       <div class="taskfold-project__detail-list">
         ${proof.length
@@ -3739,40 +4525,69 @@ function renderEvidenceSection(controller: TaskfoldProjectViewController, card: 
                 <div class="taskfold-project__evidence-item">
                   <span>${entry.label || entry.command || entry.url || entry.status}</span>
                   <small>${entry.status}${entry.note ? ` · ${entry.note}` : ""}</small>
-                  <button
-                    class="taskfold-project__icon-button"
-                    type="button"
-                    title=${t("common.delete")}
-                    @click=${() => controller.deleteProof(card.id, entry.id)}
-                  >&times;</button>
+                  ${!locked
+                    ? html`
+                        <button
+                          class="taskfold-project__icon-button"
+                          type="button"
+                          title=${t("common.delete")}
+                          aria-label=${t("common.delete")}
+                          @click=${() => controller.deleteProof(card.id, entry.id)}
+                        >&times;</button>
+                      `
+                    : nothing}
                 </div>
               `,
             )
           : html`<p class="taskfold-project__detail-empty">${t("taskfoldProject.noProof")}</p>`}
       </div>
-      <form
-        class="taskfold-project__evidence-form"
-        @submit=${(event: SubmitEvent) => {
-          event.preventDefault();
-          controller.addProof(card.id, readForm(event));
-        }}
-      >
-        <select name="status">
-          <option value="unknown">${t("taskfoldProject.proofUnknown")}</option>
-          <option value="passed">${t("taskfoldProject.proofPassed")}</option>
-          <option value="failed">${t("taskfoldProject.proofFailed")}</option>
-          <option value="skipped">${t("taskfoldProject.proofSkipped")}</option>
-        </select>
-        <input name="label" placeholder=${t("taskfoldProject.evidenceLabel")} />
-        <input name="command" placeholder=${t("taskfoldProject.proofCommand")} />
-        <input name="url" placeholder=${t("taskfoldProject.evidenceUrl")} />
-        <input name="note" placeholder=${t("taskfoldProject.evidenceNote")} />
-        <button class="tf-btn" type="submit" ?disabled=${controller.state.busy}>
-          ${t("taskfoldProject.addProof")}
-        </button>
-      </form>
+      ${!locked
+        ? state.addingProof
+          ? html`
+              <form
+                class="taskfold-project__evidence-form"
+                @submit=${(event: SubmitEvent) => {
+                  event.preventDefault();
+                  const form = event.currentTarget as HTMLFormElement;
+                  controller.addProof(card.id, readForm(event), () => form.reset());
+                }}
+              >
+                <select name="status">
+                  <option value="unknown">${t("taskfoldProject.proofUnknown")}</option>
+                  <option value="passed">${t("taskfoldProject.proofPassed")}</option>
+                  <option value="failed">${t("taskfoldProject.proofFailed")}</option>
+                  <option value="skipped">${t("taskfoldProject.proofSkipped")}</option>
+                </select>
+                <input name="label" placeholder=${t("taskfoldProject.evidenceLabel")} />
+                <input name="command" placeholder=${t("taskfoldProject.proofCommand")} />
+                <input name="url" placeholder=${t("taskfoldProject.evidenceUrl")} />
+                <input name="note" placeholder=${t("taskfoldProject.evidenceNote")} />
+                <div class="taskfold-project__inline-actions">
+                  <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${locked}>
+                    ${t("taskfoldProject.addProof")}
+                  </button>
+                  <button class="tf-btn" type="button" @click=${() => {
+                    state.addingProof = false;
+                    controller.requestUpdate();
+                  }}>${t("common.cancel")}</button>
+                </div>
+              </form>
+            `
+          : html`
+              <div class="taskfold-project__inline-actions">
+                <button
+                  class="tf-btn"
+                  type="button"
+                  @click=${() => {
+                    state.addingProof = true;
+                    controller.requestUpdate();
+                  }}
+                >+ ${t("taskfoldProject.addProof")}</button>
+              </div>
+            `
+        : nothing}
     </details>
-    <details class="taskfold-project__detail-section" ?open=${artifacts.length > 0}>
+    <details class="taskfold-project__detail-section" ?open=${artifacts.length > 0 || state.addingArtifact}>
       <summary>${t("taskfoldProject.artifacts")}${artifacts.length ? html` <small>${artifacts.length}</small>` : nothing}</summary>
       <div class="taskfold-project__detail-list">
         ${artifacts.length
@@ -3781,12 +4596,17 @@ function renderEvidenceSection(controller: TaskfoldProjectViewController, card: 
                 <div class="taskfold-project__evidence-item">
                   <span>${entry.label || entry.path || entry.url || t("taskfoldProject.artifact")}</span>
                   <small>${entry.path || entry.url || ""}</small>
-                  <button
-                    class="taskfold-project__icon-button"
-                    type="button"
-                    title=${t("common.delete")}
-                    @click=${() => controller.deleteArtifact(card.id, entry.id)}
-                  >&times;</button>
+                  ${!locked
+                    ? html`
+                        <button
+                          class="taskfold-project__icon-button"
+                          type="button"
+                          title=${t("common.delete")}
+                          aria-label=${t("common.delete")}
+                          @click=${() => controller.deleteArtifact(card.id, entry.id)}
+                        >&times;</button>
+                      `
+                    : nothing}
                 </div>
               `,
             )
@@ -3794,22 +4614,131 @@ function renderEvidenceSection(controller: TaskfoldProjectViewController, card: 
               "taskfoldProject.noArtifacts",
             )}</p>`}
       </div>
-      <form
-        class="taskfold-project__evidence-form"
-        @submit=${(event: SubmitEvent) => {
-          event.preventDefault();
-          controller.addArtifact(card.id, readForm(event));
-        }}
-      >
-        <input name="label" placeholder=${t("taskfoldProject.evidenceLabel")} />
-        <input name="path" placeholder=${t("taskfoldProject.artifactPath")} />
-        <input name="url" placeholder=${t("taskfoldProject.evidenceUrl")} />
-        <input name="mimeType" placeholder=${t("taskfoldProject.artifactMimeType")} />
-        <button class="tf-btn" type="submit" ?disabled=${controller.state.busy}>
-          ${t("taskfoldProject.addArtifact")}
-        </button>
-      </form>
+      ${!locked
+        ? state.addingArtifact
+          ? html`
+              <form
+                class="taskfold-project__evidence-form"
+                @submit=${(event: SubmitEvent) => {
+                  event.preventDefault();
+                  const form = event.currentTarget as HTMLFormElement;
+                  controller.addArtifact(card.id, readForm(event), () => form.reset());
+                }}
+              >
+                <input name="label" placeholder=${t("taskfoldProject.evidenceLabel")} />
+                <input name="path" placeholder=${t("taskfoldProject.artifactPath")} />
+                <input name="url" placeholder=${t("taskfoldProject.evidenceUrl")} />
+                <input name="mimeType" placeholder=${t("taskfoldProject.artifactMimeType")} />
+                <div class="taskfold-project__inline-actions">
+                  <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${locked}>
+                    ${t("taskfoldProject.addArtifact")}
+                  </button>
+                  <button class="tf-btn" type="button" @click=${() => {
+                    state.addingArtifact = false;
+                    controller.requestUpdate();
+                  }}>${t("common.cancel")}</button>
+                </div>
+              </form>
+            `
+          : html`
+              <div class="taskfold-project__inline-actions">
+                <button
+                  class="tf-btn"
+                  type="button"
+                  @click=${() => {
+                    state.addingArtifact = true;
+                    controller.requestUpdate();
+                  }}
+                >+ ${t("taskfoldProject.addArtifact")}</button>
+              </div>
+            `
+        : nothing}
     </details>
+  `;
+}
+
+function renderCardLightbox(controller: TaskfoldProjectViewController) {
+  const preview = controller.state.cardImagePreview;
+  if (!preview || preview.items.length === 0) {
+    return nothing;
+  }
+  const index = Math.min(Math.max(0, preview.index), preview.items.length - 1);
+  const current = preview.items[index]!;
+  const close = () => {
+    controller.state.cardImagePreview = null;
+    controller.requestUpdate();
+  };
+  const step = (delta: number) => {
+    const total = preview.items.length;
+    preview.index = (index + delta + total) % total;
+    controller.requestUpdate();
+  };
+  return html`
+    <div
+      class="taskfold-project__lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label=${t("taskfoldProject.imagePreviewTitle")}
+      tabindex="-1"
+      ${ref((element) => {
+        if (element instanceof HTMLElement && !element.contains(document.activeElement)) {
+          queueMicrotask(() => {
+            if (element.isConnected) {
+              element.focus();
+            }
+          });
+        }
+      })}
+      @click=${(event: MouseEvent) => {
+        if (event.target === event.currentTarget) {
+          close();
+        }
+      }}
+      @keydown=${(event: KeyboardEvent) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        } else if (event.key === "ArrowLeft" && preview.items.length > 1) {
+          event.preventDefault();
+          event.stopPropagation();
+          step(-1);
+        } else if (event.key === "ArrowRight" && preview.items.length > 1) {
+          event.preventDefault();
+          event.stopPropagation();
+          step(1);
+        }
+      }}
+    >
+      <div class="taskfold-project__lightbox-bar">
+        <span>${current.alt || t("taskfoldProject.imagePreviewTitle")}${preview.items.length > 1 ? ` (${index + 1}/${preview.items.length})` : ""}</span>
+        <div class="taskfold-project__inline-actions">
+          ${preview.items.length > 1
+            ? html`
+                <button
+                  type="button"
+                  class="tf-btn"
+                  aria-label=${t("taskfoldProject.previousImage")}
+                  @click=${() => step(-1)}
+                >&#8592;</button>
+                <button
+                  type="button"
+                  class="tf-btn"
+                  aria-label=${t("taskfoldProject.nextImage")}
+                  @click=${() => step(1)}
+                >&#8594;</button>
+              `
+            : nothing}
+          <button
+            type="button"
+            class="taskfold-project__icon-button"
+            aria-label=${t("common.close")}
+            @click=${close}
+          >&times;</button>
+        </div>
+      </div>
+      <img class="taskfold-project__lightbox-image" src=${current.src} alt=${current.alt} />
+    </div>
   `;
 }
 
@@ -4052,8 +4981,28 @@ function renderModal(controller: TaskfoldProjectViewController) {
   };
   if (modal.kind === "card-detail") {
     const card = project?.cards.find((candidate) => candidate.id === modal.cardId);
+    const closeCardBackdrop = (event: MouseEvent) => {
+      if (event.target === event.currentTarget) {
+        closeDetailModal(controller);
+      }
+    };
+    const cancelCardDetail = (event: Event) => {
+      if (controller.state.cardImagePreview) {
+        event.stopPropagation();
+        controller.state.cardImagePreview = null;
+        controller.requestUpdate();
+        return;
+      }
+      if (controller.state.cardMenuOpen) {
+        event.stopPropagation();
+        controller.state.cardMenuOpen = false;
+        controller.requestUpdate();
+        return;
+      }
+      closeDetailModal(controller);
+    };
     return card
-      ? html`<openclaw-modal-dialog @click=${closeOnBackdrop} @modal-cancel=${controller.closeModal}>
+      ? html`<openclaw-modal-dialog @click=${closeCardBackdrop} @modal-cancel=${cancelCardDetail}>
           ${renderCardDetail(controller, card)}
         </openclaw-modal-dialog>`
       : nothing;
@@ -4119,7 +5068,7 @@ function renderModal(controller: TaskfoldProjectViewController) {
               <span>${t("taskfoldProject.initializeExistingProject")}</span>
             </label>
           </fieldset>
-          <label>${t("taskfoldProject.projectId")}<input name="id" required pattern="[a-z0-9][a-z0-9._-]{0,79}" /></label>
+          <label>${t("taskfoldProject.projectId")}<input name="id" required pattern="[a-z0-9][a-z0-9._\\-]{0,79}" /></label>
           <label>${t("taskfoldProject.projectName")}<input name="name" required /></label>
           <label data-project-workspace hidden>
             ${t("taskfoldProject.existingWorkspace")}
@@ -4147,8 +5096,9 @@ function renderModal(controller: TaskfoldProjectViewController) {
         <form
           class="taskfold-project__modal-panel"
           @submit=${(event: SubmitEvent) => {
-            event.preventDefault();
-            controller.createCard(readForm(event));
+            submitAfterPendingUploads(event, (form) => {
+              controller.createCard(readFormElement(form));
+            });
           }}
         >
           <header><h2>${cardKind === "requirement" ? t("taskfoldProject.newRequirement") : t("taskfoldProject.newCard")}</h2></header>
@@ -4224,6 +5174,7 @@ function renderModal(controller: TaskfoldProjectViewController) {
     `;
   }
   const document = modal.document;
+  const selectedType: TaskfoldProjectDocumentType = modal.documentType ?? document?.type ?? "path";
   return html`
     <openclaw-modal-dialog @click=${closeOnBackdrop} @modal-cancel=${controller.closeModal}>
       <form
@@ -4237,7 +5188,7 @@ function renderModal(controller: TaskfoldProjectViewController) {
         <input type="hidden" name="id" value=${document?.id ?? ""} />
         ${document
           ? nothing
-          : html`<label>${t("taskfoldProject.documentKey")}<input name="key" required pattern="[a-z0-9][a-z0-9._-]{0,79}" /></label>`}
+          : html`<label>${t("taskfoldProject.documentKey")}<input name="key" required pattern="[a-z0-9][a-z0-9._\\-]{0,79}" /></label>`}
         <label>${t("taskfoldProject.documentTitle")}<input name="title" required .value=${document?.title ?? ""} /></label>
         <div class="taskfold-project__modal-grid">
           <label>
@@ -4251,16 +5202,24 @@ function renderModal(controller: TaskfoldProjectViewController) {
           </label>
           <label>
             ${t("taskfoldProject.documentType")}
-            <select name="type">
+            <select
+              name="type"
+              .value=${selectedType}
+              @change=${(event: Event) => {
+                modal.documentType = (event.currentTarget as HTMLSelectElement)
+                  .value as TaskfoldProjectDocumentType;
+                controller.requestUpdate();
+              }}
+            >
               ${DOCUMENT_TYPES.map(
                 (type) =>
-                  html`<option value=${type} ?selected=${type === (document?.type ?? "path")}>${documentTypeLabel(type)}</option>`,
+                  html`<option value=${type} ?selected=${type === selectedType}>${documentTypeLabel(type)}</option>`,
               )}
             </select>
           </label>
         </div>
         <label>${t("taskfoldProject.documentSummary")}<input name="summary" .value=${document?.summary ?? ""} /></label>
-        <label>${t("taskfoldProject.documentTarget")}<input name="target" .value=${document?.target ?? ""} /></label>
+        <label>${documentTargetLabel(selectedType)}<input name="target" placeholder=${documentTargetPlaceholder(selectedType)} .value=${document?.target ?? ""} /></label>
         <label>${t("taskfoldProject.documentContent")}<textarea name="content" .value=${document?.content ?? ""}></textarea></label>
         <footer>
           <button class="tf-btn" type="button" @click=${controller.closeModal}>${t("common.cancel")}</button>

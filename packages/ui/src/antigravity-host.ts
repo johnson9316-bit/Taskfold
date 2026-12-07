@@ -8,13 +8,9 @@
 // - 并发写入冲突（`cards.update` / `cards.move` / `cards.moveMilestone`）通过挂载到 `<taskfold-app>`
 //   内的 `<openclaw-modal-dialog>` 弹窗让用户选择 Reload / Overwrite / Cancel（Overwrite 用 `for (;;)` 循环重放）；
 // - 仅在页面可见且存在 `subscribe` 订阅者时每 `pollIntervalMs`（默认 4000ms）轻量轮询 `app_taskfold_changes`。
-import {
-  App,
-  applyDocumentTheme,
-  applyHostFonts,
-  applyHostStyleVariables,
-  type McpUiHostCapabilities,
-  type McpUiHostContext,
+import type {
+  McpUiHostCapabilities,
+  McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
 import type { TaskfoldCard } from "@taskfold/core/contract/index.js";
 import { z } from "zod";
@@ -34,6 +30,26 @@ import {
   resolveTaskfoldLocale,
   type TaskfoldLocale,
 } from "./i18n/index.ts";
+
+// 严格 CSP 沙箱禁止 eval / new Function：必须在任何 Zod schema 初始化之前关闭 JIT，
+// 且延后动态加载在模块顶层创建 Zod schema 的 `@modelcontextprotocol/ext-apps`，
+// 避免 Zod 的 `allowsEval` 探测触发浏览器 `securitypolicyviolation` DOM 事件。
+z.config({ jitless: true });
+
+type ExtAppsModule = typeof import("@modelcontextprotocol/ext-apps");
+let extAppsModule: ExtAppsModule | null = null;
+let extAppsLoadPromise: Promise<ExtAppsModule> | null = null;
+
+async function loadExtApps(): Promise<ExtAppsModule> {
+  if (extAppsModule) {
+    return extAppsModule;
+  }
+  extAppsLoadPromise ??= import("@modelcontextprotocol/ext-apps").then((mod) => {
+    extAppsModule = mod;
+    return mod;
+  });
+  return await extAppsLoadPromise;
+}
 
 const ToggleAuxPaneResultSchema = z
   .object({
@@ -565,15 +581,15 @@ export function createAntigravityTaskfoldHost(
               window.matchMedia?.("(prefers-color-scheme: dark)")?.matches
             ? "dark"
             : "light";
-      applyDocumentTheme(resolvedTheme);
+      extAppsModule?.applyDocumentTheme(resolvedTheme);
       document.documentElement.dataset.themeResolved = resolvedTheme;
 
       const vars = ctx?.styles?.variables ?? hostContext?.styles?.variables;
       if (vars) {
-        applyHostStyleVariables(vars);
+        extAppsModule?.applyHostStyleVariables(vars);
       }
       if (ctx?.styles?.css?.fonts) {
-        applyHostFonts(ctx.styles.css.fonts);
+        extAppsModule?.applyHostFonts(ctx.styles.css.fonts);
       }
     }
   };
@@ -936,9 +952,10 @@ export function createAntigravityTaskfoldHost(
       }
 
       connectPromise = (async () => {
+        const extApps = await loadExtApps();
         const client: AppTransportClient = options.appFactory
           ? options.appFactory()
-          : (new App(
+          : (new extApps.App(
               {
                 name: options.appName ?? "Taskfold",
                 version: options.appVersion ?? "0.2.0",

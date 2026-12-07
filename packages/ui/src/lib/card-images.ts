@@ -4,7 +4,12 @@
 // 与宿主无关：只依赖一个 `request(method, params)`，OpenClaw 网关与 VS Code 扩展都实现了
 // 同名的两个方法（`add` / `get`），图片以 base64 经 RPC 往返，显示用 data URL
 // （两个宿主的 CSP 都放行 `data:` 图片；VS Code 不放行 `blob:`）。
-import { isTaskfoldDocumentImageRef, parseTaskfoldCardImageRef } from "@taskfold/core/card-image-ref.js";
+import {
+  isTaskfoldDocumentImageRef,
+  parseTaskfoldCardImageRef,
+  taskfoldCardImageExtensionForMime,
+  taskfoldCardImageMimeType,
+} from "@taskfold/core/card-image-ref.js";
 
 export type CardImageRequest = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 
@@ -30,6 +35,35 @@ async function readAsBase64(file: Blob): Promise<string> {
   return dataUrl.slice(dataUrl.indexOf(",") + 1);
 }
 
+export class UnsupportedImageFileError extends Error {
+  readonly fileName: string;
+
+  constructor(fileName: string) {
+    super(`unsupported image file type: ${fileName || "file"}`);
+    this.name = "UnsupportedImageFileError";
+    this.fileName = fileName || "file";
+  }
+}
+
+/** 与核心卡图存储一致的客户端类型检查（有 MIME 时按 MIME，否则看扩展名）。 */
+export function isSupportedCardImageFile(file: Pick<File, "name" | "type">): boolean {
+  const mime = file.type.trim().toLowerCase();
+  if (mime) {
+    return taskfoldCardImageExtensionForMime(mime) !== undefined;
+  }
+  const dot = file.name.lastIndexOf(".");
+  if (dot < 0) {
+    return false;
+  }
+  return taskfoldCardImageMimeType(file.name.slice(dot + 1)) !== undefined;
+}
+
+export function assertSupportedCardImageFile(file: Pick<File, "name" | "type">): void {
+  if (!isSupportedCardImageFile(file)) {
+    throw new UnsupportedImageFileError(file.name);
+  }
+}
+
 export function isPendingImageRef(ref: string): boolean {
   return ref.startsWith(PENDING_SCHEME);
 }
@@ -45,6 +79,11 @@ export type CardImageClient = {
   resolvePending(ref: string): Promise<string | undefined>;
   /** 卡创建好之后，把 Markdown 里的暂存图片上传到这张卡并换成真实引用。 */
   flushPending(cardId: string, markdown: string): Promise<string>;
+  /** 逐张上传暂存图片：保留成功上传的真实引用，剥掉失败的占位并返回失败明细。 */
+  flushPendingSettled(
+    cardId: string,
+    markdown: string,
+  ): Promise<{ markdown: string; failed: Array<{ ref: string; error: unknown }> }>;
   /** 去掉 Markdown 里的暂存图片（先建卡、再上传失败时，不让占位引用落盘）。 */
   stripPending(markdown: string): string;
   /** 复制卡片：把 Markdown 里属于 `fromCardId` 的图片拷到 `toCardId`，返回改写后的 Markdown。 */
@@ -59,6 +98,7 @@ export function createCardImageClient(request: CardImageRequest): CardImageClien
   let nextPending = 1;
 
   const upload: CardImageClient["upload"] = async (cardId, file) => {
+    assertSupportedCardImageFile(file);
     const result = (await request("taskfold.cards.images.add", {
       id: cardId,
       fileName: file.name,
@@ -95,6 +135,7 @@ export function createCardImageClient(request: CardImageRequest): CardImageClien
       return cached;
     },
     stage(file) {
+      assertSupportedCardImageFile(file);
       const id = nextPending++;
       staged.set(id, file);
       return `${PENDING_SCHEME}${id}`;
@@ -103,16 +144,34 @@ export function createCardImageClient(request: CardImageRequest): CardImageClien
       const file = staged.get(Number(ref.slice(PENDING_SCHEME.length)));
       return file ? await readAsDataUrl(file) : undefined;
     },
-    async flushPending(cardId, markdown) {
+    async flushPendingSettled(cardId, markdown) {
       const uploads = new Map<string, string>();
+      const failed: Array<{ ref: string; error: unknown }> = [];
       for (const match of markdown.matchAll(PENDING_IMAGE)) {
+        const whole = match[0];
+        const alt = match[1]!;
         const id = Number(match[2]);
         const file = staged.get(id);
-        if (file && !uploads.has(match[0])) {
-          uploads.set(match[0], `![${match[1]}](${await upload(cardId, file)})`);
+        if (!file || uploads.has(whole)) {
+          continue;
+        }
+        try {
+          uploads.set(whole, `![${alt}](${await upload(cardId, file)})`);
+        } catch (error) {
+          failed.push({ ref: `${PENDING_SCHEME}${id}`, error });
         }
       }
-      return markdown.replace(PENDING_IMAGE, (whole) => uploads.get(whole) ?? "");
+      return {
+        markdown: markdown.replace(PENDING_IMAGE, (whole) => uploads.get(whole) ?? ""),
+        failed,
+      };
+    },
+    async flushPending(cardId, markdown) {
+      const settled = await this.flushPendingSettled(cardId, markdown);
+      if (settled.failed.length > 0) {
+        throw settled.failed[0]!.error;
+      }
+      return settled.markdown;
     },
     stripPending: (markdown) => markdown.replace(PENDING_IMAGE, ""),
     async copyImages(fromCardId, toCardId, markdown) {

@@ -2,6 +2,7 @@ import { LitElement, html } from "lit";
 import type {
   TaskfoldBoardSummary,
   TaskfoldBoardViewSettings,
+  TaskfoldCard,
   TaskfoldPriority,
   TaskfoldProjectDocument,
   TaskfoldProjectDocumentRead,
@@ -35,6 +36,7 @@ import {
   type TaskfoldCardDraftFields,
   type TaskfoldCardExecutionInspection,
   type TaskfoldCardExecutionPreparation,
+  type TaskfoldPendingCardFieldPatch,
   type TaskfoldProjectModal,
   type TaskfoldProjectUiState,
 } from "./pages/projects/project-view.ts";
@@ -166,6 +168,10 @@ class TaskfoldProjectHost extends LitElement {
   private deliveryGeneration = 0;
   private agentActionGeneration = 0;
   private pendingRouteCardId: string | null = null;
+  private queuedMutationCount = 0;
+  private mutationQueue: Promise<void> = Promise.resolve();
+  private pendingFieldSeq = 0;
+  private readonly pendingCardFieldSeq = new Map<string, number>();
   private readonly cardSessionsGeneration = new Map<string, number>();
   private executionRefreshTimer: number | null = null;
   private unsubscribeI18n?: () => void;
@@ -564,7 +570,21 @@ class TaskfoldProjectHost extends LitElement {
     }
   }
 
-  private openModal(modal: TaskfoldProjectModal, options: { syncRoute?: boolean } = {}) {
+  private openModal(
+    modal: TaskfoldProjectModal,
+    options: { syncRoute?: boolean; pushHistory?: boolean } = {},
+  ) {
+    const previousCardId =
+      this.state.modal?.kind === "card-detail" ? this.state.modal.cardId : undefined;
+    if (modal.kind === "card-detail") {
+      if (options.pushHistory && previousCardId && previousCardId !== modal.cardId) {
+        this.state.cardDetailHistory = [...this.state.cardDetailHistory, previousCardId];
+      } else if (!previousCardId) {
+        this.state.cardDetailHistory = [];
+      }
+    } else {
+      this.state.cardDetailHistory = [];
+    }
     this.clearExecutionRefreshTimer();
     this.clearCardEditState();
     this.clearAgentActionState();
@@ -574,6 +594,14 @@ class TaskfoldProjectHost extends LitElement {
     }
     this.requestUpdate();
     if (modal.kind === "card-detail") {
+      if (previousCardId !== modal.cardId) {
+        void this.updateComplete.then(() => {
+          const body = this.querySelector<HTMLElement>(".taskfold-project__detail-body");
+          if (body) {
+            body.scrollTop = 0;
+          }
+        });
+      }
       void this.refreshCardExecution(modal.cardId);
       void this.loadCardSessions(modal.cardId);
     }
@@ -583,6 +611,7 @@ class TaskfoldProjectHost extends LitElement {
     this.clearExecutionRefreshTimer();
     this.clearCardEditState();
     this.clearAgentActionState();
+    this.state.cardDetailHistory = [];
     this.state.modal = null;
     if (options.syncRoute !== false) {
       taskfoldHost().route?.openCard?.(undefined);
@@ -590,12 +619,68 @@ class TaskfoldProjectHost extends LitElement {
     this.requestUpdate();
   }
 
+  private hasUnsavedCardInputs(): boolean {
+    const draft = this.state.cardDraft;
+    const draftDirty = Boolean(
+      draft && (draft.title !== draft.base.title || draft.notes !== draft.base.notes),
+    );
+    return draftDirty || this.state.cardCommentDraft.trim().length > 0;
+  }
+
+  private runAfterUnsavedCheck(action: () => void) {
+    if (!this.hasUnsavedCardInputs()) {
+      action();
+      return;
+    }
+    void taskfoldHost()
+      .confirm(i18n.t("taskfoldProject.discardCardChangesConfirm"))
+      .then((confirmed) => {
+        if (confirmed) {
+          action();
+        }
+      });
+  }
+
+  private requestCloseModal() {
+    this.runAfterUnsavedCheck(() => this.closeModal());
+  }
+
+  private navigateCardDetail(cardId: string) {
+    if (this.state.modal?.kind === "card-detail" && this.state.modal.cardId === cardId) {
+      return;
+    }
+    this.runAfterUnsavedCheck(() =>
+      this.openModal({ kind: "card-detail", cardId }, { pushHistory: true }),
+    );
+  }
+
+  private navigateCardDetailBack() {
+    const history = this.state.cardDetailHistory;
+    if (history.length === 0) {
+      return;
+    }
+    const targetId = history[history.length - 1]!;
+    this.runAfterUnsavedCheck(() => {
+      this.state.cardDetailHistory = history.slice(0, -1);
+      this.openModal({ kind: "card-detail", cardId: targetId });
+    });
+  }
+
   private clearCardEditState() {
     this.state.cardDraft = null;
     this.state.cardDraftError = null;
     this.state.deliveryBaseRevision = null;
     this.state.cardActivityTab = "comments";
+    this.state.cardCommentDraft = "";
     this.state.cardMenuOpen = false;
+    this.state.editingSourceReferenceId = null;
+    this.state.addingSourceReference = false;
+    this.state.addingProof = false;
+    this.state.addingArtifact = false;
+    this.state.editingDelivery = false;
+    this.state.cardBlockFormOpen = false;
+    this.state.addingCardRelation = false;
+    this.state.cardImagePreview = null;
   }
 
   private clearAgentActionState() {
@@ -734,6 +819,69 @@ class TaskfoldProjectHost extends LitElement {
       : {};
   }
 
+  /** 把成功写盘返回的最新卡片同步进内存项目视图，供紧随其后的队列化操作读取最新 revision。 */
+  private cacheWrittenCard(result: unknown): void {
+    const project = this.state.project;
+    const card = (result as { card?: TaskfoldCard } | undefined)?.card;
+    if (!project || !card || typeof card.id !== "string" || typeof card.revision !== "number") {
+      return;
+    }
+    const index = project.cards.findIndex((candidate) => candidate.id === card.id);
+    if (index < 0) {
+      return;
+    }
+    const existing = project.cards[index]!;
+    const merged: TaskfoldCard = {
+      ...existing,
+      ...card,
+      ...(card.displayId === undefined && existing.displayId !== undefined
+        ? { displayId: existing.displayId }
+        : {}),
+    };
+    const cards = [...project.cards];
+    cards[index] = merged;
+    this.state.project = { ...project, cards };
+  }
+
+  private setPendingCardField<K extends keyof TaskfoldPendingCardFieldPatch>(
+    cardId: string,
+    key: K,
+    value: TaskfoldPendingCardFieldPatch[K],
+  ): number {
+    const seq = ++this.pendingFieldSeq;
+    this.pendingCardFieldSeq.set(`${cardId}:${String(key)}`, seq);
+    const current = this.state.pendingCardFields?.[cardId] ?? {};
+    this.state.pendingCardFields = {
+      ...this.state.pendingCardFields,
+      [cardId]: { ...current, [key]: value },
+    };
+    return seq;
+  }
+
+  private clearPendingCardField(
+    cardId: string,
+    key: keyof TaskfoldPendingCardFieldPatch,
+    seq: number,
+  ): void {
+    const mapKey = `${cardId}:${String(key)}`;
+    if (this.pendingCardFieldSeq.get(mapKey) !== seq) {
+      return;
+    }
+    this.pendingCardFieldSeq.delete(mapKey);
+    const current = this.state.pendingCardFields?.[cardId];
+    if (!current) {
+      return;
+    }
+    const { [key]: _removed, ...rest } = current;
+    const next = { ...this.state.pendingCardFields };
+    if (Object.keys(rest).length === 0) {
+      delete next[cardId];
+    } else {
+      next[cardId] = rest;
+    }
+    this.state.pendingCardFields = next;
+  }
+
   /**
    * 处理打开了卡片 CAS 的宿主返回的冲突结果（{@link TaskfoldCardWriteResult}）。`reloaded`：丢掉
    * 这张卡的全部本地修改——编辑草稿、交付事实表单里还没提交的输入（关掉再重开卡片详情，表单
@@ -763,6 +911,7 @@ class TaskfoldProjectHost extends LitElement {
     if (conflict === "cancelled") {
       return conflict;
     }
+    this.cacheWrittenCard(result);
     const draft = this.state.cardDraft;
     if (
       !conflict &&
@@ -774,6 +923,26 @@ class TaskfoldProjectHost extends LitElement {
       draft.baseRevision = card.revision;
     }
     return conflict;
+  }
+
+  /**
+   * 非 `cards.update` 类写入（评论、来源、问答、证据、流转、需求）在无其他人并发写时同步推进
+   * 编辑草稿的 `baseRevision`，避免用户在打开描述编辑期间自己先发了一条评论再点保存时自我 CAS 冲突。
+   */
+  private syncCardDraftRevision(result: unknown, cardId: string, prevRevision: number | undefined) {
+    this.cacheWrittenCard(result);
+    const draft = this.state.cardDraft;
+    const card = (result as { card?: { id?: unknown; revision?: unknown } } | undefined)?.card;
+    if (
+      draft?.cardId === cardId &&
+      prevRevision !== undefined &&
+      draft.baseRevision === prevRevision &&
+      card?.id === cardId &&
+      typeof card.revision === "number" &&
+      card.revision === prevRevision + 1
+    ) {
+      draft.baseRevision = card.revision;
+    }
   }
 
   private clearExecutionRefreshTimer() {
@@ -811,31 +980,56 @@ class TaskfoldProjectHost extends LitElement {
     }, 3_000);
   }
 
-  private async mutate(action: () => Promise<void>, options: { closeModal?: boolean } = {}) {
-    if (this.state.busy) {
-      return;
+  private mutate(
+    action: () => Promise<string | void>,
+    options: { closeModal?: boolean; queue?: boolean } = {},
+  ): Promise<void> {
+    if (!options.queue && (this.state.busy || this.queuedMutationCount > 0)) {
+      return Promise.resolve();
     }
     if (!this.connectedToGateway) {
       this.state.error = i18n.t("taskfoldProject.connectionRequired");
       this.requestUpdate();
-      return;
+      return Promise.resolve();
     }
+    this.queuedMutationCount += 1;
     this.state.busy = true;
     this.state.error = null;
     this.requestUpdate();
-    try {
-      await action();
-      if (options.closeModal !== false) {
-        this.closeModal();
+    const run = async () => {
+      if (this.stopped) {
+        return;
       }
-      await this.refresh();
-    } catch (error) {
-      this.state.error = errorMessage(error);
+      this.state.busy = true;
+      this.state.error = null;
       this.requestUpdate();
-    } finally {
-      this.state.busy = false;
-      this.requestUpdate();
-    }
+      try {
+        const deferredError = await action();
+        if (options.closeModal !== false) {
+          this.closeModal();
+        }
+        // 等同批次连续快速内联改动排空再全量 refresh，避免中间回拉覆盖或拖慢下一条修改。
+        if (this.queuedMutationCount === 1) {
+          await this.refresh();
+        }
+        if (typeof deferredError === "string" && deferredError) {
+          this.state.error = deferredError;
+          this.requestUpdate();
+        }
+      } catch (error) {
+        this.state.error = errorMessage(error);
+        this.requestUpdate();
+      } finally {
+        this.queuedMutationCount = Math.max(0, this.queuedMutationCount - 1);
+        if (this.queuedMutationCount === 0) {
+          this.state.busy = false;
+        }
+        this.requestUpdate();
+      }
+    };
+    const next = this.mutationQueue.then(run, run);
+    this.mutationQueue = next.catch(() => {});
+    return next;
   }
 
   private createProject(data: Record<string, string>) {
@@ -936,11 +1130,21 @@ class TaskfoldProjectHost extends LitElement {
       }
       if (hasPendingImages) {
         try {
-          const withImages = await this.cardImages.flushPending(response.card.id, notes);
-          await taskfoldHost().request("taskfold.cards.update", { id: response.card.id, notes: withImages });
+          const settled = await this.cardImages.flushPendingSettled(response.card.id, notes);
+          if (settled.markdown !== this.cardImages.stripPending(notes)) {
+            await taskfoldHost().request("taskfold.cards.update", {
+              id: response.card.id,
+              notes: settled.markdown,
+            });
+          }
+          if (settled.failed.length > 0) {
+            return i18n.t("taskfoldProject.cardCreatedImagesFailed", {
+              message: errorMessage(settled.failed[0]!.error),
+            });
+          }
         } catch (error) {
           // 卡已经建好，只是图没传上去：留在弹窗之外，把原因告诉用户。
-          throw new Error(i18n.t("taskfoldProject.cardCreatedImagesFailed", { message: errorMessage(error) }));
+          return i18n.t("taskfoldProject.cardCreatedImagesFailed", { message: errorMessage(error) });
         } finally {
           this.cardImages.clearPending();
         }
@@ -949,28 +1153,38 @@ class TaskfoldProjectHost extends LitElement {
   }
 
   private updateCardStatus(id: string, status: TaskfoldStatus) {
-    const expectedRevision = this.cardRevision(id);
+    const seq = this.setPendingCardField(id, "status", status);
     void this.mutate(async () => {
-      const result = await taskfoldHost().request("taskfold.cards.move", {
-        id,
-        status,
-        ...this.casParams(expectedRevision),
-      });
-      await this.applyCardWriteResult(result, id, expectedRevision);
-    }, { closeModal: false });
+      const expectedRevision = this.cardRevision(id);
+      try {
+        const result = await taskfoldHost().request("taskfold.cards.move", {
+          id,
+          status,
+          ...this.casParams(expectedRevision),
+        });
+        await this.applyCardWriteResult(result, id, expectedRevision);
+      } finally {
+        this.clearPendingCardField(id, "status", seq);
+      }
+    }, { closeModal: false, queue: true });
   }
 
   /** 负责人视图里把卡片拖到别的列：空串表示清空负责人。 */
   private updateCardAgent(id: string, agentId: string) {
-    const expectedRevision = this.cardRevision(id);
+    const seq = this.setPendingCardField(id, "agentId", agentId);
     void this.mutate(async () => {
-      const result = await taskfoldHost().request("taskfold.cards.update", {
-        id,
-        agentId,
-        ...this.casParams(expectedRevision),
-      });
-      await this.applyCardWriteResult(result, id, expectedRevision);
-    }, { closeModal: false });
+      const expectedRevision = this.cardRevision(id);
+      try {
+        const result = await taskfoldHost().request("taskfold.cards.update", {
+          id,
+          agentId,
+          ...this.casParams(expectedRevision),
+        });
+        await this.applyCardWriteResult(result, id, expectedRevision);
+      } finally {
+        this.clearPendingCardField(id, "agentId", seq);
+      }
+    }, { closeModal: false, queue: true });
   }
 
   private updateCardTitle(id: string, title: string) {
@@ -979,7 +1193,8 @@ class TaskfoldProjectHost extends LitElement {
   }
 
   private updateCardPriority(id: string, priority: TaskfoldPriority) {
-    this.patchCard(id, { priority });
+    const seq = this.setPendingCardField(id, "priority", priority);
+    this.patchCard(id, { priority }, () => this.clearPendingCardField(id, "priority", seq));
   }
 
   private updateCardLabels(id: string, labels: string[]) {
@@ -987,45 +1202,63 @@ class TaskfoldProjectHost extends LitElement {
   }
 
   /** 详情右栏的就地改属性：只发改动的字段，带前端读到的 revision 做 CAS。 */
-  private patchCard(id: string, patch: Record<string, unknown>) {
-    const expectedRevision = this.cardRevision(id);
+  private patchCard(id: string, patch: Record<string, unknown>, onFinally?: () => void) {
     void this.mutate(async () => {
-      const result = await taskfoldHost().request("taskfold.cards.update", {
-        id,
-        ...patch,
-        ...this.casParams(expectedRevision),
-      });
-      await this.applyCardWriteResult(result, id, expectedRevision);
-    }, { closeModal: false });
+      const expectedRevision = this.cardRevision(id);
+      try {
+        const result = await taskfoldHost().request("taskfold.cards.update", {
+          id,
+          ...patch,
+          ...this.casParams(expectedRevision),
+        });
+        await this.applyCardWriteResult(result, id, expectedRevision);
+      } finally {
+        onFinally?.();
+      }
+    }, { closeModal: false, queue: true });
   }
 
-  private addCardComment(id: string, body: string) {
+  private addCardComment(id: string, body: string, onSuccess?: () => void) {
     const text = body.trim();
     if (!text) {
       return;
     }
+    const prevRevision = this.cardRevision(id);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.comment", { id, body: text });
+      const result = await taskfoldHost().request("taskfold.cards.comment", { id, body: text });
+      this.syncCardDraftRevision(result, id, prevRevision);
+      this.state.cardCommentDraft = "";
+      onSuccess?.();
     }, { closeModal: false });
   }
 
   /** 标记阻塞（能力开关 `cardFlow`）：卡留在原状态，只打标记并记原因。 */
   private blockCard(id: string, reason: string) {
+    const prevRevision = this.cardRevision(id);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.block", { id, reason: reason.trim() || undefined });
+      const result = await taskfoldHost().request("taskfold.cards.block", {
+        id,
+        reason: reason.trim() || undefined,
+      });
+      this.syncCardDraftRevision(result, id, prevRevision);
+      this.state.cardBlockFormOpen = false;
     }, { closeModal: false });
   }
 
   private unblockCard(id: string) {
+    const prevRevision = this.cardRevision(id);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.unblock", { id });
+      const result = await taskfoldHost().request("taskfold.cards.unblock", { id });
+      this.syncCardDraftRevision(result, id, prevRevision);
     }, { closeModal: false });
   }
 
   /** 加入派发队列：人工批准 agent 来领这张卡。 */
   private promoteCard(id: string) {
+    const prevRevision = this.cardRevision(id);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.promote", { id });
+      const result = await taskfoldHost().request("taskfold.cards.promote", { id });
+      this.syncCardDraftRevision(result, id, prevRevision);
     }, { closeModal: false });
   }
 
@@ -1170,16 +1403,23 @@ class TaskfoldProjectHost extends LitElement {
     if (project?.board.archivedAt) {
       return;
     }
-    const expectedRevision = this.cardRevision(id);
+    const seq = position === undefined ? this.setPendingCardField(id, "milestoneId", milestoneId ?? "") : undefined;
     void this.mutate(async () => {
-      const result = await taskfoldHost().request("taskfold.cards.moveMilestone", {
-        id,
-        ...(milestoneId ? { milestoneId } : {}),
-        ...(position !== undefined ? { position } : {}),
-        ...this.casParams(expectedRevision),
-      });
-      await this.applyCardWriteResult(result, id, expectedRevision);
-    }, { closeModal: false });
+      const expectedRevision = this.cardRevision(id);
+      try {
+        const result = await taskfoldHost().request("taskfold.cards.moveMilestone", {
+          id,
+          ...(milestoneId ? { milestoneId } : {}),
+          ...(position !== undefined ? { position } : {}),
+          ...this.casParams(expectedRevision),
+        });
+        await this.applyCardWriteResult(result, id, expectedRevision);
+      } finally {
+        if (seq !== undefined) {
+          this.clearPendingCardField(id, "milestoneId", seq);
+        }
+      }
+    }, { closeModal: false, queue: true });
   }
 
   private moveCardRequirement(id: string, requirementId?: string) {
@@ -1187,12 +1427,19 @@ class TaskfoldProjectHost extends LitElement {
     if (project?.board.archivedAt) {
       return;
     }
+    const seq = this.setPendingCardField(id, "requirementId", requirementId ?? "");
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.requirement.set", {
-        id,
-        ...(requirementId ? { requirementId } : {}),
-      });
-    }, { closeModal: false });
+      const prevRevision = this.cardRevision(id);
+      try {
+        const result = await taskfoldHost().request("taskfold.cards.requirement.set", {
+          id,
+          ...(requirementId ? { requirementId } : {}),
+        });
+        this.syncCardDraftRevision(result, id, prevRevision);
+      } finally {
+        this.clearPendingCardField(id, "requirementId", seq);
+      }
+    }, { closeModal: false, queue: true });
   }
 
   /**
@@ -1276,14 +1523,26 @@ class TaskfoldProjectHost extends LitElement {
   }
 
   private createGraphRelation(source: string, target: string, type: "parent" | "blocks" | "relates_to") {
+    const prevRevision = this.cardRevision(source);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.relation.create", { id: source, target, type });
+      const result = await taskfoldHost().request("taskfold.cards.relation.create", {
+        id: source,
+        target,
+        type,
+      });
+      this.syncCardDraftRevision(result, source, prevRevision);
     }, { closeModal: false });
   }
 
   private deleteGraphRelation(source: string, target: string, type: "parent" | "blocks" | "relates_to") {
+    const prevRevision = this.cardRevision(source);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.relation.delete", { id: source, target, type });
+      const result = await taskfoldHost().request("taskfold.cards.relation.delete", {
+        id: source,
+        target,
+        type,
+      });
+      this.syncCardDraftRevision(result, source, prevRevision);
     }, { closeModal: false });
   }
 
@@ -1461,13 +1720,28 @@ class TaskfoldProjectHost extends LitElement {
     if (this.state.documentPreviewLoading) {
       return;
     }
+    const document = this.state.documents.find((candidate) => candidate.id === id);
     const selectionChanged = this.state.selectedDocumentId !== id;
     this.state.selectedDocumentId = id;
     this.state.documentPreview = null;
     this.state.documentPreviewError = null;
-    if (selectionChanged) {
+    if (selectionChanged || (document && document.type !== "markdown" && document.type !== "path")) {
       this.state.documentEditing = false;
       this.state.documentDraft = null;
+    }
+    if (
+      document &&
+      (document.type === "link" || document.type === "json" || document.type === "secret_ref")
+    ) {
+      this.state.documentPreviewLoading = false;
+      this.state.documentPreview = {
+        document: normalizeProjectDocument(document),
+        content: document.content ?? "",
+        source: "stored",
+        revision: `metadata:${document.updatedAt}`,
+      };
+      this.requestUpdate();
+      return;
     }
     this.state.documentPreviewLoading = true;
     this.requestUpdate();
@@ -1541,6 +1815,7 @@ class TaskfoldProjectHost extends LitElement {
     if (!project) {
       return;
     }
+    let updatedSelectedId: string | undefined;
     void this.mutate(async () => {
       const common = {
         title: data.title,
@@ -1551,6 +1826,9 @@ class TaskfoldProjectHost extends LitElement {
       };
       if (data.id) {
         await taskfoldHost().request("taskfold.projects.documents.update", { id: data.id, ...common });
+        if (this.state.selectedDocumentId === data.id) {
+          updatedSelectedId = data.id;
+        }
         return;
       }
       await taskfoldHost().request("taskfold.projects.documents.create", {
@@ -1559,6 +1837,10 @@ class TaskfoldProjectHost extends LitElement {
         section: data.section,
         ...common,
       });
+    }).then(() => {
+      if (updatedSelectedId && this.state.selectedDocumentId === updatedSelectedId) {
+        void this.readDocument(updatedSelectedId);
+      }
     });
   }
 
@@ -1586,7 +1868,7 @@ class TaskfoldProjectHost extends LitElement {
     }
   }
 
-  private updateCardDelivery(id: string, data: Record<string, string>) {
+  private updateCardDelivery(id: string, data: Record<string, string>, onSuccess?: () => void) {
     const base = this.state.deliveryBaseRevision;
     const expectedRevision = base?.cardId === id ? base.revision : this.cardRevision(id);
     void this.mutate(async () => {
@@ -1603,8 +1885,12 @@ class TaskfoldProjectHost extends LitElement {
         ...this.casParams(expectedRevision),
       });
       const conflict = await this.applyCardWriteResult(result, id, expectedRevision);
-      if (conflict !== "cancelled" && this.state.deliveryBaseRevision?.cardId === id) {
-        this.state.deliveryBaseRevision = null;
+      if (conflict !== "cancelled") {
+        if (this.state.deliveryBaseRevision?.cardId === id) {
+          this.state.deliveryBaseRevision = null;
+        }
+        this.state.editingDelivery = false;
+        onSuccess?.();
       }
     }, { closeModal: false });
   }
@@ -1614,23 +1900,47 @@ class TaskfoldProjectHost extends LitElement {
       return;
     }
     const card = this.state.project?.cards.find((candidate) => candidate.id === id);
-    if (!card) {
+    if (!card || this.state.project?.board.archivedAt || card.metadata?.archivedAt) {
       return;
     }
     const base: TaskfoldCardDraftFields = {
       title: card.title,
-      priority: card.priority,
       notes: card.notes ?? "",
     };
     this.state.cardDraft = { cardId: id, baseRevision: card.revision, base, ...base };
     this.state.cardDraftError = null;
     this.requestUpdate();
+    void this.updateComplete.then(() => {
+      this.querySelector<HTMLInputElement>('.taskfold-project__card-edit input[name="title"]')?.focus();
+    });
   }
 
   private cancelCardEdit() {
     this.state.cardDraft = null;
     this.state.cardDraftError = null;
     this.requestUpdate();
+    void this.updateComplete.then(() => {
+      this.querySelector<HTMLButtonElement>('[data-taskfold-action="edit-card"]')?.focus();
+    });
+  }
+
+  private requestCancelCardEdit() {
+    const draft = this.state.cardDraft;
+    if (!draft) {
+      return;
+    }
+    const dirty = draft.title !== draft.base.title || draft.notes !== draft.base.notes;
+    if (!dirty) {
+      this.cancelCardEdit();
+      return;
+    }
+    void taskfoldHost()
+      .confirm(i18n.t("taskfoldProject.discardCardChangesConfirm"))
+      .then((confirmed) => {
+        if (confirmed && this.state.cardDraft === draft) {
+          this.cancelCardEdit();
+        }
+      });
   }
 
   /** 保存编辑草稿：只发与进入编辑时不同的字段，以进入编辑时的 revision 做 CAS。 */
@@ -1640,7 +1950,7 @@ class TaskfoldProjectHost extends LitElement {
       return;
     }
     const patch: Partial<TaskfoldCardDraftFields> = {};
-    for (const field of ["title", "priority", "notes"] as const) {
+    for (const field of ["title", "notes"] as const) {
       if (draft[field] !== draft.base[field]) {
         Object.assign(patch, { [field]: draft[field] });
       }
@@ -1871,63 +2181,103 @@ class TaskfoldProjectHost extends LitElement {
     );
   }
 
-  private createSourceReference(id: string, data: Record<string, string>) {
+  private createSourceReference(id: string, data: Record<string, string>, onSuccess?: () => void) {
+    const prevRevision = this.cardRevision(id);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.sources.create", { id, ...data });
+      const result = await taskfoldHost().request("taskfold.cards.sources.create", { id, ...data });
+      this.syncCardDraftRevision(result, id, prevRevision);
+      this.state.addingSourceReference = false;
+      onSuccess?.();
     }, { closeModal: false });
   }
 
-  private updateSourceReference(id: string, data: Record<string, string>) {
+  private updateSourceReference(id: string, data: Record<string, string>, onSuccess?: () => void) {
+    const prevRevision = this.cardRevision(id);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.sources.update", { id, ...data });
+      const result = await taskfoldHost().request("taskfold.cards.sources.update", { id, ...data });
+      this.syncCardDraftRevision(result, id, prevRevision);
+      this.state.editingSourceReferenceId = null;
+      onSuccess?.();
     }, { closeModal: false });
   }
 
   private deleteSourceReference(id: string, sourceReferenceId: string) {
+    const prevRevision = this.cardRevision(id);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.sources.delete", { id, sourceReferenceId });
+      const result = await taskfoldHost().request("taskfold.cards.sources.delete", {
+        id,
+        sourceReferenceId,
+      });
+      this.syncCardDraftRevision(result, id, prevRevision);
     }, { closeModal: false });
   }
 
   private reorderSourceReferences(id: string, sourceReferenceIds: string[]) {
+    const prevRevision = this.cardRevision(id);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.sources.reorder", { id, sourceReferenceIds });
+      const result = await taskfoldHost().request("taskfold.cards.sources.reorder", {
+        id,
+        sourceReferenceIds,
+      });
+      this.syncCardDraftRevision(result, id, prevRevision);
     }, { closeModal: false });
   }
 
   private answerQuestions(id: string, answers: Array<{ questionId: string; answer: string }>) {
+    const prevRevision = this.cardRevision(id);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.questions.answer", { id, answers });
+      const result = await taskfoldHost().request("taskfold.cards.questions.answer", { id, answers });
+      this.syncCardDraftRevision(result, id, prevRevision);
     }, { closeModal: false });
   }
 
   private withdrawQuestion(id: string, questionId: string) {
+    const prevRevision = this.cardRevision(id);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.questions.withdraw", { id, questionId });
+      const result = await taskfoldHost().request("taskfold.cards.questions.withdraw", {
+        id,
+        questionId,
+      });
+      this.syncCardDraftRevision(result, id, prevRevision);
     }, { closeModal: false });
   }
 
-  private addProof(id: string, data: Record<string, string>) {
+  private addProof(id: string, data: Record<string, string>, onSuccess?: () => void) {
+    const prevRevision = this.cardRevision(id);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.proof", { id, ...data });
+      const result = await taskfoldHost().request("taskfold.cards.proof", { id, ...data });
+      this.syncCardDraftRevision(result, id, prevRevision);
+      this.state.addingProof = false;
+      onSuccess?.();
     }, { closeModal: false });
   }
 
   private deleteProof(id: string, proofId: string) {
+    const prevRevision = this.cardRevision(id);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.proof.delete", { id, proofId });
+      const result = await taskfoldHost().request("taskfold.cards.proof.delete", { id, proofId });
+      this.syncCardDraftRevision(result, id, prevRevision);
     }, { closeModal: false });
   }
 
-  private addArtifact(id: string, data: Record<string, string>) {
+  private addArtifact(id: string, data: Record<string, string>, onSuccess?: () => void) {
+    const prevRevision = this.cardRevision(id);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.artifact", { id, ...data });
+      const result = await taskfoldHost().request("taskfold.cards.artifact", { id, ...data });
+      this.syncCardDraftRevision(result, id, prevRevision);
+      this.state.addingArtifact = false;
+      onSuccess?.();
     }, { closeModal: false });
   }
 
   private deleteArtifact(id: string, artifactId: string) {
+    const prevRevision = this.cardRevision(id);
     void this.mutate(async () => {
-      await taskfoldHost().request("taskfold.cards.artifact.delete", { id, artifactId });
+      const result = await taskfoldHost().request("taskfold.cards.artifact.delete", {
+        id,
+        artifactId,
+      });
+      this.syncCardDraftRevision(result, id, prevRevision);
     }, { closeModal: false });
   }
 
@@ -1950,6 +2300,9 @@ class TaskfoldProjectHost extends LitElement {
       setScreen: (screen) => this.setScreen(screen),
       openModal: (modal) => this.openModal(modal),
       closeModal: () => this.closeModal(),
+      navigateCardDetail: (cardId) => this.navigateCardDetail(cardId),
+      navigateCardDetailBack: () => this.navigateCardDetailBack(),
+      requestCloseModal: () => this.requestCloseModal(),
       createProject: (data) => this.createProject(data),
       updateProject: (data) => this.updateProject(data),
       archiveProject: (archived) => this.archiveProject(archived),
@@ -1966,7 +2319,7 @@ class TaskfoldProjectHost extends LitElement {
       updateCardPriority: (id, priority) => this.updateCardPriority(id, priority),
       updateCardTitle: (id, title) => this.updateCardTitle(id, title),
       updateCardLabels: (id, labels) => this.updateCardLabels(id, labels),
-      addCardComment: (id, body) => this.addCardComment(id, body),
+      addCardComment: (id, body, onSuccess) => this.addCardComment(id, body, onSuccess),
       blockCard: (id, reason) => this.blockCard(id, reason),
       unblockCard: (id) => this.unblockCard(id),
       promoteCard: (id) => this.promoteCard(id),
@@ -2012,10 +2365,11 @@ class TaskfoldProjectHost extends LitElement {
       saveDocument: (data) => this.saveDocument(data),
       hideDocument: (id, hidden) => this.hideDocument(id, hidden),
       deleteDocument: (id) => this.deleteDocument(id),
-      updateCardDelivery: (id, data) => this.updateCardDelivery(id, data),
+      updateCardDelivery: (id, data, onSuccess) => this.updateCardDelivery(id, data, onSuccess),
       beginDeliveryEdit: (id, revision) => this.beginDeliveryEdit(id, revision),
       startCardEdit: (id) => this.startCardEdit(id),
       cancelCardEdit: () => this.cancelCardEdit(),
+      requestCancelCardEdit: () => this.requestCancelCardEdit(),
       saveCardEdit: () => this.saveCardEdit(),
       openCardFile: (id) => this.openCardFile(id),
       prepareCardExecution: (id) => this.prepareCardExecution(id),
@@ -2023,15 +2377,17 @@ class TaskfoldProjectHost extends LitElement {
       refreshCardExecution: (id) => this.refreshCardExecution(id),
       steerCardExecution: (id, message) => this.steerCardExecution(id, message),
       abortCardExecution: (id) => this.abortCardExecution(id),
-      createSourceReference: (id, data) => this.createSourceReference(id, data),
-      updateSourceReference: (id, data) => this.updateSourceReference(id, data),
+      createSourceReference: (id, data, onSuccess) =>
+        this.createSourceReference(id, data, onSuccess),
+      updateSourceReference: (id, data, onSuccess) =>
+        this.updateSourceReference(id, data, onSuccess),
       deleteSourceReference: (id, sourceReferenceId) =>
         this.deleteSourceReference(id, sourceReferenceId),
       reorderSourceReferences: (id, sourceReferenceIds) =>
         this.reorderSourceReferences(id, sourceReferenceIds),
-      addProof: (id, data) => this.addProof(id, data),
+      addProof: (id, data, onSuccess) => this.addProof(id, data, onSuccess),
       deleteProof: (id, proofId) => this.deleteProof(id, proofId),
-      addArtifact: (id, data) => this.addArtifact(id, data),
+      addArtifact: (id, data, onSuccess) => this.addArtifact(id, data, onSuccess),
       deleteArtifact: (id, artifactId) => this.deleteArtifact(id, artifactId),
       answerQuestions: (id, answers) => this.answerQuestions(id, answers),
       withdrawQuestion: (id, questionId) => this.withdrawQuestion(id, questionId),

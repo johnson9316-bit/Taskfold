@@ -6,6 +6,7 @@
 // 另外每次变化会冒泡一个 `markdown-change` 事件（`detail` 是 Markdown），给不走 FormData 的草稿用。
 import { LitElement, html, nothing } from "lit";
 import { t } from "../i18n/index.ts";
+import { UnsupportedImageFileError } from "../lib/card-images.ts";
 import {
   createMarkdownEditor,
   type MarkdownEditorCommand,
@@ -34,6 +35,7 @@ export class TaskfoldMarkdownEditor extends LitElement {
     resolveImage: { attribute: false },
     acceptRef: { attribute: false },
     error: { state: true },
+    uploadingCount: { state: true },
   };
 
   declare name: string;
@@ -44,6 +46,7 @@ export class TaskfoldMarkdownEditor extends LitElement {
   declare resolveImage: ((ref: string) => Promise<string | undefined>) | undefined;
   declare acceptRef: ((ref: string) => boolean) | undefined;
   declare error: string;
+  declare uploadingCount: number;
 
   private handle: MarkdownEditorHandle | null = null;
   /** 隐藏字段的当前值（非响应式）：重渲染时用它，不能回退到可能已过期的 `value` 属性。 */
@@ -52,9 +55,13 @@ export class TaskfoldMarkdownEditor extends LitElement {
   private destroyed = false;
   /** 最近一次由编辑器自己发出的 Markdown，用来区分「外部改了 value」和「父级把我发的值回传」。 */
   private lastEmitted: string | null = null;
+  private uploadWaiters: Array<() => void> = [];
   private readonly onFormReset = () => {
     this.value = "";
     this.lastEmitted = "";
+    this.error = "";
+    this.uploadingCount = 0;
+    this.resolveUploadWaiters();
     this.handle?.setMarkdown("");
     this.syncField("");
   };
@@ -66,6 +73,7 @@ export class TaskfoldMarkdownEditor extends LitElement {
     this.disabled = false;
     this.placeholder = "";
     this.error = "";
+    this.uploadingCount = 0;
   }
 
   protected createRenderRoot(): HTMLElement {
@@ -108,7 +116,17 @@ export class TaskfoldMarkdownEditor extends LitElement {
       <div
         class="taskfold-markdown-editor__surface"
         data-placeholder=${this.placeholder || t("taskfoldProject.editorPlaceholder")}
+        @beforeinput=${(event: InputEvent) => {
+          if (event.inputType !== "insertFromPaste" && event.inputType !== "insertFromDrop") {
+            this.error = "";
+          }
+        }}
       ></div>
+      ${this.uploadingCount > 0
+        ? html`<div class="taskfold-markdown-editor__status" role="status">
+            ${t("taskfoldProject.imageUploadingCount", { count: String(this.uploadingCount) })}
+          </div>`
+        : nothing}
       ${this.error ? html`<div class="tf-callout tf-danger" role="alert">${this.error}</div>` : nothing}
       <input type="hidden" name=${this.name} .value=${this.currentMarkdown ?? this.value} />
     `;
@@ -117,6 +135,30 @@ export class TaskfoldMarkdownEditor extends LitElement {
   /** 当前 Markdown（读的是编辑器本身，不依赖事件有没有到）。 */
   get markdown(): string {
     return this.handle ? this.handle.getMarkdown() : this.value;
+  }
+
+  get uploading(): boolean {
+    return this.uploadingCount > 0;
+  }
+
+  waitForUploads(): Promise<void> {
+    if (this.uploadingCount <= 0) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      this.uploadWaiters.push(resolve);
+    });
+  }
+
+  private resolveUploadWaiters(): void {
+    if (this.uploadWaiters.length === 0) {
+      return;
+    }
+    const waiters = this.uploadWaiters;
+    this.uploadWaiters = [];
+    for (const resolve of waiters) {
+      resolve();
+    }
   }
 
   protected firstUpdated(): void {
@@ -142,6 +184,8 @@ export class TaskfoldMarkdownEditor extends LitElement {
   disconnectedCallback(): void {
     this.closest("form")?.removeEventListener("reset", this.onFormReset);
     this.destroyed = true;
+    this.uploadingCount = 0;
+    this.resolveUploadWaiters();
     const handle = this.handle;
     this.handle = null;
     this.creating = false;
@@ -161,6 +205,10 @@ export class TaskfoldMarkdownEditor extends LitElement {
   }
 
   private showError(error: unknown): void {
+    if (error instanceof UnsupportedImageFileError) {
+      this.error = t("taskfoldProject.unsupportedImageFile", { name: error.fileName });
+      return;
+    }
     const message = error instanceof Error ? error.message : String(error);
     this.error = t("taskfoldProject.imageUploadFailed", { message });
   }
@@ -169,11 +217,9 @@ export class TaskfoldMarkdownEditor extends LitElement {
     const input = event.currentTarget as HTMLInputElement;
     const files = Array.from(input.files ?? []);
     input.value = "";
-    void (async () => {
-      for (const file of files) {
-        await this.handle?.insertImage(file);
-      }
-    })();
+    if (files.length > 0) {
+      void this.handle?.insertImages(files);
+    }
   };
 
   private async mount(): Promise<void> {
@@ -190,9 +236,17 @@ export class TaskfoldMarkdownEditor extends LitElement {
       uploadingLabel: t("taskfoldProject.imageUploading"),
       onChange: (markdown) => {
         this.lastEmitted = markdown;
-        this.error = "";
         this.syncField(markdown);
         this.dispatchEvent(new CustomEvent("markdown-change", { detail: markdown, bubbles: true, composed: true }));
+      },
+      onUploadStart: () => {
+        this.error = "";
+      },
+      onUploadingChange: (count) => {
+        this.uploadingCount = count;
+        if (count === 0) {
+          this.resolveUploadWaiters();
+        }
       },
       onError: (error) => this.showError(error),
       onSubmit: () => {

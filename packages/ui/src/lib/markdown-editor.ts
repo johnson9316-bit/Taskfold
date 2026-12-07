@@ -25,6 +25,8 @@ import {
   imageSchema,
   insertImageCommand,
   linkSchema,
+  paragraphSchema,
+  remarkPreserveEmptyLinePlugin,
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
   toggleStrongCommand,
@@ -35,13 +37,11 @@ import {
 } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
-import { Plugin } from "@milkdown/kit/prose/state";
-import { Decoration } from "@milkdown/kit/prose/view";
+import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
+import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
 import { $prose, $view, callCommand, getMarkdown, replaceAll } from "@milkdown/kit/utils";
-import {
-  parseTaskfoldCardImageRef,
-  TASKFOLD_CARD_IMAGE_MIME_BY_EXTENSION,
-} from "@taskfold/core/card-image-ref.js";
+import { parseTaskfoldCardImageRef } from "@taskfold/core/card-image-ref.js";
+import { isSupportedCardImageFile, UnsupportedImageFileError } from "./card-images.ts";
 
 export type MarkdownEditorOptions = {
   element: HTMLElement;
@@ -57,6 +57,10 @@ export type MarkdownEditorOptions = {
   acceptRef?: (ref: string) => boolean;
   /** 上传失败时的提示（编辑器本身不展示错误）。 */
   onError?: (error: unknown) => void;
+  /** 每次粘贴 / 拖入 / 选择图片批次开始时触发，便于外层清掉上一批遗留的报错。 */
+  onUploadStart?: () => void;
+  /** 进行中的图片上传总数变化。 */
+  onUploadingChange?: (count: number) => void;
   /** Mod-Enter（Ctrl/Cmd+Enter）。 */
   onSubmit?: () => void;
   /** 图片上传期间占位的文字。 */
@@ -85,18 +89,63 @@ export type MarkdownEditorHandle = {
   command(command: MarkdownEditorCommand): void;
   /** 工具栏「插入图片」：存盘后在光标处插入。没配 `uploadImage` 时什么都不做。 */
   insertImage(file: File): Promise<void>;
+  /** 批量插入图片：保持顺序，不合法类型立即报错但不阻塞同批其余图片。 */
+  insertImages(files: readonly File[]): Promise<void>;
   /** 编辑区的 DOM（`.ProseMirror`），测试与样式用。 */
   readonly contentElement: HTMLElement;
   destroy(): Promise<void>;
 };
-
-const IMAGE_MIME_TYPES = new Set(Object.values(TASKFOLD_CARD_IMAGE_MIME_BY_EXTENSION));
 
 function altFromFile(file: File): string {
   const base = file.name.replace(/\.[^.]+$/, "").trim();
   // 截图粘贴进来通常叫 image.png，没有信息量。
   return base && base.toLowerCase() !== "image" ? base : "";
 }
+
+type PlaceholderAction =
+  | { type: "add"; token: symbol; pos: number; label: string }
+  | { type: "remove"; token: symbol };
+
+const uploadPlaceholderKey = new PluginKey<DecorationSet>("taskfold-upload-placeholder");
+
+function createUploadPlaceholderWidget(label: string): HTMLElement {
+  const widget = document.createElement("span");
+  widget.className = "taskfold-markdown-upload";
+  widget.textContent = label;
+  return widget;
+}
+
+const uploadPlaceholderPlugin = $prose(
+  () =>
+    new Plugin<DecorationSet>({
+      key: uploadPlaceholderKey,
+      state: {
+        init: () => DecorationSet.empty,
+        apply(tr, set) {
+          let next = tr.docChanged ? set.map(tr.mapping, tr.doc) : set;
+          const meta = tr.getMeta(uploadPlaceholderKey) as PlaceholderAction | undefined;
+          if (meta?.type === "add") {
+            const widget = Decoration.widget(meta.pos, () => createUploadPlaceholderWidget(meta.label), {
+              token: meta.token,
+              side: 1,
+            });
+            next = next.add(tr.doc, [widget]);
+          } else if (meta?.type === "remove") {
+            const matches = next.find(undefined, undefined, (spec) => spec.token === meta.token);
+            if (matches.length > 0) {
+              next = next.remove(matches);
+            }
+          }
+          return next;
+        },
+      },
+      props: {
+        decorations(state) {
+          return this.getState(state);
+        },
+      },
+    }),
+);
 
 // 网址候选：遇到空白、尖括号、引号或中文标点就停（中文里网址后面常紧跟「，」「。」）。
 const URL_CANDIDATE = /https?:\/\/[^\s<>"'`　-〿＀-￯]+/g;
@@ -204,6 +253,26 @@ function autolink(isSilent: () => boolean) {
   );
 }
 
+// 禁用空段落转 `<br />`（Milkdown remarkPreserveEmptyLinePlugin），且不在 MDAST 中输出空段占位，
+// 让连敲两次回车保留为标准 Markdown 空行，不向磁盘注入字面 `<br />`（card-99）。
+const OMIT_COMMONMARK_PLUGINS = new Set<unknown>([remarkPreserveEmptyLinePlugin].flat());
+const COMMONMARK_PLUGINS = commonmark.filter((plugin) => !OMIT_COMMONMARK_PLUGINS.has(plugin));
+const collapseEmptyParagraphPlugin = paragraphSchema.extendSchema((prev) => (ctx) => {
+  const spec = prev(ctx);
+  return {
+    ...spec,
+    toMarkdown: {
+      match: spec.toMarkdown.match,
+      runner: (state, node) => {
+        if (!node.content || node.content.size === 0) {
+          return;
+        }
+        spec.toMarkdown.runner(state, node);
+      },
+    },
+  };
+});
+
 /** 图片节点视图：`src` 属性保存引用，显示用的 data URL 只放在 DOM 上，不进文档。 */
 function imageView(
   resolveImage: MarkdownEditorOptions["resolveImage"],
@@ -264,9 +333,16 @@ function imageView(
 }
 
 export async function createMarkdownEditor(options: MarkdownEditorOptions): Promise<MarkdownEditorHandle> {
-  const { uploadImage, resolveImage, onError } = options;
+  const { uploadImage, resolveImage, onError, onUploadStart, onUploadingChange } = options;
   let editable = options.editable ?? true;
   let silent = false;
+  let destroyed = false;
+  let activeUploads = 0;
+
+  const updateActiveUploads = (delta: number) => {
+    activeUploads = Math.max(0, activeUploads + delta);
+    onUploadingChange?.(activeUploads);
+  };
 
   // 文档一变就同步回调：listener 插件的 markdownUpdated 带 200ms 防抖，用户敲完立刻点保存时会读到旧值。
   const changeNotifier = $prose(
@@ -325,35 +401,45 @@ export async function createMarkdownEditor(options: MarkdownEditorOptions): Prom
           // 从网页「复制图片」时剪贴板同时带 text/html 与图片文件，也按图片处理。
           enableHtmlFileUploader: true,
           uploadWidgetFactory: (pos, spec) => {
-            const widget = document.createElement("span");
-            widget.className = "taskfold-markdown-upload";
-            widget.textContent = options.uploadingLabel ?? "…";
+            const widget = createUploadPlaceholderWidget(options.uploadingLabel ?? "…");
             return Decoration.widget(pos, widget, spec);
           },
           uploader: async (files, schema) => {
             const imageType = schema.nodes.image;
-            const nodes = [];
-            for (const file of Array.from(files)) {
-              if (!imageType || !IMAGE_MIME_TYPES.has(file.type.toLowerCase())) {
-                continue;
-              }
-              try {
-                const src = await uploadImage(file);
-                nodes.push(imageType.createAndFill({ src, alt: altFromFile(file) })!);
-              } catch (error) {
-                onError?.(error);
-              }
+            const list = Array.from(files);
+            if (list.length > 0) {
+              onUploadStart?.();
             }
-            return nodes;
+            const nodes = [];
+            updateActiveUploads(1);
+            try {
+              for (const file of list) {
+                if (!imageType || !isSupportedCardImageFile(file)) {
+                  onError?.(new UnsupportedImageFileError(file.name));
+                  continue;
+                }
+                try {
+                  const src = await uploadImage(file);
+                  nodes.push(imageType.createAndFill({ src, alt: altFromFile(file) })!);
+                } catch (error) {
+                  onError?.(error);
+                }
+              }
+              return nodes;
+            } finally {
+              updateActiveUploads(-1);
+            }
           },
         }));
       }
     })
-    .use(commonmark)
+    .use(COMMONMARK_PLUGINS)
+    .use(collapseEmptyParagraphPlugin)
     .use(gfm)
     .use(history)
     .use(changeNotifier)
     .use(autolink(() => silent))
+    .use(uploadPlaceholderPlugin)
     .use(imageView(resolveImage, options.acceptRef ?? ((ref) => parseTaskfoldCardImageRef(ref) !== undefined)))
     .use(submitKey);
   if (uploadImage) {
@@ -362,6 +448,84 @@ export async function createMarkdownEditor(options: MarkdownEditorOptions): Prom
   await editor.create();
 
   const view = () => editor.ctx.get(editorViewCtx);
+  const insertSingleImage = async (file: File) => {
+    if (!uploadImage) {
+      return;
+    }
+    if (!isSupportedCardImageFile(file)) {
+      onError?.(new UnsupportedImageFileError(file.name));
+      return;
+    }
+    const token = Symbol("upload");
+    const currentView = view();
+    const initialPos = currentView.state.selection.from;
+    currentView.dispatch(
+      currentView.state.tr.setMeta(uploadPlaceholderKey, {
+        type: "add",
+        token,
+        pos: initialPos,
+        label: options.uploadingLabel ?? "…",
+      } satisfies PlaceholderAction),
+    );
+    try {
+      const src = await uploadImage(file);
+      if (destroyed) {
+        return;
+      }
+      const nextView = view();
+      const decos = uploadPlaceholderKey.getState(nextView.state);
+      const placeholder = decos?.find(undefined, undefined, (spec) => spec.token === token)[0];
+      const targetPos = Math.min(placeholder?.from ?? initialPos, nextView.state.doc.content.size);
+      const imageType = imageSchema.type(editor.ctx);
+      const imageNode = imageType.createAndFill({ src, alt: altFromFile(file) });
+      let tr = nextView.state.tr.setMeta(uploadPlaceholderKey, { type: "remove", token } satisfies PlaceholderAction);
+      if (imageNode) {
+        const $pos = nextView.state.doc.resolve(targetPos);
+        if (!$pos.parent.type.spec.code && $pos.parent.canReplaceWith($pos.index(), $pos.index(), imageNode.type)) {
+          tr = tr.insert(targetPos, imageNode);
+        } else {
+          // 落点不在可插入行内节点的块里时退回 ProseMirror 默认插入（不主动抢焦点）。
+          nextView.dispatch(tr);
+          editor.action(callCommand(insertImageCommand.key, { src, alt: altFromFile(file) }));
+          return;
+        }
+      }
+      if (options.element.contains(document.activeElement)) {
+        tr = tr.scrollIntoView();
+      }
+      nextView.dispatch(tr);
+    } catch (error) {
+      if (!destroyed) {
+        const nextView = view();
+        nextView.dispatch(
+          nextView.state.tr.setMeta(uploadPlaceholderKey, { type: "remove", token } satisfies PlaceholderAction),
+        );
+      }
+      onError?.(error);
+    }
+  };
+  const insertBatchImages = async (files: readonly File[]) => {
+    if (!uploadImage || files.length === 0) {
+      return;
+    }
+    onUploadStart?.();
+    const validCount = files.filter((file) => isSupportedCardImageFile(file)).length;
+    let remaining = validCount;
+    if (remaining > 0) {
+      updateActiveUploads(remaining);
+    }
+    for (const file of files) {
+      const valid = isSupportedCardImageFile(file);
+      try {
+        await insertSingleImage(file);
+      } finally {
+        if (valid && remaining > 0) {
+          remaining -= 1;
+          updateActiveUploads(-1);
+        }
+      }
+    }
+  };
   return {
     getMarkdown: () => editor.action(getMarkdown()),
     setMarkdown(markdown) {
@@ -396,22 +560,13 @@ export async function createMarkdownEditor(options: MarkdownEditorOptions): Prom
       run[name]();
       view().focus();
     },
-    async insertImage(file) {
-      if (!uploadImage) {
-        return;
-      }
-      try {
-        const src = await uploadImage(file);
-        editor.action(callCommand(insertImageCommand.key, { src, alt: altFromFile(file) }));
-        view().focus();
-      } catch (error) {
-        onError?.(error);
-      }
-    },
+    insertImage: (file) => insertBatchImages([file]),
+    insertImages: (files) => insertBatchImages(files),
     get contentElement() {
       return view().dom as HTMLElement;
     },
     destroy: async () => {
+      destroyed = true;
       await editor.destroy();
     },
   };
