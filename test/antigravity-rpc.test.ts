@@ -656,4 +656,173 @@ describe("AntigravityRpcRouter", () => {
     expect(soloPrepared.prompt).toContain("standalone Taskfold project");
     expect(soloPrepared.prompt).not.toMatch(/openclaw/i);
   });
+
+  it("allows reading/writing main checkout relative ('./' and bare) and worktree documents when defaultWorkspace points to a git worktree", async () => {
+    const parent = makeTempDir("taskfold-rpc-wt-");
+    const mainRepo = path.join(parent, "main");
+    fs.mkdirSync(mainRepo, { recursive: true });
+    git(mainRepo, "init", "-q", "-b", "main");
+    initTaskfoldProject(mainRepo);
+    fs.writeFileSync(path.join(mainRepo, "README.md"), "# Main README\n");
+    fs.writeFileSync(path.join(mainRepo, "GUIDE.md"), "# Main Guide\n");
+    fs.writeFileSync(path.join(parent, "outside.md"), "# Outside Repo\n");
+    git(mainRepo, "add", "-A");
+    git(mainRepo, "commit", "-q", "-m", "initial docs");
+
+    const wtRepo = path.join(parent, "wt-feature");
+    git(mainRepo, "worktree", "add", "-q", wtRepo, "-b", "feature/wt");
+    fs.writeFileSync(path.join(wtRepo, "WT_ONLY.md"), "# Worktree Doc\n");
+
+    const realMain = fs.realpathSync(mainRepo);
+    const realWt = fs.realpathSync(wtRepo);
+    const pluginDataDir = makeTempDir("taskfold-rpc-wt-data-");
+    const registry = createAntigravityProjectRegistry({ dataDir: pluginDataDir });
+    const router = createAntigravityRpcRouter(registry);
+
+    await expectOk(
+      router.call("taskfold.projects.create", {
+        id: "wt-proj",
+        name: "Worktree Project",
+        projectMode: "existing",
+        workspacePath: realMain,
+      }),
+    );
+
+    // 将 defaultWorkspace 绑定到同仓库下的 git worktree
+    await expectOk(
+      router.call("taskfold.projects.update", {
+        id: "wt-proj",
+        defaultWorkspace: { kind: "dir", path: realWt },
+      }),
+    );
+
+    const { document: dotRelDoc } = await expectOk<{ document: { id: string } }>(
+      router.call("taskfold.projects.documents.create", {
+        boardId: "wt-proj",
+        key: "dot-rel",
+        section: "project",
+        type: "path",
+        title: "Dot Relative",
+        target: "./README.md",
+      }),
+    );
+    const { document: bareRelDoc } = await expectOk<{ document: { id: string } }>(
+      router.call("taskfold.projects.documents.create", {
+        boardId: "wt-proj",
+        key: "bare-rel",
+        section: "project",
+        type: "path",
+        title: "Bare Relative",
+        target: "GUIDE.md",
+      }),
+    );
+    const { document: wtDoc } = await expectOk<{ document: { id: string } }>(
+      router.call("taskfold.projects.documents.create", {
+        boardId: "wt-proj",
+        key: "wt-only",
+        section: "project",
+        type: "path",
+        title: "Worktree Only",
+        target: path.join(realWt, "WT_ONLY.md"),
+      }),
+    );
+    const { document: escapedAbsDoc } = await expectOk<{ document: { id: string } }>(
+      router.call("taskfold.projects.documents.create", {
+        boardId: "wt-proj",
+        key: "z-escape-abs",
+        section: "project",
+        type: "path",
+        title: "Escaped Abs Doc",
+        target: path.join(parent, "outside.md"),
+      }),
+    );
+
+    // ./README.md 与裸相对路径 GUIDE.md 均以主 checkout 为基准正常读写并附带资产
+    const dotPreview = await expectOk<{ preview: { content: string; path?: string } }>(
+      router.call("taskfold.projects.documents.read", { id: dotRelDoc.id }),
+    );
+    expect(dotPreview.preview.content).toBe("# Main README\n");
+    expect(dotPreview.preview.path).toBe(path.join(realMain, "README.md"));
+
+    const barePreview = await expectOk<{ preview: { content: string; revision: string; path?: string } }>(
+      router.call("taskfold.projects.documents.read", { id: bareRelDoc.id }),
+    );
+    expect(barePreview.preview.content).toBe("# Main Guide\n");
+    expect(barePreview.preview.path).toBe(path.join(realMain, "GUIDE.md"));
+
+    await expectOk(
+      router.call("taskfold.projects.documents.write", {
+        id: bareRelDoc.id,
+        content: "# Main Guide v2\n",
+        expectedRevision: barePreview.preview.revision,
+      }),
+    );
+    expect(fs.readFileSync(path.join(realMain, "GUIDE.md"), "utf8")).toBe("# Main Guide v2\n");
+
+    const asset = await expectOk<{ ref: string }>(
+      router.call("taskfold.projects.documents.assets.add", {
+        id: bareRelDoc.id,
+        fileName: "wt-check.png",
+        mimeType: "image/png",
+        contentBase64: TINY_PNG_BASE64,
+      }),
+    );
+    const gotAsset = await expectOk<{ contentBase64: string }>(
+      router.call("taskfold.projects.documents.assets.get", {
+        id: bareRelDoc.id,
+        ref: asset.ref,
+      }),
+    );
+    expect(gotAsset.contentBase64).toBe(TINY_PNG_BASE64);
+
+    // worktree 自身的路径同样允许读取
+    const wtPreview = await expectOk<{ preview: { content: string; path?: string } }>(
+      router.call("taskfold.projects.documents.read", { id: wtDoc.id }),
+    );
+    expect(wtPreview.preview.content).toBe("# Worktree Doc\n");
+    expect(wtPreview.preview.path).toBe(path.join(realWt, "WT_ONLY.md"));
+
+    // 越界路径（既不在主仓也不在 worktree）仍然拒绝
+    const escapedAbsRead = await router.call("taskfold.projects.documents.read", { id: escapedAbsDoc.id });
+    expect(escapedAbsRead).toMatchObject({
+      ok: false,
+      error: { message: expect.stringContaining("outside the workspace") },
+    });
+
+    // 相对越界路径在 documents.create 写入前即被拒绝，绝不落盘污染导致 documents.list 崩溃
+    const escapedRelCreate = await router.call("taskfold.projects.documents.create", {
+      boardId: "wt-proj",
+      key: "z-escape-rel",
+      section: "project",
+      type: "path",
+      title: "Escaped Rel Doc",
+      target: "../outside.md",
+    });
+    expect(escapedRelCreate).toMatchObject({
+      ok: false,
+      error: { message: expect.stringContaining("escapes the project root") },
+    });
+
+    const passwdCreate = await router.call("taskfold.projects.documents.create", {
+      boardId: "wt-proj",
+      key: "z-escape-passwd",
+      section: "project",
+      type: "path",
+      title: "Passwd Probe",
+      target: "../../etc/passwd",
+    });
+    expect(passwdCreate).toMatchObject({
+      ok: false,
+      error: { message: expect.stringContaining("escapes the project root") },
+    });
+
+    const docsAfterEscaped = await expectOk<{ documents: Array<{ key: string }> }>(
+      router.call("taskfold.projects.documents.list", {
+        boardId: "wt-proj",
+        includeHidden: true,
+      }),
+    );
+    expect(docsAfterEscaped.documents.map((d) => d.key)).not.toContain("z-escape-rel");
+    expect(docsAfterEscaped.documents.map((d) => d.key)).not.toContain("z-escape-passwd");
+  });
 });

@@ -436,7 +436,7 @@ describe("checkTaskfoldWrite", () => {
   });
 
   it("相对路径按 cwd 解析，`..` 先归一化再判断", () => {
-    const { root, dataDir } = makeProject();
+    const { root } = makeProject();
     expect(blockedReason(".taskfold/cards/card-7 - Seven.md", root)).toContain("`taskfold update card-7 ");
     expect(blockedReason("../.taskfold/config.yml", path.join(root, "src"))).toContain("`taskfold statuses ...`");
     // 绕一圈再回来的绝对路径同样被认出。

@@ -2,58 +2,46 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createTaskfoldSqliteStores } from "./helpers/legacy-sqlite-store.js";
+import { createTaskfoldFileStores } from "@taskfold/core/file-store.js";
 import { TaskfoldRevisionConflictError } from "@taskfold/core/store-core.js";
 import { TaskfoldStore } from "../packages/openclaw/src/backend/src/store.js";
 import { TASKFOLD_PROMPT_VERSION } from "@taskfold/core/worker-prompt.js";
 
 const roots: string[] = [];
-const closers: Array<() => void> = [];
 
 afterEach(() => {
-  for (const close of closers.splice(0)) {
-    close();
-  }
   for (const root of roots.splice(0)) {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
 /**
- * 打开（或重新打开）一份指向同一个 SQLite 文件的 TaskfoldStore。
+ * 打开（或重新打开）一份指向同一个文件存储目录的 TaskfoldStore。
  *
- * A1 定案前，这里原来的注释是"两个 store 模拟两个 Gateway 进程，靠数据库层 CAS
- * 互斥"。A1（需求/16-文件存储改造.md 第八节，2026-09-18 定）已认定 Gateway 只有
- * 一个进程独占存储，靠进程内 `enqueueMutation` 串行化，不存在两条互不相识的
- * mutation queue 同时对外写。本文件里多次调用 `open()` 得到的多个 store 实例，
- * 全部是**顺序**使用（同一份文件先写完、关闭/重开后再读，从未两个实例并发争抢
- * 同一次写），用来验证 revision / change cursor 是这份持久化文件本身的属性——而
- * 不是某个 TaskfoldStore 实例内存里的计数器；即使 Gateway 进程重启后重新指向同
- * 一份文件，也必须读到同一个值。这是在验证"重启后持久化状态还在"，不是在验证跨
- * 进程并发写互斥。
+ * 本文件里多次调用 `open()` 得到的多个 store 实例，全部是**顺序**使用（同一份目录
+ * 先写完、重开后再读，从未两个实例并发争抢同一次写），用来验证 revision / change cursor
+ * 是持久化文件本身的属性——而不是某个 TaskfoldStore 实例内存里的计数器；即使 Gateway
+ * 进程重启后重新指向同一份数据目录，也必须读到同一个值。
  *
  * 唯一真正需要"同一份 revision 被并发争抢，只能有一个赢"语义的用例
- * （`lets exactly one of two concurrent claims win at the same revision`）已改写
- * 为单个 store 上的两次并发 claim，靠 `enqueueMutation` 的进程内队列而非跨进程
- * 数据库锁来钉住语义，见该用例上方注释。
+ * （`lets exactly one of two concurrent claims win at the same revision`）在单个
+ * store 上对同一张卡片并发发起两次 claim，由进程内队列 + 文件 CAS 锁钉住语义。
  */
-function openSharedDatabase(): { dbPath: string; open: () => TaskfoldStore } {
+function openSharedFileStore(): { dataDir: string; pluginDir: string; open: () => TaskfoldStore } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "taskfold-revision-"));
   roots.push(root);
-  const dbPath = path.join(root, "taskfold.sqlite");
+  const dataDir = path.join(root, "repo", ".taskfold");
+  const pluginDir = path.join(root, "plugin-state", "plugins", "taskfold");
   return {
-    dbPath,
-    open: () => {
-      const stores = createTaskfoldSqliteStores({ dbPath });
-      closers.push(stores.close);
-      return TaskfoldStore.fromStores(stores);
-    },
+    dataDir,
+    pluginDir,
+    open: () => TaskfoldStore.fromStores(createTaskfoldFileStores({ dataDir, pluginDir })),
   };
 }
 
 describe("Taskfold card revision", () => {
   it("advances monotonically on every persisted write and survives reopen", async () => {
-    const { open } = openSharedDatabase();
+    const { open } = openSharedFileStore();
     const store = open();
 
     const created = await store.create({ title: "Revision card" });
@@ -98,7 +86,7 @@ describe("Taskfold card revision", () => {
    * 盘"的覆盖场景，是原用例独有的价值，这里原样保留。
    */
   it("lets exactly one of two concurrent claims win at the same revision", async () => {
-    const { open } = openSharedDatabase();
+    const { open } = openSharedFileStore();
     const store = open();
 
     const card = await store.create({ title: "Contended card" });
@@ -126,7 +114,7 @@ describe("Taskfold card revision", () => {
   });
 
   it("rejects a stale expectedRevision after an unrelated write", async () => {
-    const { open } = openSharedDatabase();
+    const { open } = openSharedFileStore();
     const store = open();
 
     const card = await store.create({ title: "Stale guard" });
@@ -139,7 +127,7 @@ describe("Taskfold card revision", () => {
   });
 
   it("keeps the change cursor comparable and advancing across a reopen", async () => {
-    const { open } = openSharedDatabase();
+    const { open } = openSharedFileStore();
     const first = open();
     await first.create({ title: "Cursor card" });
     const before = first.currentChange();
@@ -160,7 +148,7 @@ describe("Taskfold card revision", () => {
   });
 
   it("records the prompt version on a run attempt and keeps it across updates", async () => {
-    const { open } = openSharedDatabase();
+    const { open } = openSharedFileStore();
     const store = open();
     const card = await store.create({ title: "Attempt attribution" });
 
@@ -185,46 +173,8 @@ describe("Taskfold card revision", () => {
     );
   });
 
-  // ⚠️ 此用例直接断言 SQLite 表名 `taskfold_cards` 与列名 `claim_owner_id`，是全
-  // 仓唯一一处裸 SQL 读，与后端的持久化实现形式强耦合，而不是通过 TaskfoldStore
-  // 的公开 API 验证行为。它测的是"claim owner 有没有镜像进索引列"，这从来就是单
-  // 进程单 store 场景，不依赖 openSharedDatabase() 的"多开"语义，A1（放弃多进程
-  // 假设）不影响它本身是否成立。保留它是因为第 1 期尚未切生产路径（需求/16-文件
-  // 存储改造.md 第八节），SQLite 仍是当前真实的持久化实现，这条回归仍有意义；第
-  // 3 期切到文件存储后 `claim_owner_id` 这一列本身就不存在了，需要按新后端的对
-  // 应能力（例如按 claim owner 索引卡片文件，或专门的 doctor 检查）重新设计这条
-  // 用例，而不是继续读 SQLite 列。
-  it("mirrors the claim owner into its indexed column and clears it on release", async () => {
-    const { dbPath, open } = openSharedDatabase();
-    const store = open();
-
-    const card = await store.create({ title: "Owner column" });
-    const claimed = await store.claimExecution(card.id, {
-      ownerId: "owner-a",
-      expectedRevision: card.revision,
-    });
-    expect(claimed.card.metadata?.claim?.ownerId).toBe("owner-a");
-
-    const { DatabaseSync } = await import("node:sqlite");
-    const db = new DatabaseSync(dbPath);
-    try {
-      const readOwner = () =>
-        (
-          db.prepare("SELECT claim_owner_id FROM taskfold_cards WHERE id = ?").get(card.id) as
-            | { claim_owner_id: string | null }
-            | undefined
-        )?.claim_owner_id ?? null;
-      expect(readOwner()).toBe("owner-a");
-
-      await store.update(card.id, { metadata: { claim: undefined } });
-      expect(readOwner()).toBeNull();
-    } finally {
-      db.close();
-    }
-  });
-
   it("reports archived_but_active for an archived card stuck in a nonterminal status", async () => {
-    const { open } = openSharedDatabase();
+    const { open } = openSharedFileStore();
     const store = open();
 
     const card = await store.create({ title: "Archived while running", status: "running" });
@@ -249,7 +199,7 @@ describe("Taskfold card revision", () => {
   });
 
   it("stays silent once an archived card reaches the done status", async () => {
-    const { open } = openSharedDatabase();
+    const { open } = openSharedFileStore();
     const store = open();
 
     const card = await store.create({ title: "Archived and done", status: "done" });

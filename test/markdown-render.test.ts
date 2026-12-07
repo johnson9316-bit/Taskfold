@@ -4,6 +4,7 @@ import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   hydrateMarkdownImages,
+  markdownSummaryText,
   plainTextFromMarkdown,
   renderTaskfoldMarkdown,
 } from "@taskfold/ui/lib/markdown.js";
@@ -141,6 +142,15 @@ describe("plainTextFromMarkdown", () => {
     expect(plainTextFromMarkdown(`前 ![截图](${REF}) 后`)).toBe("前 截图 后");
     expect(plainTextFromMarkdown(`![](${REF})`)).toBe("");
     expect(plainTextFromMarkdown("普通 [链接](https://x.com) 不动")).toBe("普通 [链接](https://x.com) 不动");
+  });
+});
+
+describe("markdownSummaryText", () => {
+  it("去除标题、列表、粗斜体、链接与 <br /> 等原始语法，只输出简洁纯文本", () => {
+    const raw = `## 标题\n\n<br />\n\n1. **第一项** [文档](https://x.com) \`code\`\n2. 前 ![截图](${REF}) 后`;
+    expect(markdownSummaryText(raw)).toBe("标题 第一项 文档 code 前 截图 后");
+    expect(markdownSummaryText(`![](${REF})`)).toBe("");
+    expect(markdownSummaryText("来源 https\\://a.com/x\\?p=1\\&q=2")).toBe("来源 https://a.com/x?p=1&q=2");
   });
 });
 

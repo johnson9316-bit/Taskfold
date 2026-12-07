@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -541,5 +541,413 @@ describe("AntigravityProjectRegistry", () => {
     expect(afterMd).not.toContain("conv-12345678-aaaa");
     const storedCard = await proj!.store.get(card.id);
     expect(storedCard?.metadata?.links).toBeUndefined();
+  });
+
+  it("does not resurrect cleared optional project metadata in hydrateRootBoards or updateProjectEntry", async () => {
+    const { pluginDataDir, registry } = makeRegistry();
+    const router = createAntigravityRpcRouter(registry);
+
+    const created = (await router.call("taskfold.projects.create", {
+      id: "meta-clear",
+      name: "Meta Clear Project",
+      projectMode: "new",
+      description: "Initial description",
+      icon: "rocket",
+      color: "#2563eb",
+      version: "1.2.3",
+      currentObjective: "Ship v1",
+      coreValue: "Fast kanban",
+      sourceOfTruth: "https://example.com/sot",
+      repositoryUrl: "https://example.com/repo",
+      planningPath: "./PLAN.md",
+      homepageUrl: "https://example.com/home",
+    })) as { ok: true; result: { project: { board: Record<string, unknown> } } };
+    expect(created.ok).toBe(true);
+
+    // 清空全部 10 个可选元信息字段
+    const clearedRes = (await router.call("taskfold.projects.update", {
+      id: "meta-clear",
+      name: "Meta Clear Project",
+      description: "",
+      icon: "",
+      color: "",
+      version: "",
+      currentObjective: "",
+      coreValue: "",
+      sourceOfTruth: "",
+      repositoryUrl: "",
+      planningPath: "",
+      homepageUrl: "",
+    })) as { ok: true; result: { project: Record<string, unknown> } };
+    expect(clearedRes.ok).toBe(true);
+
+    const optionalFields = [
+      "description",
+      "icon",
+      "color",
+      "version",
+      "currentObjective",
+      "coreValue",
+      "sourceOfTruth",
+      "repositoryUrl",
+      "planningPath",
+      "homepageUrl",
+    ] as const;
+
+    for (const field of optionalFields) {
+      expect(clearedRes.result.project[field], `update response should clear ${field}`).toBeUndefined();
+    }
+
+    // 即使进程内旧 boardStore 缓存曾存有旧字段，经过 updateProjectEntry -> hydrateRootBoards 后也不得复活
+    const loaded = await registry.byKey("meta-clear");
+    await loaded.stores.boards.register(loaded.boardId, {
+      version: 1,
+      board: {
+        id: loaded.boardId,
+        name: "Meta Clear Project",
+        description: "Stale disk description",
+        icon: "stale-icon",
+        color: "#000000",
+        version: "0.0.1",
+        currentObjective: "Stale objective",
+        coreValue: "Stale value",
+        sourceOfTruth: "https://stale.invalid/sot",
+        repositoryUrl: "https://stale.invalid/repo",
+        planningPath: "./STALE.md",
+        homepageUrl: "https://stale.invalid/home",
+        createdAt: 1,
+        updatedAt: 2,
+      },
+    });
+    const rehydrated = await registry.updateProjectEntry("meta-clear", {
+      name: "Meta Clear Project Renamed",
+    });
+    const rehydratedBoard = await rehydrated.stores.boards.lookup(rehydrated.boardId);
+    for (const field of optionalFields) {
+      expect(rehydratedBoard?.board[field], `hydrateRootBoards should not resurrect ${field}`).toBeUndefined();
+    }
+
+    // get / list 以及新建 registry（模拟重启）后均保持已清空状态
+    const got = (await router.call("taskfold.projects.get", { id: "meta-clear" })) as {
+      ok: true;
+      result: { project: { board: Record<string, unknown> } };
+    };
+    expect(got.ok).toBe(true);
+    for (const field of optionalFields) {
+      expect(got.result.project.board[field], `projects.get should keep ${field} cleared`).toBeUndefined();
+    }
+
+    const restartedRegistry = createAntigravityProjectRegistry({ dataDir: pluginDataDir });
+    const restartedRouter = createAntigravityRpcRouter(restartedRegistry);
+    const restartedGot = (await restartedRouter.call("taskfold.projects.get", { id: "meta-clear" })) as {
+      ok: true;
+      result: { project: { board: Record<string, unknown> } };
+    };
+    expect(restartedGot.ok).toBe(true);
+    for (const field of optionalFields) {
+      expect(restartedGot.result.project.board[field], `after restart ${field} stays cleared`).toBeUndefined();
+    }
+
+    const listed = (await restartedRouter.call("taskfold.projects.list", {
+      includeArchived: true,
+    })) as { ok: true; result: { projects: Array<Record<string, unknown>> } };
+    expect(listed.ok).toBe(true);
+    const summary = listed.result.projects.find((item) => item.id === "meta-clear");
+    expect(summary).toBeDefined();
+    for (const field of optionalFields) {
+      expect(summary?.[field], `projects.list should keep ${field} cleared`).toBeUndefined();
+    }
+
+    // 仓库绑定项目同样不复活已清空字段
+    const repo = createNamedRepo("meta-clear-repo");
+    await router.call("taskfold.projects.create", {
+      id: "meta-repo",
+      name: "Meta Repo",
+      projectMode: "existing",
+      workspacePath: repo,
+      description: "Repo desc",
+      version: "2.0.0",
+      currentObjective: "Repo obj",
+    });
+    await router.call("taskfold.projects.update", {
+      id: "meta-repo",
+      description: "",
+      version: "",
+      currentObjective: "",
+    });
+    const repoProj = await registry.byKey("meta-repo");
+    const repoBoard = await repoProj.stores.boards.lookup(repoProj.boardId);
+    expect(repoBoard?.board.description).toBeUndefined();
+    expect(repoBoard?.board.version).toBeUndefined();
+    expect(repoBoard?.board.currentObjective).toBeUndefined();
+    const repoGot = (await router.call("taskfold.projects.get", { id: "meta-repo" })) as {
+      ok: true;
+      result: { project: { board: Record<string, unknown> } };
+    };
+    expect(repoGot.result.project.board.version).toBeUndefined();
+    expect(repoGot.result.project.board.currentObjective).toBeUndefined();
+    expect(repoGot.result.project.board.description).toBe(repo);
+  });
+});
+
+async function spawnRegistrySyncLockHolder(options: {
+  mode: "card-sessions" | "ui-prefs";
+  filePath: string;
+  holdMs: number;
+  cardId?: string;
+}): Promise<{ waitForExit: () => Promise<{ code: number | null; stderr: string }> }> {
+  const script = `
+import fs from "node:fs";
+import path from "node:path";
+import lockfile from "proper-lockfile";
+
+const [mode, filePath, holdMsRaw, cardId] = process.argv.slice(1);
+const holdMs = Number(holdMsRaw);
+const lockTarget = path.dirname(filePath);
+const lockfilePath = filePath + ".lock";
+fs.mkdirSync(lockTarget, { recursive: true });
+
+const release = await lockfile.lock(lockTarget, {
+  lockfilePath,
+  realpath: false,
+  stale: 10000,
+  update: 5000,
+});
+try {
+  process.stdout.write("LOCKED\\n");
+  await new Promise((resolve) => setTimeout(resolve, holdMs));
+  if (mode === "card-sessions") {
+    const current = fs.existsSync(filePath)
+      ? JSON.parse(fs.readFileSync(filePath, "utf8"))
+      : { version: 1, sessions: {} };
+    const existing = Array.isArray(current.sessions?.[cardId]) ? [...current.sessions[cardId]] : [];
+    existing.push({
+      conversationId: "conv-child-sync",
+      createdAt: 1000,
+      surface: "aux_pane",
+      title: "Child Session",
+    });
+    current.version = 1;
+    current.sessions = { ...(current.sessions ?? {}), [cardId]: existing };
+    const tmpPath = filePath + ".child.tmp";
+    fs.writeFileSync(tmpPath, JSON.stringify(current, null, 2) + "\\n");
+    fs.renameSync(tmpPath, filePath);
+  } else {
+    const current = fs.existsSync(filePath)
+      ? JSON.parse(fs.readFileSync(filePath, "utf8"))
+      : { version: 1, projects: [], uiPrefs: {} };
+    current.version = 1;
+    current.projects = Array.isArray(current.projects) ? current.projects : [];
+    current.uiPrefs = { ...(current.uiPrefs ?? {}), locale: "zh-CN" };
+    const tmpPath = filePath + ".child.tmp";
+    fs.writeFileSync(tmpPath, JSON.stringify(current, null, 2) + "\\n");
+    fs.renameSync(tmpPath, filePath);
+  }
+} finally {
+  await release();
+}
+`;
+  const child = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      script,
+      options.mode,
+      options.filePath,
+      String(options.holdMs),
+      options.cardId ?? "",
+    ],
+    {
+      cwd: process.cwd(),
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+
+  let stderr = "";
+  child.stderr.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString("utf8");
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    let stdout = "";
+    const onData = (chunk: Buffer) => {
+      stdout += chunk.toString("utf8");
+      if (stdout.includes("LOCKED\n")) {
+        cleanup();
+        resolve();
+      }
+    };
+    const onExit = (code: number | null) => {
+      cleanup();
+      reject(new Error(`lock-holder child exited early with code ${code}: ${stderr}`));
+    };
+    const onError = (err: Error) => {
+      cleanup();
+      reject(err);
+    };
+    const cleanup = () => {
+      child.stdout.off("data", onData);
+      child.off("exit", onExit);
+      child.off("error", onError);
+    };
+    child.stdout.on("data", onData);
+    child.once("exit", onExit);
+    child.once("error", onError);
+  });
+
+  return {
+    waitForExit: () =>
+      new Promise((resolve) => {
+        if (child.exitCode !== null) {
+          resolve({ code: child.exitCode, stderr });
+          return;
+        }
+        child.once("exit", (code) => resolve({ code, stderr }));
+      }),
+  };
+}
+
+describe("AntigravityProjectRegistry file locking", () => {
+  it("preserves concurrent async createProject and updateProjectEntry across two registry instances", async () => {
+    const pluginDataDir = makeTempDir("taskfold-ag-concurrent-");
+    const regA = createAntigravityProjectRegistry({ dataDir: pluginDataDir });
+    const regB = createAntigravityProjectRegistry({ dataDir: pluginDataDir });
+
+    await Promise.all([
+      regA.createProject({ id: "alpha", name: "Alpha", projectMode: "new" }),
+      regB.createProject({ id: "beta", name: "Beta", projectMode: "new" }),
+    ]);
+
+    const afterCreate = JSON.parse(
+      fs.readFileSync(path.join(pluginDataDir, "registry.json"), "utf8"),
+    ) as { projects: Array<{ key: string; name: string; position?: number }> };
+    expect(afterCreate.projects.map((p) => p.key).toSorted()).toEqual(["alpha", "beta"]);
+    expect(new Set(afterCreate.projects.map((p) => p.position)).size).toBe(2);
+
+    await Promise.all([
+      regA.updateProjectEntry("alpha", {
+        name: "Alpha Patched",
+        boardMetadata: {
+          id: "default",
+          name: "Alpha Patched",
+          description: "Patch A",
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      }),
+      regB.updateProjectEntry("beta", {
+        name: "Beta Patched",
+        boardMetadata: {
+          id: "default",
+          name: "Beta Patched",
+          description: "Patch B",
+          createdAt: 1,
+          updatedAt: 3,
+        },
+      }),
+    ]);
+
+    const reloaded = createAntigravityProjectRegistry({ dataDir: pluginDataDir });
+    const entries = await reloaded.listEntries();
+    const byKey = new Map(entries.map((entry) => [entry.key, entry]));
+    expect(byKey.get("alpha")).toMatchObject({
+      name: "Alpha Patched",
+      metadata: { description: "Patch A" },
+    });
+    expect(byKey.get("beta")).toMatchObject({
+      name: "Beta Patched",
+      metadata: { description: "Patch B" },
+    });
+    expect(fs.existsSync(path.join(pluginDataDir, "registry.json.lock"))).toBe(false);
+  });
+
+  it("synchronously waits for cross-process locks in recordCardSession and setUiPrefs and merges both writes", async () => {
+    const pluginDataDir = makeTempDir("taskfold-ag-sync-lock-");
+    const registry = createAntigravityProjectRegistry({ dataDir: pluginDataDir });
+
+    const cardSessionsFilePath = path.join(pluginDataDir, "card-sessions.json");
+    const sessionHolder = await spawnRegistrySyncLockHolder({
+      mode: "card-sessions",
+      filePath: cardSessionsFilePath,
+      holdMs: 200,
+      cardId: "card-sync-1",
+    });
+
+    const sessionStart = Date.now();
+    const mergedSessions = registry.recordCardSession("card-sync-1", {
+      conversationId: "conv-parent-sync",
+      surface: "aux_pane",
+      title: "Parent Session",
+      createdAt: 2000,
+    });
+    const sessionElapsedMs = Date.now() - sessionStart;
+
+    const sessionExit = await sessionHolder.waitForExit();
+    expect(sessionExit).toEqual({ code: 0, stderr: "" });
+    expect(sessionElapsedMs).toBeGreaterThanOrEqual(150);
+    expect(mergedSessions.map((s) => s.conversationId).toSorted()).toEqual([
+      "conv-child-sync",
+      "conv-parent-sync",
+    ]);
+    expect(registry.listCardSessions("card-sync-1").map((s) => s.conversationId).toSorted()).toEqual([
+      "conv-child-sync",
+      "conv-parent-sync",
+    ]);
+    expect(fs.existsSync(`${cardSessionsFilePath}.lock`)).toBe(false);
+
+    const registryFilePath = path.join(pluginDataDir, "registry.json");
+    const prefsHolder = await spawnRegistrySyncLockHolder({
+      mode: "ui-prefs",
+      filePath: registryFilePath,
+      holdMs: 200,
+    });
+
+    const prefsStart = Date.now();
+    const mergedPrefs = registry.setUiPrefs({ lastProjectKey: "proj-sync" });
+    const prefsElapsedMs = Date.now() - prefsStart;
+
+    const prefsExit = await prefsHolder.waitForExit();
+    expect(prefsExit).toEqual({ code: 0, stderr: "" });
+    expect(prefsElapsedMs).toBeGreaterThanOrEqual(150);
+    expect(mergedPrefs).toEqual({ locale: "zh-CN", lastProjectKey: "proj-sync" });
+    expect(registry.getUiPrefs()).toEqual({ locale: "zh-CN", lastProjectKey: "proj-sync" });
+    expect(fs.existsSync(`${registryFilePath}.lock`)).toBe(false);
+  });
+
+  it("preserves entries across concurrent registerWorkspaceIfInitialized and reorderProjects calls", async () => {
+    const repoOne = createNamedRepo("concurrent-ws-one");
+    const repoTwo = createNamedRepo("concurrent-ws-two");
+    const pluginDataDir = makeTempDir("taskfold-ag-ws-lock-");
+    const regA = createAntigravityProjectRegistry({ dataDir: pluginDataDir });
+    const regB = createAntigravityProjectRegistry({ dataDir: pluginDataDir });
+
+    const [resOne, resTwo] = await Promise.all([
+      regA.registerWorkspaceIfInitialized(repoOne),
+      regB.registerWorkspaceIfInitialized(repoTwo),
+    ]);
+    expect(resOne).toHaveLength(1);
+    expect(resTwo).toHaveLength(1);
+
+    // 同一仓库并发重复探测也不产生重复项
+    const [dupA, dupB] = await Promise.all([
+      regA.registerWorkspaceIfInitialized(repoOne),
+      regB.registerWorkspaceIfInitialized(repoOne),
+    ]);
+    expect(dupA.map((p) => p.key)).toEqual([resOne[0]!.key]);
+    expect(dupB.map((p) => p.key)).toEqual([resOne[0]!.key]);
+
+    const reloaded = createAntigravityProjectRegistry({ dataDir: pluginDataDir });
+    const entries = await reloaded.listEntries();
+    expect(entries.map((entry) => entry.key).toSorted()).toEqual(
+      [resOne[0]!.key, resTwo[0]!.key].toSorted(),
+    );
+
+    const reordered = await reloaded.reorderProjects([resTwo[0]!.key, resOne[0]!.key]);
+    expect(reordered.map((board) => [board.id, board.position])).toEqual([
+      [resTwo[0]!.key, 1000],
+      [resOne[0]!.key, 2000],
+    ]);
+    expect(fs.existsSync(path.join(pluginDataDir, "registry.json.lock"))).toBe(false);
   });
 });

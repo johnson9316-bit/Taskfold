@@ -4,6 +4,12 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { TaskfoldProjectDocument } from "@taskfold/core/contract/index.js";
 import {
+  readTaskfoldProjectDocument as readCoreProjectDocument,
+  readTaskfoldProjectDocumentAsset as readCoreProjectDocumentAsset,
+  writeTaskfoldProjectDocumentAsset as writeCoreProjectDocumentAsset,
+  writeTaskfoldProjectDocumentPath as writeCoreProjectDocumentPath,
+} from "@taskfold/core/project-document-reader.js";
+import {
   readTaskfoldProjectDocument,
   writeTaskfoldProjectDocumentPath,
 } from "../packages/openclaw/src/backend/src/project-document-reader.js";
@@ -204,5 +210,100 @@ describe("Taskfold project document reader", () => {
         access: unrestricted,
       }),
     ).rejects.toThrow("only Markdown documents");
+  });
+
+  it("resolves bare and ./ relative document paths against projectRoot rather than process.cwd()", async () => {
+    const projectRoot = fs.realpathSync(createRoot());
+    const outsideRoot = fs.realpathSync(createRoot());
+    fs.mkdirSync(path.join(projectRoot, "docs"), { recursive: true });
+    // Even if process.cwd() has a file with the same name (CLAUDE.md), projectRoot must win.
+    fs.writeFileSync(path.join(projectRoot, "CLAUDE.md"), "# Temp Project CLAUDE\n");
+    fs.writeFileSync(path.join(projectRoot, "GUIDE.md"), "# Guide\n");
+    fs.writeFileSync(path.join(projectRoot, "docs", "spec.md"), "# Spec\n");
+    fs.writeFileSync(path.join(outsideRoot, "SECRET.md"), "# Secret\n");
+
+    const assertPathAllowed = async (filePath: string) => {
+      const relative = path.relative(projectRoot, filePath);
+      if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        throw new Error("project document path is outside the workspace.");
+      }
+    };
+
+    const claudePreview = await readCoreProjectDocument({
+      document: pathDocument("CLAUDE.md"),
+      assertPathAllowed,
+      projectRoot,
+    });
+    expect(claudePreview).toMatchObject({
+      content: "# Temp Project CLAUDE\n",
+      path: path.join(projectRoot, "CLAUDE.md"),
+      source: "path",
+    });
+
+    const guidePreview = await readCoreProjectDocument({
+      document: pathDocument("./GUIDE.md"),
+      assertPathAllowed,
+      projectRoot,
+    });
+    expect(guidePreview).toMatchObject({
+      content: "# Guide\n",
+      path: path.join(projectRoot, "GUIDE.md"),
+    });
+
+    const specDocument = pathDocument("docs/spec.md");
+    const specPreview = await readCoreProjectDocument({
+      document: specDocument,
+      assertPathAllowed,
+      projectRoot,
+    });
+    expect(specPreview).toMatchObject({
+      content: "# Spec\n",
+      path: path.join(projectRoot, "docs", "spec.md"),
+    });
+
+    const saved = await writeCoreProjectDocumentPath({
+      document: specDocument,
+      content: "# Spec v2\n",
+      expectedRevision: specPreview.revision,
+      assertPathAllowed,
+      projectRoot,
+    });
+    expect(saved).toMatchObject({
+      content: "# Spec v2\n",
+      path: path.join(projectRoot, "docs", "spec.md"),
+      source: "path",
+    });
+    expect(fs.readFileSync(path.join(projectRoot, "docs", "spec.md"), "utf8")).toBe("# Spec v2\n");
+
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const asset = await writeCoreProjectDocumentAsset({
+      document: specDocument,
+      fileName: "diagram.png",
+      mimeType: "image/png",
+      contentBase64: pngBase64,
+      assertPathAllowed,
+      projectRoot,
+    });
+    expect(asset.ref).toMatch(/^spec\.assets\/img-/);
+    const readAsset = await readCoreProjectDocumentAsset({
+      document: specDocument,
+      ref: asset.ref,
+      assertPathAllowed,
+      projectRoot,
+    });
+    expect(readAsset).toEqual({
+      mimeType: "image/png",
+      contentBase64: pngBase64,
+    });
+
+    const escapingTarget = path.relative(projectRoot, path.join(outsideRoot, "SECRET.md"));
+    await expect(
+      readCoreProjectDocument({
+        document: pathDocument(escapingTarget),
+        assertPathAllowed,
+        projectRoot,
+      }),
+    ).rejects.toThrow("outside the workspace");
   });
 });

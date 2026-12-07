@@ -281,7 +281,7 @@ describe("taskfold verify：文本输出", () => {
     expect(run.stdout).not.toContain(`  ${none} `);
     expect(lines.at(-1)).toBe("Put the card in commit subjects (card-12: ...) or submit with --evidence; --all lists every card.");
     expect(lines).toHaveLength(3);
-    expect(run.stdout).not.toMatch(/\u001b\[/);
+    expect(run.stdout).not.toContain("\u001b[");
   });
 
   it("--all 列出全部（merged 带「N commit(s) on main」，none 说明没有提交提到它），不再给末尾提示", async () => {

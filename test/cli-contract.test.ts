@@ -39,7 +39,8 @@ const CARD_SUMMARY_KEYS = [
   "title",
   "updatedAt",
 ];
-const CARD_DETAIL_KEYS = [...CARD_SUMMARY_KEYS, "notes", "questions", "sourceReferences"].toSorted();
+const CARD_DETAIL_KEYS = [...CARD_SUMMARY_KEYS, "comments", "notes", "questions", "sourceReferences"].toSorted();
+const COMMENT_KEYS = ["body", "createdAt", "id", "shortId", "updatedAt"].toSorted();
 const SOURCE_KEYS = ["createdAt", "id", "label", "note", "position", "shortId", "target", "updatedAt"].toSorted();
 const MILESTONE_KEYS = [
   "archivedAt",
@@ -126,6 +127,7 @@ function expectCardDetail(card: Record<string, unknown>): void {
   expect(typeof card.revision).toBe("number");
   expect(Number.isNaN(Date.parse(card.createdAt as string))).toBe(false);
   expect(typeof card.notes).toBe("string");
+  expect(Array.isArray(card.comments)).toBe(true);
   expect(Array.isArray(card.sourceReferences)).toBe(true);
 }
 
@@ -222,6 +224,7 @@ describe("taskfold --json：每个 kind 的形状", () => {
       archived: false,
       revision: 1,
       notes: "",
+      comments: [],
     });
 
     const shown = await runJson(bundle, ["show", created.card.shortId], { cwd: repo });
@@ -808,8 +811,45 @@ describe("taskfold 文本输出与帮助", () => {
     expect(listed.code).toBe(0);
     expect(listed.stdout).toMatch(/^card-\d+ {2}todo {6}normal {2}default {2}Plain text$/m);
     for (const output of [created.stdout, listed.stdout]) {
-      expect(output).not.toMatch(/\u001b\[/);
+      expect(output).not.toContain("\u001b[");
     }
+  });
+
+  it("show 输出 metadata.comments（JSON 与纯文本）", async () => {
+    const repo = await initializedRepo();
+    const { card } = await runJson(bundle, ["create", "Verify comment display"], { cwd: repo });
+    const { createTaskfoldFileStores } = await import("@taskfold/core/file-store.js");
+    const { TaskfoldProjectStore } = await import("@taskfold/core/store-projects.js");
+    const stores = createTaskfoldFileStores({ dataDir: path.join(repo, ".taskfold") });
+    const store = new TaskfoldProjectStore(stores.cards, stores);
+    try {
+      await store.addComment(card.id, { body: "UI feedback line 1\nUI feedback line 2" });
+      await store.addComment(card.id, { body: "Follow-up screenshot ![shot](../attachments/c/s.png)" });
+    } finally {
+      stores.close();
+    }
+
+    const shown = await runJson(bundle, ["show", card.displayId], { cwd: repo });
+    expectCardDetail(shown.card);
+    expect(shown.card.comments).toHaveLength(2);
+    for (const entry of shown.card.comments) {
+      expect(keys(entry)).toEqual(COMMENT_KEYS);
+      expect(entry.shortId).toBe(entry.id.slice(0, 8));
+      expect(Number.isNaN(Date.parse(entry.createdAt))).toBe(false);
+      expect(entry.updatedAt).toBeNull();
+    }
+    expect(shown.card.comments.map((entry: any) => entry.body)).toEqual([
+      "UI feedback line 1\nUI feedback line 2",
+      "Follow-up screenshot ![shot](../attachments/c/s.png)",
+    ]);
+
+    const text = await runCliProcess(bundle, ["show", card.displayId], { cwd: repo });
+    expect(text.code).toBe(0);
+    expect(text.stdout).toMatch(/^\s+comments\s+2$/m);
+    expect(text.stdout).toContain("Comments: (2)");
+    expect(text.stdout).toContain("UI feedback line 1");
+    expect(text.stdout).toContain("    UI feedback line 2");
+    expect(text.stdout).toContain("Follow-up screenshot ![shot](../attachments/c/s.png)");
   });
 
   it("每个命令的 --help 都带参数说明、读写对象与示例，退出码 0", async () => {

@@ -129,8 +129,8 @@ describe("颜色只给 TTY", () => {
       expect(await runCli({ argv: ["list"], cwd: repo, env, stdout: stdout.stream, stderr: capture(false).stream })).toBe(0);
       return stdout.text();
     };
-    expect(await list(true, {})).toMatch(/\u001b\[/);
-    expect(await list(false, {})).not.toMatch(/\u001b\[/);
-    expect(await list(true, { NO_COLOR: "1" })).not.toMatch(/\u001b\[/);
+    expect(await list(true, {})).toContain("\u001b[");
+    expect(await list(false, {})).not.toContain("\u001b[");
+    expect(await list(true, { NO_COLOR: "1" })).not.toContain("\u001b[");
   });
 });

@@ -105,6 +105,12 @@ describe("Taskfold MCP Server (Client + InMemoryTransport)", () => {
       expect.objectContaining({
         uri: TASKFOLD_APP_RESOURCE_URI,
         mimeType: "text/html;profile=mcp-app",
+        _meta: {
+          ui: {
+            prefersBorder: false,
+            permissions: { clipboardWrite: {} },
+          },
+        },
       }),
     ]);
 
@@ -114,6 +120,12 @@ describe("Taskfold MCP Server (Client + InMemoryTransport)", () => {
       uri: TASKFOLD_APP_RESOURCE_URI,
       mimeType: "text/html;profile=mcp-app",
       text: expect.stringContaining("<taskfold-app>"),
+      _meta: {
+        ui: {
+          prefersBorder: false,
+          permissions: { clipboardWrite: {} },
+        },
+      },
     });
 
     // 校验 TASKFOLD_APP_HTML 环境变量覆盖路径
@@ -468,5 +480,125 @@ describe("Taskfold MCP Server (Client + InMemoryTransport)", () => {
       })
     ).structuredContent as { changed: boolean; cursor: { epoch: string; revision: number } };
     expect(pollIdle).toEqual({ changed: false, cursor: pollGlobal.cursor });
+  });
+
+  it("open_board rejects non-existent or non-directory workspacePath instead of treating it as uninitialized", async () => {
+    const { client } = await connectTestMcp();
+    const parent = makeTempDir("taskfold-mcp-missing-");
+    const missingDir = path.join(parent, "does-not-exist");
+
+    const missingRes = await client.callTool({
+      name: "open_board",
+      arguments: { workspacePath: missingDir },
+    });
+    expect(missingRes.isError).toBe(true);
+    expect((missingRes.content[0] as { text?: string })?.text).toContain("Workspace directory does not exist");
+
+    // 已初始化仓库下不存在的子目录也不能向上回退误匹配主仓
+    const repo = makeRepoWithProject("real-repo");
+    const missingSubdirRes = await client.callTool({
+      name: "open_board",
+      arguments: { workspacePath: path.join(repo, "missing-subdir") },
+    });
+    expect(missingSubdirRes.isError).toBe(true);
+    expect((missingSubdirRes.content[0] as { text?: string })?.text).toContain(
+      "Workspace directory does not exist",
+    );
+
+    // 传入普通文件路径同样报错
+    const filePath = path.join(parent, "not-a-dir.txt");
+    fs.writeFileSync(filePath, "hello");
+    const fileRes = await client.callTool({
+      name: "open_board",
+      arguments: { workspacePath: filePath },
+    });
+    expect(fileRes.isError).toBe(true);
+    expect((fileRes.content[0] as { text?: string })?.text).toContain("Workspace directory does not exist");
+  });
+
+  it("open_board({}) restores valid lastProjectKey, respects explicit screen:'overview', and clears invalid/archived keys", async () => {
+    const { client, registry, rpcRouter } = await connectTestMcp();
+    const repo = makeRepoWithProject("last-proj");
+    const [proj] = await registry.registerWorkspaceIfInitialized(repo);
+    expect(proj).toBeDefined();
+    registry.setUiPrefs({ lastProjectKey: proj!.key });
+
+    // 无参调用自动恢复最近项目与看板视图
+    const restored = await client.callTool({ name: "open_board", arguments: {} });
+    expect(restored.isError).toBe(false);
+    expect(restored.structuredContent).toMatchObject({
+      ok: true,
+      focusedProjectKey: proj!.key,
+      initialScreen: "board",
+      uiPrefs: { lastProjectKey: proj!.key },
+    });
+
+    // 指定其他页面（非 overview）同样恢复 lastProjectKey
+    const restoredGraph = await client.callTool({
+      name: "open_board",
+      arguments: { screen: "graph" },
+    });
+    expect(restoredGraph.isError).toBe(false);
+    expect(restoredGraph.structuredContent).toMatchObject({
+      ok: true,
+      focusedProjectKey: proj!.key,
+      initialScreen: "graph",
+    });
+
+    // 显式传 screen: "overview" 时保留回总览页的能力，且不清除有效 lastProjectKey
+    const explicitOverview = await client.callTool({
+      name: "open_board",
+      arguments: { screen: "overview" },
+    });
+    expect(explicitOverview.isError).toBe(false);
+    expect(explicitOverview.structuredContent).toMatchObject({
+      ok: true,
+      initialScreen: "overview",
+      uiPrefs: { lastProjectKey: proj!.key },
+    });
+    expect((explicitOverview.structuredContent as Record<string, unknown>).focusedProjectKey).toBeUndefined();
+
+    // 归档该项目后，无参调用降级回 overview 并清除无效 lastProjectKey
+    const archiveRes = await rpcRouter.call("taskfold.projects.archive", {
+      id: proj!.key,
+      archived: true,
+    });
+    expect(archiveRes.ok).toBe(true);
+
+    const afterArchive = await client.callTool({ name: "open_board", arguments: {} });
+    expect(afterArchive.isError).toBe(false);
+    expect(afterArchive.structuredContent).toMatchObject({
+      ok: true,
+      initialScreen: "overview",
+      uiPrefs: {},
+    });
+    expect((afterArchive.structuredContent as Record<string, unknown>).focusedProjectKey).toBeUndefined();
+    expect(registry.getUiPrefs().lastProjectKey).toBeUndefined();
+
+    // 不存在的 lastProjectKey 同样降级并清除
+    registry.setUiPrefs({ lastProjectKey: "nonexistent-key" });
+    const afterMissingKey = await client.callTool({ name: "open_board", arguments: {} });
+    expect(afterMissingKey.isError).toBe(false);
+    expect(afterMissingKey.structuredContent).toMatchObject({
+      ok: true,
+      initialScreen: "overview",
+      uiPrefs: {},
+    });
+    expect(registry.getUiPrefs().lastProjectKey).toBeUndefined();
+
+    // 数据目录在磁盘上被移除时同样降级并清除
+    const vanishedRepo = makeRepoWithProject("vanished-proj");
+    const [vanished] = await registry.registerWorkspaceIfInitialized(vanishedRepo);
+    registry.setUiPrefs({ lastProjectKey: vanished!.key });
+    fs.rmSync(vanished!.dataDir, { recursive: true, force: true });
+
+    const afterDeletedDir = await client.callTool({ name: "open_board", arguments: {} });
+    expect(afterDeletedDir.isError).toBe(false);
+    expect(afterDeletedDir.structuredContent).toMatchObject({
+      ok: true,
+      initialScreen: "overview",
+      uiPrefs: {},
+    });
+    expect(registry.getUiPrefs().lastProjectKey).toBeUndefined();
   });
 });

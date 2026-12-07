@@ -202,7 +202,7 @@ describe("taskfold ask", () => {
     const prefix = card.id.slice(0, 8);
     const asked = await runCliProcess(bundle, ["ask", prefix, "Which", "database?"], { cwd: repo });
     expect(asked.code, asked.stderr).toBe(0);
-    expect(asked.stdout).not.toMatch(/\u001b\[/);
+    expect(asked.stdout).not.toContain("\u001b[");
     expect(asked.stdout).toMatch(new RegExp(`^Asked [0-9a-f]{8} +open +${card.displayId} +Which database\\?$`, "m"));
     const hint = /^Wait for the answer with: taskfold (.+)$/m.exec(asked.stdout);
     expect(hint, asked.stdout).not.toBeNull();
@@ -743,7 +743,7 @@ describe("taskfold questions（list）", () => {
 
     const question = await ask(repo, card.id, "What now?");
     const text = await runCliProcess(bundle, ["questions"], { cwd: repo });
-    expect(text.stdout).not.toMatch(/\u001b\[/);
+    expect(text.stdout).not.toContain("\u001b[");
     expect(text.stdout).toMatch(new RegExp(`^${question.shortId} +open +${card.displayId} +What now\\?\\n$`));
 
     await answer(repo, card.id, question.id, "Do the thing");

@@ -13,7 +13,7 @@ import { createMarkdownEditor, type MarkdownEditorHandle } from "@taskfold/ui/li
 
 const handles: MarkdownEditorHandle[] = [];
 
-// jsdom 没有 ClipboardEvent / DragEvent，Milkdown 的上传插件用 `instanceof` 判断事件类型。
+// jsdom 没有 ClipboardEvent / DragEvent 与完整几何测量 API（ProseMirror 在 DOMObserver.flush / scrollToSelection 时会调用）。
 beforeAll(() => {
   const target = globalThis as Record<string, unknown>;
   target.ClipboardEvent ??= class ClipboardEvent extends Event {
@@ -24,9 +24,51 @@ beforeAll(() => {
     }
   };
   target.DragEvent ??= class DragEvent extends Event {};
+  target.DOMRect ??= class DOMRect {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    top: number;
+    right: number;
+    bottom: number;
+    left: number;
+    constructor(x = 0, y = 0, width = 0, height = 0) {
+      this.x = x;
+      this.y = y;
+      this.width = width;
+      this.height = height;
+      this.top = y;
+      this.right = x + width;
+      this.bottom = y + height;
+      this.left = x;
+    }
+    static fromRect(other?: DOMRectInit) {
+      return new this(other?.x ?? 0, other?.y ?? 0, other?.width ?? 0, other?.height ?? 0);
+    }
+    toJSON() {
+      return {
+        x: this.x,
+        y: this.y,
+        width: this.width,
+        height: this.height,
+        top: this.top,
+        right: this.right,
+        bottom: this.bottom,
+        left: this.left,
+      };
+    }
+  };
+  const emptyRectList = () => [] as unknown as DOMRectList;
+  const emptyRect = () => new DOMRect(0, 0, 0, 0);
+  for (const proto of [Range.prototype, Element.prototype, Text.prototype] as unknown as Record<string, unknown>[]) {
+    proto.getClientRects ??= emptyRectList;
+    proto.getBoundingClientRect ??= emptyRect;
+  }
 });
 
 afterEach(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 0));
   for (const handle of handles.splice(0)) {
     await handle.destroy();
   }
@@ -163,12 +205,76 @@ describe("图片", () => {
 
   it("只收图片类型：非图片文件被忽略，不上传", async () => {
     const uploadImage = vi.fn(async () => REF);
-    const { element } = await open("hello", { uploadImage });
+    const onError = vi.fn();
+    const { element } = await open("hello", { uploadImage, onError });
 
     await pasteFiles(element, [new File(["x"], "notes.txt", { type: "text/plain" })]);
 
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(uploadImage).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  it("同批粘贴包含 mp4 与 png 时，mp4 报错但不影响 png 上传", async () => {
+    const uploadImage = vi.fn(async () => REF);
+    const onError = vi.fn();
+    const { element, handle } = await open("hello", { uploadImage, onError });
+    const mp4 = new File([new Uint8Array([1])], "clip.mp4", { type: "video/mp4" });
+    const png = new File([new Uint8Array([2])], "ok.png", { type: "image/png" });
+
+    await pasteFiles(element, [mp4, png]);
+
+    await vi.waitFor(() => expect(handle.getMarkdown()).toContain(`![ok](${REF})`));
+    expect(uploadImage).toHaveBeenCalledTimes(1);
+    expect(uploadImage).toHaveBeenCalledWith(png);
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  it("insertImages：拒绝不支持的文件并继续上传同批图片；异步插入完成时不抢外部输入焦点", async () => {
+    let resolveUpload!: (ref: string) => void;
+    const uploadImage = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveUpload = resolve;
+        }),
+    );
+    const onError = vi.fn();
+    const uploadingCounts: number[] = [];
+    const { element, handle } = await open("hello", {
+      uploadImage,
+      onError,
+      uploadingLabel: "Uploading…",
+      onUploadingChange: (count) => uploadingCounts.push(count),
+      resolveImage: async () => undefined,
+    });
+
+    const otherInput = document.createElement("input");
+    otherInput.name = "agentId";
+    document.body.append(otherInput);
+    try {
+      const mp4 = new File([new Uint8Array([1])], "clip.mp4", { type: "video/mp4" });
+      const png = new File([new Uint8Array([2])], "big.png", { type: "image/png" });
+      const pending = handle.insertImages([mp4, png]);
+
+      await vi.waitFor(() => expect(uploadImage).toHaveBeenCalledTimes(1));
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(uploadingCounts).toContain(1);
+      expect(element.querySelector(".taskfold-markdown-upload")?.textContent).toBe("Uploading…");
+
+      // 用户切到其他输入框继续输入：上传完成不得抢回焦点。
+      otherInput.focus();
+      otherInput.value = "dev-agent";
+      resolveUpload(REF);
+      await pending;
+
+      expect(handle.getMarkdown()).toContain(`![big](${REF})`);
+      expect(element.querySelector(".taskfold-markdown-upload")).toBeNull();
+      expect(uploadingCounts.at(-1)).toBe(0);
+      expect(document.activeElement).toBe(otherInput);
+      expect(otherInput.value).toBe("dev-agent");
+    } finally {
+      otherInput.remove();
+    }
   });
 });
 
@@ -290,5 +396,34 @@ describe("setMarkdown", () => {
     handle.setMarkdown("第二版");
     expect(handle.getMarkdown().trim()).toBe("第二版");
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("空行序列化（card-99）", () => {
+  it("连敲两次回车留空行，序列化成标准 Markdown 空行而不产生字面 <br />", async () => {
+    const { element, handle } = await open("第一段");
+    const pm = element.querySelector<HTMLElement>(".ProseMirror")!;
+    pm.focus();
+    // 把光标放在第一段末尾，模拟连续回车插入空段落再在最后输入第二段。
+    const firstP = pm.querySelector("p")!;
+    const range = document.createRange();
+    range.setStart(firstP.firstChild!, firstP.textContent!.length);
+    range.collapse(true);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    for (let i = 0; i < 2; i++) {
+      pm.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
+    }
+    const lastP = pm.querySelector("p:last-of-type")!;
+    lastP.textContent = "第二段";
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const md = handle.getMarkdown().trim();
+    expect(md).not.toContain("<br");
+    expect(md).toBe("第一段\n\n第二段");
   });
 });

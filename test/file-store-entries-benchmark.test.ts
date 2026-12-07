@@ -312,7 +312,7 @@ async function timeEntriesOnce(store: ReturnType<typeof createTaskfoldFileCardSt
  * 仿 Backlog.md "并发 32 读" 的用法：同时最多发起 `limit` 个尚未完成的 `fn` 调用。 */
 function limitedMap<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   return new Promise((resolve, reject) => {
-    const results = new Array<R>(items.length);
+    const results = Array.from<R>({ length: items.length });
     let nextIndex = 0;
     let completed = 0;
     let failed = false;

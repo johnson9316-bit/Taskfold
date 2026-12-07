@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { createCardImageClient, createDocumentImageClient, isPendingImageRef } from "@taskfold/ui/lib/card-images.js";
+import {
+  createCardImageClient,
+  createDocumentImageClient,
+  isPendingImageRef,
+  UnsupportedImageFileError,
+} from "@taskfold/ui/lib/card-images.js";
 
 const A = "0d2f6c1e-9a4b-4c3d-8e5f-1a2b3c4d5e6f";
 const B = "1e3a7d2f-0b5c-4d4e-9f60-2b3c4d5e6f70";
@@ -118,6 +123,39 @@ describe("新建卡片：暂存与落盘", () => {
 
     expect(client.stripPending(`文字 ![x](${ref}) 文字`)).toBe("文字  文字");
     expect(client.hasPending(`![x](${ref})`)).toBe(true);
+  });
+  it("stage 与 upload 拒绝不支持的文件类型（如 mp4）", async () => {
+    const { request } = fakeHost();
+    const client = createCardImageClient(request);
+    const mp4 = file("demo.mp4", "video/mp4");
+
+    expect(() => client.stage(mp4)).toThrow(UnsupportedImageFileError);
+    await expect(client.upload(A, mp4)).rejects.toThrow(UnsupportedImageFileError);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("flushPendingSettled：部分上传失败时保留已传成功的图片并剥离失败占位", async () => {
+    let calls = 0;
+    const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+      if (method === "taskfold.cards.images.add") {
+        calls += 1;
+        if (calls === 2) {
+          throw new Error("disk full");
+        }
+        return { ref: `../attachments/${params.id}/img-ok-000000.png` };
+      }
+      throw new Error(`unexpected ${method}`);
+    });
+    const client = createCardImageClient(request);
+    const one = client.stage(file("a.png"));
+    const two = client.stage(file("b.png"));
+
+    const settled = await client.flushPendingSettled(A, `第一张 ![a](${one}) 第二张 ![b](${two})`);
+
+    expect(settled.markdown).toBe(`第一张 ![a](../attachments/${A}/img-ok-000000.png) 第二张 `);
+    expect(settled.failed).toHaveLength(1);
+    expect(settled.failed[0]!.ref).toBe(two);
+    expect(client.hasPending(settled.markdown)).toBe(false);
   });
 });
 

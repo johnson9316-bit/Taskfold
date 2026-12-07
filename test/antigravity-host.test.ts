@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import type { McpUiHostCapabilities, McpUiHostContext } from "@modelcontextprotocol/ext-apps";
+import { render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   createAntigravityTaskfoldHost,
   type AntigravityTaskfoldHost,
@@ -8,6 +10,11 @@ import {
 } from "../packages/ui/src/antigravity-host.ts";
 import { mountAntigravityTaskfoldApp } from "../packages/ui/src/antigravity-index.ts";
 import { bindTaskfoldHost } from "../packages/ui/src/host.ts";
+import {
+  createTaskfoldProjectUiState,
+  renderTaskfoldProjects,
+  type TaskfoldProjectViewController,
+} from "../packages/ui/src/pages/projects/project-view.ts";
 
 type ToolCallRecord = {
   name: string;
@@ -133,6 +140,7 @@ afterEach(() => {
   delete document.documentElement.dataset.themeResolved;
   document.documentElement.removeAttribute("data-theme");
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -743,5 +751,541 @@ describe("createAntigravityTaskfoldHost", () => {
     unsubscribe();
     await vi.advanceTimersByTimeAsync(2000);
     expect(pollStep).toBe(2);
+  });
+});
+
+function stubDomForBoardRender() {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    cb(0);
+    return 1;
+  });
+}
+
+describe("Taskfold UI fixes & Antigravity compatibility", () => {
+  it("previews link, json, and secret_ref documents without calling documents.read and updates target placeholder by type", async () => {
+    stubDomForBoardRender();
+    const openLinkMock = vi.fn(async () => ({ isError: false }));
+    const documents = [
+      {
+        id: "doc-link",
+        boardId: "alpha",
+        key: "runbook-link",
+        section: "knowledge",
+        source: "project",
+        type: "link",
+        title: "Runbook URL",
+        summary: "External deployment runbook",
+        target: "https://example.com/runbook",
+        position: 1000,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      {
+        id: "doc-json",
+        boardId: "alpha",
+        key: "schema-json",
+        section: "codebase",
+        source: "project",
+        type: "json",
+        title: "Config JSON",
+        summary: "Sample schema",
+        content: '{"env":"prod","port":8080}',
+        position: 2000,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      {
+        id: "doc-secret",
+        boardId: "alpha",
+        key: "api-secret",
+        section: "environment",
+        source: "project",
+        type: "secret_ref",
+        title: "API Key",
+        summary: "Managed in CI vault",
+        target: "OPENAI_API_KEY",
+        position: 3000,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      {
+        id: "doc-md",
+        boardId: "alpha",
+        key: "notes-md",
+        section: "project",
+        source: "project",
+        type: "markdown",
+        title: "Architecture",
+        content: "# Architecture\n\nDetails",
+        position: 4000,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ];
+
+    const { client, toolCalls } = createFakeAppClient({
+      hostCapabilities: { openLinks: {}, message: { text: {} } },
+      hostContext: { locale: "en-US" },
+      onOpenLink: openLinkMock,
+      async onCallServerTool(params) {
+        const method = params.arguments?.method;
+        if (method === "taskfold.antigravity.prefs.get") {
+          return okRpc({ uiPrefs: { locale: "en" } });
+        }
+        if (method === "taskfold.projects.list") {
+          return okRpc({
+            projects: [
+              { id: "alpha", name: "Alpha", total: 1, active: 1, archived: 0, byStatus: { todo: 1 } },
+            ],
+          });
+        }
+        if (method === "taskfold.projects.get") {
+          return okRpc({
+            project: {
+              board: { id: "alpha", name: "Alpha", createdAt: 1, updatedAt: 1 },
+              milestones: [],
+              cards: [],
+              statuses: [
+                { id: "todo", name: "To do", category: "unstarted", default: true },
+                { id: "done", name: "Done", category: "completed" },
+              ],
+              statusesConfigured: true,
+            },
+          });
+        }
+        if (method === "taskfold.projects.documents.list") {
+          return okRpc({ documents });
+        }
+        if (method === "taskfold.projects.documents.read") {
+          const docId = (params.arguments?.params as Record<string, unknown>)?.id;
+          if (docId === "doc-md") {
+            return okRpc({
+              preview: {
+                document: documents[3],
+                content: "# Architecture\n\nDetails",
+                source: "stored",
+                revision: "stored:1:abc",
+              },
+            });
+          }
+          throw new Error("only Markdown documents and Markdown file paths can be previewed.");
+        }
+        return okRpc({});
+      },
+    });
+
+    const mounted = await mountAntigravityTaskfoldApp({
+      appFactory: () => client,
+      pollIntervalMs: 60_000,
+    });
+    disposers.push(mounted.dispose);
+
+    client.ontoolresult?.({
+      isError: false,
+      structuredContent: {
+        ok: true,
+        focusedProjectKey: "alpha",
+        initialScreen: "documents",
+        projectsSummary: [],
+        uiPrefs: {},
+      },
+    });
+
+    const appEl = mounted.app as HTMLElement & { updateComplete: Promise<boolean> };
+    const findDocBtn = (title: string) =>
+      [...appEl.querySelectorAll<HTMLButtonElement>(".taskfold-project__document-index-item")].find(
+        (btn) => btn.textContent?.trim() === title,
+      );
+    await vi.waitFor(() => {
+      expect(findDocBtn("Runbook URL")).toBeDefined();
+    });
+    await appEl.updateComplete;
+
+    // 1. link 文档预览：不调 documents.read，显示 summary 与可点击外链，无正文编辑按钮
+    findDocBtn("Runbook URL")!.click();
+    await flushMicrotasks();
+    await appEl.updateComplete;
+    const reader = appEl.querySelector(".taskfold-project__document-reader")!;
+    expect(reader.querySelector(".tf-is-error")).toBeNull();
+    expect(reader.textContent).toContain("External deployment runbook");
+    const linkEl = reader.querySelector<HTMLAnchorElement>(
+      'a[href="https://example.com/runbook"][target="_blank"][rel="noopener noreferrer"]',
+    );
+    expect(linkEl).not.toBeNull();
+    expect(reader.textContent).not.toContain("Edit\n");
+    expect(
+      [...reader.querySelectorAll<HTMLButtonElement>(".taskfold-project__document-reader-actions button")].some(
+        (btn) => btn.textContent?.trim() === "Edit",
+      ),
+    ).toBe(false);
+
+    linkEl!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await flushMicrotasks();
+    expect(openLinkMock).toHaveBeenCalledWith({ url: "https://example.com/runbook" });
+
+    // 2. json 文档预览：不调 documents.read，渲染格式化 <pre><code>
+    findDocBtn("Config JSON")!.click();
+    await flushMicrotasks();
+    await appEl.updateComplete;
+    const preCode = reader.querySelector("pre.taskfold-project__document-code code");
+    expect(preCode).not.toBeNull();
+    expect(preCode!.textContent).toBe('{\n  "env": "prod",\n  "port": 8080\n}');
+
+    // 3. secret_ref 文档预览：不调 documents.read，渲染引用键名与 summary
+    findDocBtn("API Key")!.click();
+    await flushMicrotasks();
+    await appEl.updateComplete;
+    expect(reader.textContent).toContain("Managed in CI vault");
+    expect(reader.querySelector(".taskfold-project__document-secret-ref code")?.textContent).toBe(
+      "OPENAI_API_KEY",
+    );
+
+    expect(
+      toolCalls.some(
+        (call) =>
+          call.name === "app_taskfold_rpc" &&
+          call.arguments?.method === "taskfold.projects.documents.read",
+      ),
+    ).toBe(false);
+
+    // 4. markdown 文档仍保留原有的 documents.read 路径与正文编辑按钮
+    findDocBtn("Architecture")!.click();
+    await flushMicrotasks(10);
+    await appEl.updateComplete;
+    expect(
+      toolCalls.some(
+        (call) =>
+          call.name === "app_taskfold_rpc" &&
+          call.arguments?.method === "taskfold.projects.documents.read" &&
+          (call.arguments?.params as Record<string, unknown>)?.id === "doc-md",
+      ),
+    ).toBe(true);
+    expect(
+      [...reader.querySelectorAll<HTMLButtonElement>(".taskfold-project__document-reader-actions button")].some(
+        (btn) => btn.textContent?.trim() === "Edit",
+      ),
+    ).toBe(true);
+
+    // 5. 新增资料弹窗：pattern 在 /v 下合法，且 target placeholder 随类型变化
+    const addDocBtn = [...appEl.querySelectorAll<HTMLButtonElement>("button")].find(
+      (btn) => btn.textContent?.trim() === "Add document",
+    );
+    addDocBtn!.click();
+    await appEl.updateComplete;
+
+    const keyInput = appEl.querySelector<HTMLInputElement>('openclaw-modal-dialog input[name="key"]')!;
+    expect(() => new RegExp(`^(?:${keyInput.pattern})$`, "v")).not.toThrow();
+
+    const typeSelect = appEl.querySelector<HTMLSelectElement>('openclaw-modal-dialog select[name="type"]')!;
+    const targetInput = appEl.querySelector<HTMLInputElement>('openclaw-modal-dialog input[name="target"]')!;
+    expect(targetInput.placeholder).toBe("./docs/guide.md");
+
+    typeSelect.value = "link";
+    typeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await appEl.updateComplete;
+    expect(
+      appEl.querySelector<HTMLInputElement>('openclaw-modal-dialog input[name="target"]')!.placeholder,
+    ).toBe("https://...");
+  });
+
+  it("shows displayId and Board ID label in card detail, validates project id pattern under /v, removes Gateway copy, and gates promote on executionEnabled", async () => {
+    stubDomForBoardRender();
+    const { client } = createFakeAppClient({
+      hostCapabilities: { message: { text: {} }, updateModelContext: { text: {} } },
+      hostContext: { locale: "en-US" },
+      async onCallServerTool(params) {
+        const method = params.arguments?.method;
+        if (method === "taskfold.antigravity.prefs.get") {
+          return okRpc({ uiPrefs: { locale: "en" } });
+        }
+        if (method === "taskfold.projects.list") {
+          return okRpc({
+            projects: [
+              { id: "alpha", name: "Alpha", total: 1, active: 1, archived: 0, byStatus: { todo: 1 } },
+            ],
+          });
+        }
+        if (method === "taskfold.projects.get") {
+          return okRpc({
+            project: {
+              board: { id: "alpha", name: "Alpha", createdAt: 1, updatedAt: 1 },
+              milestones: [],
+              cards: [
+                {
+                  id: "card-uuid-7",
+                  displayId: "card-7",
+                  title: "Fix UI issues",
+                  status: "todo",
+                  priority: "normal",
+                  labels: [],
+                  position: 1000,
+                  createdAt: 1,
+                  updatedAt: 1,
+                  revision: 1,
+                  metadata: { automation: { boardId: "alpha" } },
+                },
+              ],
+              statuses: [
+                { id: "todo", name: "To do", category: "unstarted", default: true },
+                { id: "done", name: "Done", category: "completed" },
+              ],
+              statusesConfigured: true,
+            },
+          });
+        }
+        if (method === "taskfold.antigravity.sessions.list") {
+          return okRpc({ sessions: [] });
+        }
+        return okRpc({});
+      },
+    });
+
+    const mounted = await mountAntigravityTaskfoldApp({
+      appFactory: () => client,
+      pollIntervalMs: 60_000,
+    });
+    disposers.push(mounted.dispose);
+
+    client.ontoolresult?.({
+      isError: false,
+      structuredContent: {
+        ok: true,
+        focusedProjectKey: "alpha",
+        initialScreen: "board",
+        initialCardId: "card-uuid-7",
+        projectsSummary: [],
+        uiPrefs: {},
+      },
+    });
+
+    const appEl = mounted.app as HTMLElement & { updateComplete: Promise<boolean> };
+    await vi.waitFor(() => {
+      expect(appEl.querySelector(".taskfold-project__detail-panel")).not.toBeNull();
+    });
+    await appEl.updateComplete;
+
+    // 1. 详情弹窗头部展示 displayId，右栏使用 Board ID 标签，Antigravity 下不渲染 Queue for dispatch 但保留 Mark blocked
+    const detailPanel = appEl.querySelector(".taskfold-project__detail-panel")!;
+    expect(detailPanel.querySelector("header code.taskfold-project__card-id")?.textContent).toBe("card-7");
+    const sideFieldLabels = [...detailPanel.querySelectorAll(".taskfold-project__detail-side .taskfold-project__detail-field > span")].map(
+      (el) => el.textContent?.trim(),
+    );
+    expect(sideFieldLabels).toContain("Board ID");
+    expect(sideFieldLabels).not.toContain("Projects");
+    expect(detailPanel.querySelector(".taskfold-project__flow")?.textContent).toContain("Mark blocked");
+    expect(detailPanel.querySelector(".taskfold-project__flow")?.textContent).not.toContain("Queue for dispatch");
+
+    // 2. 切到 settings 检查 defaultWorkspaceHelp 无 Gateway 字样，新建项目弹窗 id pattern 在 /v 下合法
+    detailPanel.querySelector<HTMLButtonElement>('header button[aria-label="Close"]')!.click();
+    await appEl.updateComplete;
+    const settingsBtn = [...appEl.querySelectorAll<HTMLButtonElement>(".taskfold-project__tabs button")].find(
+      (btn) => btn.textContent?.trim() === "Settings",
+    );
+    settingsBtn!.click();
+    await appEl.updateComplete;
+    expect(appEl.textContent).not.toContain("Gateway");
+
+    const newProjBtn = [...appEl.querySelectorAll<HTMLButtonElement>(".taskfold-project__topbar-actions button")].find(
+      (btn) => btn.textContent?.trim() === "New project",
+    );
+    newProjBtn!.click();
+    await appEl.updateComplete;
+    const projIdInput = appEl.querySelector<HTMLInputElement>('openclaw-modal-dialog input[name="id"]')!;
+    expect(() => new RegExp(`^(?:${projIdInput.pattern})$`, "v")).not.toThrow();
+
+    // 3. 断连后提示不含 Gateway
+    mounted.host.disconnect();
+    await appEl.updateComplete;
+    expect(appEl.textContent).toContain("Connecting to host...");
+    expect(appEl.textContent).not.toContain("Gateway");
+
+    // 4. OpenClaw 对照：executionEnabled: true 时 renderCardFlow 仍渲染 Queue for dispatch
+    const state = createTaskfoldProjectUiState();
+    state.loaded = true;
+    state.screen = "board";
+    state.selectedProjectId = "alpha";
+    state.project = {
+      board: { id: "alpha", name: "Alpha", createdAt: 1, updatedAt: 1 },
+      milestones: [],
+      cards: [
+        {
+          id: "card-uuid-7",
+          displayId: "card-7",
+          title: "OpenClaw Card",
+          status: "todo",
+          priority: "normal",
+          labels: [],
+          position: 1000,
+          createdAt: 1,
+          updatedAt: 1,
+          revision: 1,
+          metadata: { automation: { boardId: "alpha" } },
+        },
+      ],
+      statuses: [
+        { id: "todo", name: "To do", category: "unstarted", default: true },
+        { id: "done", name: "Done", category: "completed" },
+      ],
+      statusesConfigured: true,
+    };
+    state.modal = { kind: "card-detail", cardId: "card-uuid-7" };
+    const noop = () => {};
+    const openclawController = {
+      state,
+      connected: true,
+      executionEnabled: true,
+      cardEditingEnabled: true,
+      projectManagementEnabled: true,
+      documentsEnabled: true,
+      openCardFileEnabled: false,
+      cardFlowEnabled: true,
+      locale: "en",
+      requestUpdate: noop,
+      refresh: noop,
+      setLocale: noop,
+      selectProject: noop,
+      setScreen: noop,
+      openModal: noop,
+      closeModal: noop,
+      createProject: noop,
+      updateProject: noop,
+      archiveProject: noop,
+      createCard: noop,
+      cardImages: { upload: async () => "", stage: () => "", resolve: async () => undefined, isPending: () => false },
+      updateCardStatus: noop,
+      updateCardAgent: noop,
+      updateCardPriority: noop,
+      updateCardTitle: noop,
+      updateCardLabels: noop,
+      addCardComment: noop,
+      blockCard: noop,
+      unblockCard: noop,
+      promoteCard: noop,
+      saveStatuses: noop,
+      deleteStatus: noop,
+      previewStatusMigration: noop,
+      migrateStatuses: noop,
+      duplicateCard: noop,
+      deleteCard: noop,
+      archiveCard: noop,
+      moveCardMilestone: noop,
+      moveCardRequirement: noop,
+      focusRequirement: noop,
+      clearRequirementFocus: noop,
+      saveBoardView: noop,
+      deleteBoardView: noop,
+      moveCardProject: noop,
+      updateBoardView: noop,
+      setGraphMode: noop,
+      setGraphZoom: noop,
+      createGraphRelation: noop,
+      deleteGraphRelation: noop,
+      selectMoveCardProjectTarget: noop,
+      reorderProjects: noop,
+      reorderMilestones: noop,
+      reorderDocuments: noop,
+      openDocument: noop,
+      refreshDocument: noop,
+      startDocumentEdit: noop,
+      previewDocumentDraft: noop,
+      cancelDocumentEdit: noop,
+      saveDocumentContent: noop,
+      documentImages: { upload: async () => "", resolve: async () => undefined },
+      saveMilestone: noop,
+      completeMilestone: noop,
+      archiveMilestone: noop,
+      saveDocument: noop,
+      hideDocument: noop,
+      deleteDocument: noop,
+      updateCardDelivery: noop,
+      beginDeliveryEdit: noop,
+      startCardEdit: noop,
+      cancelCardEdit: noop,
+      saveCardEdit: noop,
+      openCardFile: noop,
+      prepareCardExecution: noop,
+      startCardExecution: noop,
+      refreshCardExecution: noop,
+      steerCardExecution: noop,
+      abortCardExecution: noop,
+      createSourceReference: noop,
+      updateSourceReference: noop,
+      deleteSourceReference: noop,
+      reorderSourceReferences: noop,
+      addProof: noop,
+      deleteProof: noop,
+      addArtifact: noop,
+      deleteArtifact: noop,
+      answerQuestions: noop,
+      withdrawQuestion: noop,
+    } as unknown as TaskfoldProjectViewController;
+    const container = document.createElement("div");
+    render(renderTaskfoldProjects(openclawController), container);
+    expect(container.querySelector(".taskfold-project__flow")?.textContent).toContain("Queue for dispatch");
+  });
+
+  it("enables Zod jitless mode before loading ext-apps so strict CSP never sees eval probes", async () => {
+    expect(z.config().jitless).toBe(true);
+
+    const OriginalFunction = globalThis.Function;
+    const prevGlobalConfig = (globalThis as Record<string, unknown>).__zod_globalConfig;
+    let emptyEvalProbeCount = 0;
+    globalThis.Function = new Proxy(OriginalFunction, {
+      construct(target, args, newTarget) {
+        if (args.length === 1 && args[0] === "") {
+          emptyEvalProbeCount += 1;
+        }
+        return Reflect.construct(target, args, newTarget);
+      },
+      apply(target, thisArg, args) {
+        if (args.length === 1 && args[0] === "") {
+          emptyEvalProbeCount += 1;
+        }
+        return Reflect.apply(target, thisArg, args);
+      },
+    });
+
+    try {
+      delete (globalThis as Record<string, unknown>).__zod_globalConfig;
+      vi.resetModules();
+      const freshHostMod = await import("../packages/ui/src/antigravity-host.ts");
+      const freshZodMod = await import("zod");
+      expect(freshZodMod.z.config().jitless).toBe(true);
+
+      const { client } = createFakeAppClient({
+        hostCapabilities: { message: { text: {} } },
+        async onCallServerTool(params) {
+          if (params.arguments?.method === "taskfold.cards.openFile") {
+            return okRpc({ path: "/repo/.taskfold/cards/card-1.md", uri: "file:///repo/.taskfold/cards/card-1.md" });
+          }
+          return okRpc({ uiPrefs: {} });
+        },
+      });
+      const freshHost = freshHostMod.createAntigravityTaskfoldHost({
+        appFactory: () => client,
+        pollIntervalMs: 60_000,
+      });
+      try {
+        await freshHost.connect();
+        await freshHost.request("taskfold.cards.openFile", { id: "card-1" });
+      } finally {
+        freshHost.disconnect();
+      }
+      expect(emptyEvalProbeCount).toBe(0);
+    } finally {
+      globalThis.Function = OriginalFunction;
+      if (prevGlobalConfig !== undefined) {
+        (globalThis as Record<string, unknown>).__zod_globalConfig = prevGlobalConfig;
+      }
+      vi.resetModules();
+    }
   });
 });

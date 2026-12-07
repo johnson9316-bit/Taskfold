@@ -726,4 +726,113 @@ describe("Taskfold M2 project store", () => {
       }),
     ).rejects.toThrow("single line");
   });
+
+  it("clears optional board metadata on empty string or null while keeping omitted/undefined fields", async () => {
+    const { store } = createStore();
+    await store.createProject({
+      id: "alpha",
+      name: "Alpha",
+      description: "Initial description",
+      icon: "rocket",
+      color: "#225588",
+      version: "1.0.0",
+      currentObjective: "Ship milestone 1",
+      coreValue: "Fast reliable planning",
+      sourceOfTruth: "https://example.com/truth",
+      repositoryUrl: "https://example.com/repo",
+      planningPath: "./docs/plan.md",
+      homepageUrl: "https://example.com/home",
+    });
+
+    const partial = await store.updateProject({
+      id: "alpha",
+      version: undefined,
+      currentObjective: "Ship milestone 2",
+    });
+    expect(partial).toMatchObject({
+      id: "alpha",
+      name: "Alpha",
+      description: "Initial description",
+      icon: "rocket",
+      color: "#225588",
+      version: "1.0.0",
+      currentObjective: "Ship milestone 2",
+      coreValue: "Fast reliable planning",
+      sourceOfTruth: "https://example.com/truth",
+      repositoryUrl: "https://example.com/repo",
+      planningPath: "./docs/plan.md",
+      homepageUrl: "https://example.com/home",
+    });
+
+    const optionalFields = [
+      "version",
+      "currentObjective",
+      "coreValue",
+      "sourceOfTruth",
+      "repositoryUrl",
+      "planningPath",
+      "homepageUrl",
+      "description",
+      "icon",
+      "color",
+    ] as const;
+
+    const clearedByEmpty = await store.updateProject({
+      id: "alpha",
+      version: "",
+      currentObjective: "   ",
+      coreValue: "",
+      sourceOfTruth: "",
+      repositoryUrl: "",
+      planningPath: "",
+      homepageUrl: "",
+      description: "",
+      icon: "",
+      color: "",
+    });
+    for (const key of optionalFields) {
+      expect(clearedByEmpty[key]).toBeUndefined();
+      expect(Object.hasOwn(clearedByEmpty, key)).toBe(false);
+    }
+    expect(clearedByEmpty.name).toBe("Alpha");
+    const persistedAfterEmpty = await store.getProject("alpha");
+    for (const key of optionalFields) {
+      expect(Object.hasOwn(persistedAfterEmpty.board, key)).toBe(false);
+    }
+
+    await store.updateProject({
+      id: "alpha",
+      description: "Restored",
+      icon: "star",
+      color: "#112233",
+      version: "2.0.0",
+      currentObjective: "Objective",
+      coreValue: "Value",
+      sourceOfTruth: "https://example.com/truth-2",
+      repositoryUrl: "https://example.com/repo-2",
+      planningPath: "PLAN.md",
+      homepageUrl: "https://example.com/home-2",
+    });
+    const clearedByNull = await store.updateProject({
+      id: "alpha",
+      version: null,
+      currentObjective: null,
+      coreValue: null,
+      sourceOfTruth: null,
+      repositoryUrl: null,
+      planningPath: null,
+      homepageUrl: null,
+      description: null,
+      icon: null,
+      color: null,
+    });
+    for (const key of optionalFields) {
+      expect(clearedByNull[key]).toBeUndefined();
+      expect(Object.hasOwn(clearedByNull, key)).toBe(false);
+    }
+
+    await expect(
+      store.updateProject({ id: "alpha", sourceOfTruth: "not-a-url" }),
+    ).rejects.toThrow("valid http or https URL");
+  });
 });
