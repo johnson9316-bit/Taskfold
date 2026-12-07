@@ -6,7 +6,7 @@ import { resolveTaskfoldCardByIdOrPrefix } from "@taskfold/core/card-lookup.js";
 import { projectPath } from "@taskfold/core/file-store-project-paths.js";
 import { extractTaskfoldSectionUuid } from "@taskfold/core/markdown-card-format.js";
 import { cardPhase } from "@taskfold/core/card-phase.js";
-import type { TaskfoldCard, TaskfoldSourceReference } from "@taskfold/core/contract/index.js";
+import type { TaskfoldCard, TaskfoldComment, TaskfoldSourceReference } from "@taskfold/core/contract/index.js";
 import { UNCONFIGURED_STATUS_REGISTRY, type TaskfoldStatusRegistry } from "@taskfold/core/status-registry.js";
 import { cardBoardId } from "@taskfold/core/store-card-helpers.js";
 import { TaskfoldRevisionConflictError } from "@taskfold/core/store-core.js";
@@ -50,9 +50,19 @@ export type TaskfoldCliSourceReference = {
   updatedAt: string;
 };
 
-/** `card` 输出（show / create / update）：summary 再加正文与来源资料。 */
+/** 评论在 `--json` 里的形状（`card` 的 `comments` 每一项）。按录入顺序保留（旧在前）。 */
+export type TaskfoldCliComment = {
+  id: string;
+  shortId: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string | null;
+};
+
+/** `card` 输出（show / create / update）：summary 再加正文、评论、来源资料与问题。 */
 export type TaskfoldCliCardDetail = TaskfoldCliCardSummary & {
   notes: string;
+  comments: TaskfoldCliComment[];
   sourceReferences: TaskfoldCliSourceReference[];
   /** 卡上的结构化问题（card-88），按提问先后。 */
   questions: TaskfoldCliQuestion[];
@@ -137,6 +147,21 @@ export function toSourceReferenceViews(card: TaskfoldCard, dataDir: string): Tas
     .map((reference) => toSourceReferenceView(reference, dataDir));
 }
 
+export function toCommentView(comment: TaskfoldComment): TaskfoldCliComment {
+  return {
+    id: comment.id,
+    shortId: comment.id.slice(0, SHORT_ID_LENGTH),
+    body: comment.body,
+    createdAt: isoTime(comment.createdAt),
+    updatedAt: comment.updatedAt === undefined ? null : isoTime(comment.updatedAt),
+  };
+}
+
+/** 卡片上的评论列表，按存储顺序（旧在前）。 */
+export function toCommentViews(card: TaskfoldCard): TaskfoldCliComment[] {
+  return (card.metadata?.comments ?? []).map(toCommentView);
+}
+
 export function toCardDetail(
   card: TaskfoldCard,
   displayIds: CardDisplayIds,
@@ -146,6 +171,7 @@ export function toCardDetail(
   return {
     ...toCardSummary(card, displayIds, registry),
     notes: card.notes ?? "",
+    comments: toCommentViews(card),
     sourceReferences: toSourceReferenceViews(card, dataDir),
     questions: toQuestionViews(card, displayIds),
   };

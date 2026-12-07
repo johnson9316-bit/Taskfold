@@ -243,7 +243,7 @@ Run \`taskfold <command> --help\` for every flag and more examples.
 
 | kind | printed by | payload |
 | --- | --- | --- |
-| \`card\` | show, create, update, milestone move-card | \`card\`: id, shortId, displayId, title, status, phase, priority, labels, agentId, boardId, milestoneId, archived, revision, createdAt, updatedAt, notes, sourceReferences (id, shortId, label, target, note, position, createdAt, updatedAt), questions (the \`question\` fields below) |
+| \`card\` | show, create, update, milestone move-card | \`card\`: id, shortId, displayId, title, status, phase, priority, labels, agentId, boardId, milestoneId, archived, revision, createdAt, updatedAt, notes, comments (id, shortId, body, createdAt, updatedAt), sourceReferences (id, shortId, label, target, note, position, createdAt, updatedAt), questions (the \`question\` fields below) |
 | \`card-list\` | list | \`boardId\` (null = all boards), \`cards\`: the same fields as \`card\` without notes |
 | \`card-deleted\` | delete | \`id\` |
 | \`submission\` | submit | \`target\` (review / done), \`evidence\`: kind (commit / path / url), value; \`card\` (the \`card\` fields) |

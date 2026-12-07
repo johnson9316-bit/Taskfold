@@ -172,7 +172,7 @@ These keep the split between agents (who use this CLI) and humans (who use the b
 
 | kind | command | payload |
 | --- | --- | --- |
-| `card` | show, create, update, milestone move-card | `card`: id, shortId, displayId, title, status, phase, priority, labels, agentId, boardId, milestoneId, archived, revision, createdAt, updatedAt, notes, sourceReferences (id, shortId, label, target, note, position, createdAt, updatedAt), questions (`question` fields) |
+| `card` | show, create, update, milestone move-card | `card`: id, shortId, displayId, title, status, phase, priority, labels, agentId, boardId, milestoneId, archived, revision, createdAt, updatedAt, notes, comments (id, shortId, body, createdAt, updatedAt), sourceReferences (id, shortId, label, target, note, position, createdAt, updatedAt), questions (`question` fields) |
 | `card-list` | list | `boardId` (null = all), `cards` (same fields, without notes) |
 | `card-deleted` | delete | `id` |
 | `card-images` | attach | `cardId`, `images` (file, name, ref, markdown, mimeType, byteSize), `card` (updated card with `--append-notes`, else `null`) |

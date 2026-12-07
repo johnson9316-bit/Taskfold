@@ -108,7 +108,7 @@ export function toCliError(error: unknown): TaskfoldCliError {
     return new TaskfoldCliError("REJECTED", error.message);
   }
   if (error instanceof Error) {
-    if (/^card not found: /.test(error.message)) {
+    if (error.message.startsWith("card not found: ")) {
       return new TaskfoldCliError("NOT_FOUND", error.message);
     }
     // core 的业务校验一律抛不带 code 的普通 Error（字段越界、状态约束……）；带 code 的
