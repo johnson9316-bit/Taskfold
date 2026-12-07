@@ -4,12 +4,13 @@ title: 图谱重设计：节点即卡片、默认可读、依赖图层
 status: running
 assignee: []
 created_date: '2026-10-16 06:16'
-updated_date: '2026-10-22 03:28'
+updated_date: '2026-12-05 10:36'
 labels:
   - 图谱
+milestone: 654a9abf-0b78-49a3-b117-25b17f55a892
 dependencies: []
 priority: high
-ordinal: 3000
+ordinal: 1000
 ---
 
 ## Description
@@ -22,7 +23,7 @@ ordinal: 3000
 <!-- SECTION:TASKFOLD:BEGIN -->
 {
   "uuid": "f866d5f6-b640-4c0b-a28f-bc67d7bcda4a",
-  "position": 3000,
+  "position": 1000,
   "createdAt": 1792131384409,
   "kind": "requirement",
   "notes": "导图 / 流程图重设计的需求卡。痛点与竞品、待定分叉点 Q1～Q5 见 需求/25-图谱重设计调研.md。分叉点定案前，子卡只做调研与 Spike，不进入实现。\n\n2026-10-16 已定：Q1=C（先做层级导图，依赖视图后置）、Q2=B（默认展开到需求层，叶子卡折叠并显示 x/y 进度）。Q3、Q4 暂缓，Q5 待 Spike。注意：现有约 69 张卡没有需求层级，Q2=B 需补一条规则（分组下无需求时直接展开卡片，超阈值显示「还有 k 张」），待用户确认，见 25 号文档 5.1。\n\n更正（2026-10-22）：Q5 已定 A（G6）（25 号文档第四节），上面「Q5 待 Spike」已过期；Q3、Q4 仍暂缓；子卡进度以各卡为准。",

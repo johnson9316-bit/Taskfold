@@ -4,9 +4,10 @@ title: 全量改名 kanbanfile 并迁移到新仓库（不复用旧历史）
 status: backlog
 assignee: []
 created_date: '2026-10-14 07:00'
-updated_date: '2026-10-14 07:51'
+updated_date: '2026-12-05 10:36'
 labels:
   - 开源化
+milestone: 950ba6a1-3fd1-4c48-97f5-502fc7d15222
 dependencies: []
 priority: normal
 ordinal: 2000

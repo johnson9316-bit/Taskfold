@@ -4,13 +4,14 @@ title: CLI 安装 hook：拦截 agent 直写 .taskfold/，Stop 时提醒补进�
 status: review
 assignee: []
 created_date: '2026-10-22 06:07'
-updated_date: '2026-10-22 07:54'
+updated_date: '2026-12-05 10:36'
 labels:
   - 社区借鉴
   - CLI
+milestone: d767e210-9398-4bac-b443-bccc64f50ce1
 dependencies: []
 priority: normal
-ordinal: 16000
+ordinal: 1000
 ---
 
 ## Description
@@ -23,7 +24,7 @@ ordinal: 16000
 <!-- SECTION:TASKFOLD:BEGIN -->
 {
   "uuid": "7585d777-d84c-4ddd-bc1d-5ad9ee9a378a",
-  "position": 16000,
+  "position": 1000,
   "createdAt": 1792649230102,
   "notes": "来源：需求/12「2026-10-22 增补：创意调研」第 1 条（kanbrain、gatewright、workglance）。\n\n## 背景\n「AI 只走 CLI」现在只靠 `taskfold guidelines` 往 AGENTS.md / CLAUDE.md 写一段文字约定。agent 直接 Edit/Write `.taskfold/` 下的文件，会绕过文件锁与 revision CAS，静默覆盖并发写入。\n- kanbrain：PreToolUse hook 拒绝 agent 直写看板文件并提示改用 CLI；Stop hook 提醒「开始了任务却没写进展」。\n- gatewright：第一次 Edit 前问「哪张卡对应这次改动」；另有 commit-msg hook 和 CI 里的 guard。\n\n## 做法候选\n- `taskfold guidelines` 加选项（如 `--hooks`），往项目的 Claude Code 配置写 PreToolUse（拦 `.taskfold/` 直写）与 Stop（提醒补进展）钩子；Codex / OpenCode 有对应机制再跟进。\n- 钩子逻辑放进 CLI 子命令（如 `taskfold hook pre-edit` / `taskfold hook stop`），配置里只写命令，升级 CLI 即升级钩子。\n- 可选：commit-msg hook 关联卡号。\n\n## 验收\n- 装好钩子后，agent 直写 `.taskfold/cards/*.md` 被拒绝，并收到改用 CLI 的提示。\n- 人手改文件（不经 agent）不受影响。\n- 卸载 / 重复安装幂等。",
   "sourceReferences": [
