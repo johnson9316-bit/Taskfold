@@ -3,12 +3,14 @@
 // every other store below in file-store.ts stays a plain register/lookup/delete/entries
 // KV, matching sqlite-store.ts's own asymmetry (only TaskfoldSqliteCardStore implements
 // CAS there too).
+import fs from "node:fs";
 import path from "node:path";
 import type { TaskfoldCard } from "./contract/index.js";
 import type { PersistedTaskfoldCard, TaskfoldKeyedStore } from "./persistence-types.js";
 import {
   createFileExclusive,
   listFileNamesSafe,
+  parseCanonicalOrdinalId,
   readFileIfExists,
   removeFileIfExists,
   sameEntityId,
@@ -105,6 +107,29 @@ function allocateNewCardFile(
   return { path: path.join(cardsDir, cardFileName(displayIdText, card.title)), displayId };
 }
 
+type CachedCardEntry = {
+  mdSig: string;
+  runtimeSig: string | undefined;
+  card: TaskfoldCard;
+};
+
+function indexKey(id: string): string {
+  const canonical = parseCanonicalOrdinalId(id);
+  return canonical ? `ord:${canonical.prefix}-${canonical.number}` : `raw:${id}`;
+}
+
+function readStatSignature(filePath: string): string | undefined {
+  try {
+    const st = fs.statSync(filePath);
+    return `${st.ino}:${st.mtimeMs}:${st.ctimeMs}:${st.size}`;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
 /** 一张卡此刻在磁盘上的完整状态：md 原文、合并了运行态之后的整卡、当前应生效的运行态
  * （`runtimeChanged` 为 true 表示它与运行态文件不同——运行态缺失或 md 被外部改过，
  * 持卡锁的调用方应当写回，见 file-store-card-runtime.ts 的 `resolveCardRuntime`）。 */
@@ -113,6 +138,7 @@ type CardState = {
   card: TaskfoldCard;
   runtime: TaskfoldCardRuntime;
   runtimeChanged: boolean;
+  runtimeSig: string | undefined;
 };
 
 function readCardStateFromContent(
@@ -122,13 +148,18 @@ function readCardStateFromContent(
   key?: string,
 ): CardState {
   const parsed = codec.parse(content);
-  const stored = readCardRuntime(cardRuntimePath(runtimeCardsDir, key ?? parsed.id));
+  const runtimePath = cardRuntimePath(runtimeCardsDir, key ?? parsed.id);
+  const runtimeSigBefore = readStatSignature(runtimePath);
+  const stored = readCardRuntime(runtimePath);
+  const runtimeSigAfter = readStatSignature(runtimePath);
   const { runtime, changed } = resolveCardRuntime(content, parsed, stored);
   return {
     content,
     card: mergeCardRuntime(parsed, stored, runtime.revision),
     runtime,
     runtimeChanged: changed,
+    runtimeSig:
+      runtimeSigBefore !== undefined && runtimeSigBefore === runtimeSigAfter ? runtimeSigBefore : undefined,
   };
 }
 
@@ -230,6 +261,44 @@ export function createTaskfoldFileCardStore(options: {
   runtimeCardsDir: string;
 }): TaskfoldKeyedStore<PersistedTaskfoldCard> {
   const { cardsDir, archiveCardsDir, attachmentsDir, codec, locksDir, runtimeCardsDir } = options;
+  const fileNameByKey = new Map<string, string>();
+  const readCacheByFileName = new Map<string, CachedCardEntry>();
+
+  function locateCardFilePath(key: string): string | undefined {
+    const idx = indexKey(key);
+    const cachedFileName = fileNameByKey.get(idx);
+    if (cachedFileName !== undefined) {
+      const candidatePath = path.join(cardsDir, cachedFileName);
+      const content = readFileIfExists(candidatePath);
+      const uuid = content === undefined ? undefined : extractTaskfoldSectionUuid(content);
+      if (uuid !== undefined && sameEntityId(uuid, key)) {
+        return candidatePath;
+      }
+      fileNameByKey.delete(idx);
+      readCacheByFileName.delete(cachedFileName);
+    }
+    const found = findCardFilePath(cardsDir, key);
+    if (found !== undefined) {
+      fileNameByKey.set(idx, path.basename(found));
+    }
+    return found;
+  }
+
+  function maybeCacheCardState(filePath: string, fileName: string, mdSig: string, state: CardState): void {
+    if (
+      !state.runtimeChanged &&
+      state.runtimeSig !== undefined &&
+      readStatSignature(filePath) === mdSig
+    ) {
+      readCacheByFileName.set(fileName, {
+        mdSig,
+        runtimeSig: state.runtimeSig,
+        card: structuredClone(state.card),
+      });
+    } else {
+      readCacheByFileName.delete(fileName);
+    }
+  }
 
   /** 已有文件的卡：卡锁内无条件覆盖（register 语义是 last-writer-wins，但不能插进
    * 别人 CAS 的「重读 → rename」中间把对方的写吞掉）。
@@ -237,30 +306,39 @@ export function createTaskfoldFileCardStore(options: {
    * 抬高），保证 revision 单调；与 stampCardRevisions 一样原地改 `value.card.revision`，
    * 让调用方手里的卡与落盘一致。 */
   async function overwriteExistingCard(key: string, filePath: string, value: PersistedTaskfoldCard) {
+    const fileName = path.basename(filePath);
+    const idx = indexKey(key);
+    readCacheByFileName.delete(fileName);
+    fileNameByKey.set(idx, fileName);
     await withTaskfoldCardLock(locksDir, key, filePath, (guard) => {
       const current = readCardState(filePath, codec, runtimeCardsDir, key);
       if (current) {
         value.card.revision = Math.max(value.card.revision, current.runtime.revision + 1);
       }
       writeCard(cardsDir, archiveCardsDir, runtimeCardsDir, value, codec, filePath, guard, current?.content);
+      readCacheByFileName.delete(fileName);
+      fileNameByKey.set(idx, fileName);
     });
   }
 
   return {
     async register(key, value) {
       assertValidCardPayload(key, value);
-      const existingPath = findCardFilePath(cardsDir, key);
+      const existingPath = locateCardFilePath(key);
       if (existingPath) {
         await overwriteExistingCard(key, existingPath, value);
         return;
       }
       // 新卡：全局锁内重查 + 分配展示 ID + 落盘，别的进程不会拿到同一个 ID。
       const racedPath = await withTaskfoldGlobalLock(locksDir, (guard) => {
-        const raced = findCardFilePath(cardsDir, key);
+        const raced = locateCardFilePath(key);
         if (raced) {
           return raced;
         }
-        writeCard(cardsDir, archiveCardsDir, runtimeCardsDir, value, codec, undefined, guard);
+        const written = writeCard(cardsDir, archiveCardsDir, runtimeCardsDir, value, codec, undefined, guard);
+        const fileName = path.basename(written.path);
+        readCacheByFileName.delete(fileName);
+        fileNameByKey.set(indexKey(key), fileName);
         return undefined;
       });
       if (racedPath) {
@@ -270,35 +348,72 @@ export function createTaskfoldFileCardStore(options: {
     },
 
     async lookup(key) {
-      // No cache anywhere in this path (R4): every call re-scans the directory and
-      // re-reads+re-parses the file, so a write from any writer -- this store, another
-      // instance of it, or (once R3/R4's detector is wired up) an external editor -- is
-      // visible on the very next lookup.
-      const filePath = findCardFilePath(cardsDir, key);
+      const idx = indexKey(key);
+      const cachedFileName = fileNameByKey.get(idx);
+      if (cachedFileName !== undefined) {
+        const cached = readCacheByFileName.get(cachedFileName);
+        if (cached !== undefined && sameEntityId(cached.card.id, key)) {
+          const candidatePath = path.join(cardsDir, cachedFileName);
+          const mdSig = readStatSignature(candidatePath);
+          const runtimeSig = readStatSignature(cardRuntimePath(runtimeCardsDir, key));
+          if (mdSig !== undefined && mdSig === cached.mdSig && runtimeSig === cached.runtimeSig) {
+            return { version: 1, card: structuredClone(cached.card) };
+          }
+        }
+      }
+
+      const filePath = locateCardFilePath(key);
       if (!filePath) {
+        fileNameByKey.delete(idx);
         return undefined;
       }
-      // 运行态缺失或 md 被外部改过时，这里给出的 revision 与持锁写入方随后算出的一致
-      // （file-store-card-runtime.ts 的 resolveCardRuntime），只是不落盘。
-      const state = readCardState(filePath, codec, runtimeCardsDir, key);
+      const fileName = path.basename(filePath);
+      const mdSigBefore = readStatSignature(filePath);
+      if (mdSigBefore === undefined) {
+        readCacheByFileName.delete(fileName);
+        fileNameByKey.delete(idx);
+        return undefined;
+      }
+      let state: CardState | undefined;
+      try {
+        // 运行态缺失或 md 被外部改过时，这里给出的 revision 与持锁写入方随后算出的一致
+        // （file-store-card-runtime.ts 的 resolveCardRuntime），只是不落盘。
+        state = readCardState(filePath, codec, runtimeCardsDir, key);
+      } catch (error) {
+        readCacheByFileName.delete(fileName);
+        throw error;
+      }
       // A card can vanish between the directory scan and the read (a concurrent
       // delete); treat that exactly like "not found" rather than throwing (R8).
-      return state ? { version: 1, card: state.card } : undefined;
+      if (!state) {
+        readCacheByFileName.delete(fileName);
+        fileNameByKey.delete(idx);
+        return undefined;
+      }
+      maybeCacheCardState(filePath, fileName, mdSigBefore, state);
+      return { version: 1, card: state.card };
     },
 
     async delete(key) {
-      const filePath = findCardFilePath(cardsDir, key);
+      const idx = indexKey(key);
+      const filePath = locateCardFilePath(key);
       if (!filePath) {
+        fileNameByKey.delete(idx);
         return false;
       }
+      const fileName = path.basename(filePath);
       // 卡锁内删除：不能插进别人 CAS 的「重读 → rename」中间（否则被删的卡会被那次 CAS 写回来）。
       const card = await withTaskfoldCardLock(locksDir, key, filePath, (guard) => {
         const current = readCardState(filePath, codec, runtimeCardsDir, key)?.card;
         guard.assertHeld();
         if (!removeFileIfExists(filePath)) {
+          readCacheByFileName.delete(fileName);
+          fileNameByKey.delete(idx);
           return undefined;
         }
         removeCardRuntime(cardRuntimePath(runtimeCardsDir, key));
+        readCacheByFileName.delete(fileName);
+        fileNameByKey.delete(idx);
         return { card: current };
       });
       if (!card) {
@@ -320,21 +435,41 @@ export function createTaskfoldFileCardStore(options: {
 
     async entries() {
       const results: Array<{ key: string; value: PersistedTaskfoldCard }> = [];
+      const seenFileNames = new Set<string>();
       for (const fileName of listFileNamesSafe(cardsDir)) {
         if (!fileName.endsWith(CARD_EXTENSION)) {
           continue;
         }
         const filePath = path.join(cardsDir, fileName);
+        const mdSig = readStatSignature(filePath);
+        if (mdSig === undefined) {
+          readCacheByFileName.delete(fileName);
+          continue;
+        }
+        const cached = readCacheByFileName.get(fileName);
+        if (
+          cached !== undefined &&
+          cached.mdSig === mdSig &&
+          readStatSignature(cardRuntimePath(runtimeCardsDir, cached.card.id)) === cached.runtimeSig
+        ) {
+          seenFileNames.add(fileName);
+          fileNameByKey.set(indexKey(cached.card.id), fileName);
+          results.push({ key: cached.card.id, value: { version: 1, card: structuredClone(cached.card) } });
+          continue;
+        }
         const content = readFileIfExists(filePath);
         // Vanished between the directory listing and the read (a concurrent delete):
         // treat exactly like "not found", not an error.
         if (content === undefined) {
+          readCacheByFileName.delete(fileName);
           continue;
         }
-        let card: TaskfoldCard;
+        seenFileNames.add(fileName);
+        let state: CardState;
         try {
-          card = readCardStateFromContent(content, codec, runtimeCardsDir).card;
+          state = readCardStateFromContent(content, codec, runtimeCardsDir);
         } catch (error) {
+          readCacheByFileName.delete(fileName);
           // 任务 3：一个坏文件不能拖垮整份列表——否则所有卡片一起"蒸发"，比
           // Backlog.md 的静默 catch-skip 更糟（那边至少只丢一张）。跳过它，但绝不
           // 悄悄蒸发：console.warn 带上文件名与原因，供人工/未来的 doctor 诊断排查。
@@ -345,19 +480,34 @@ export function createTaskfoldFileCardStore(options: {
           );
           continue;
         }
-        results.push({ key: card.id, value: { version: 1, card } });
+        fileNameByKey.set(indexKey(state.card.id), fileName);
+        maybeCacheCardState(filePath, fileName, mdSig, state);
+        results.push({ key: state.card.id, value: { version: 1, card: state.card } });
+      }
+      for (const fileName of readCacheByFileName.keys()) {
+        if (!seenFileNames.has(fileName)) {
+          readCacheByFileName.delete(fileName);
+        }
+      }
+      for (const [idx, fileName] of fileNameByKey.entries()) {
+        if (!seenFileNames.has(fileName)) {
+          fileNameByKey.delete(idx);
+        }
       }
       return results;
     },
 
     async compareAndSwap(key, expectedRevision, value, onReject) {
       assertValidCardPayload(key, value);
-      const filePath = findCardFilePath(cardsDir, key);
+      const idx = indexKey(key);
+      const filePath = locateCardFilePath(key);
       if (!filePath) {
         // Nothing to swap against -- mirrors sqlite-store.ts's `!row` branch.
+        fileNameByKey.delete(idx);
         onReject?.("missing");
         return false;
       }
+      const fileName = path.basename(filePath);
       try {
         // 需求/18 §3.4 写入流程：拿卡锁 → 重读 → 比对整数 revision → 写 tmp → rename → 放锁。
         return await withTaskfoldCardLock(locksDir, key, filePath, (guard) => {
@@ -368,6 +518,8 @@ export function createTaskfoldFileCardStore(options: {
           // the lock was taken may already be stale.
           const current = readCardState(filePath, codec, runtimeCardsDir, key);
           if (current === undefined) {
+            readCacheByFileName.delete(fileName);
+            fileNameByKey.delete(idx);
             onReject?.("missing");
             return false;
           }
@@ -376,16 +528,21 @@ export function createTaskfoldFileCardStore(options: {
           // 值——先把它落盘，再拿它比对，持旧 revision 的写入方因此被判冲突。
           if (current.runtimeChanged) {
             writeCardRuntime(cardRuntimePath(runtimeCardsDir, key), current.runtime, guard.assertHeld);
+            readCacheByFileName.delete(fileName);
           }
           if (current.runtime.revision !== expectedRevision) {
             // R2: a stale/conflicting revision returns false, and the card itself is not written.
+            readCacheByFileName.delete(fileName);
             onReject?.("revision");
             return false;
           }
           writeCard(cardsDir, archiveCardsDir, runtimeCardsDir, value, codec, filePath, guard, current.content);
+          readCacheByFileName.delete(fileName);
+          fileNameByKey.set(idx, fileName);
           return true;
         });
       } catch (error) {
+        readCacheByFileName.delete(fileName);
         // R2: lock contention (wait timeout) and a lock lost mid-write (compromised) are
         // conflicts, not errors -- report false so the compensation/retry loop handles it.
         // Neither path has written anything (see writeFileAtomic's beforeRename).
@@ -399,14 +556,14 @@ export function createTaskfoldFileCardStore(options: {
 
     async registerIfAbsent(key, value) {
       assertValidCardPayload(key, value);
-      if (findCardFilePath(cardsDir, key)) {
+      if (locateCardFilePath(key)) {
         return false;
       }
       // 全局锁内完成「重查是否存在 + 分配展示 ID + 独占创建」：两个进程不会拿到同一个
       // 展示 ID，也不会给同一个 key 各建一个文件。同 writeCard 的"真新卡"分支，把展示 ID
       // 当 displayIdHint 传给 codec，避免退化成占位 "CARD-0"。
       return await withTaskfoldGlobalLock(locksDir, (guard) => {
-        if (findCardFilePath(cardsDir, key)) {
+        if (locateCardFilePath(key)) {
           return false;
         }
         const { path: newPath, displayId } = allocateNewCardFile(cardsDir, archiveCardsDir, value.card);
@@ -430,6 +587,9 @@ export function createTaskfoldFileCardStore(options: {
             },
             guard.assertHeld,
           );
+          const fileName = path.basename(newPath);
+          readCacheByFileName.delete(fileName);
+          fileNameByKey.set(indexKey(key), fileName);
         }
         return created;
       });

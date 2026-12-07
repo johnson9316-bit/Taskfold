@@ -7,9 +7,12 @@
 // .taskfold/" (需求/16 第六节). It has to live in the plugin directory and be readable
 // before any project's own data directory is known, which rules out one-file-per-board
 // under a project root. No CAS, matching sqlite-store.ts's TaskfoldSqliteBoardStore.
+import fs from "node:fs";
+import path from "node:path";
 import type { PersistedTaskfoldBoard, TaskfoldKeyedStore } from "./persistence-types.js";
 import { unsupportedTaskfoldCompareAndSwap } from "./file-store-cas.js";
 import { readFileIfExists, writeFileAtomic } from "./file-store-atomic.js";
+import { withTaskfoldFileLock, type TaskfoldLockGuard } from "./file-store-locks.js";
 
 type ProjectsRegistry = Record<string, PersistedTaskfoldBoard>;
 
@@ -36,8 +39,21 @@ function readRegistry(projectsJsonPath: string): ProjectsRegistry {
   }
 }
 
-function writeRegistry(projectsJsonPath: string, registry: ProjectsRegistry): void {
-  writeFileAtomic(projectsJsonPath, JSON.stringify(registry, null, 2));
+function writeRegistry(
+  projectsJsonPath: string,
+  registry: ProjectsRegistry,
+  beforeRename?: () => void,
+): void {
+  writeFileAtomic(projectsJsonPath, JSON.stringify(registry, null, 2), undefined, beforeRename);
+}
+
+async function withBoardFileLock<T>(
+  projectsJsonPath: string,
+  section: (guard: TaskfoldLockGuard) => T,
+): Promise<T> {
+  const lockTarget = path.dirname(projectsJsonPath);
+  fs.mkdirSync(lockTarget, { recursive: true });
+  return await withTaskfoldFileLock(lockTarget, `${projectsJsonPath}.lock`, section);
 }
 
 export function createTaskfoldFileBoardStore(options: {
@@ -48,11 +64,11 @@ export function createTaskfoldFileBoardStore(options: {
   return {
     async register(key, value) {
       assertValidBoardPayload(key, value);
-      // Read-modify-write the whole registry with no `await` in between (see
-      // file-store-atomic.ts's module comment): safe under A1 without a lock.
-      const registry = readRegistry(projectsJsonPath);
-      registry[key] = value;
-      writeRegistry(projectsJsonPath, registry);
+      await withBoardFileLock(projectsJsonPath, (guard) => {
+        const registry = readRegistry(projectsJsonPath);
+        registry[key] = value;
+        writeRegistry(projectsJsonPath, registry, guard.assertHeld);
+      });
     },
 
     async lookup(key) {
@@ -60,13 +76,15 @@ export function createTaskfoldFileBoardStore(options: {
     },
 
     async delete(key) {
-      const registry = readRegistry(projectsJsonPath);
-      if (!(key in registry)) {
-        return false;
-      }
-      delete registry[key];
-      writeRegistry(projectsJsonPath, registry);
-      return true;
+      return await withBoardFileLock(projectsJsonPath, (guard) => {
+        const registry = readRegistry(projectsJsonPath);
+        if (!(key in registry)) {
+          return false;
+        }
+        delete registry[key];
+        writeRegistry(projectsJsonPath, registry, guard.assertHeld);
+        return true;
+      });
     },
 
     async entries() {

@@ -10,6 +10,7 @@ import {
   taskfoldCardImageExtensionForMime,
   taskfoldCardImageMimeType,
 } from "./card-image-ref.js";
+import { isAbsoluteWorkspacePath } from "./workspace-path.js";
 
 const MAX_PROJECT_DOCUMENT_BYTES = 1024 * 1024;
 const MARKDOWN_EXTENSIONS = new Set([".md", ".markdown"]);
@@ -69,8 +70,14 @@ function assertMarkdownPath(document: TaskfoldProjectDocument): string {
 async function resolveProjectDocumentFile(params: {
   document: TaskfoldProjectDocument;
   assertPathAllowed: (filePath: string) => Promise<void>;
+  projectRoot?: string;
 }): Promise<ResolvedProjectDocumentFile> {
-  const target = assertMarkdownPath(params.document);
+  const rawTarget = assertMarkdownPath(params.document);
+  const projectRoot = typeof params.projectRoot === "string" ? params.projectRoot.trim() : "";
+  const target =
+    !path.isAbsolute(rawTarget) && !isAbsoluteWorkspacePath(rawTarget) && projectRoot
+      ? path.resolve(projectRoot, rawTarget)
+      : rawTarget;
   let resolvedPath: string;
   try {
     resolvedPath = await fs.realpath(target);
@@ -102,6 +109,7 @@ async function resolveProjectDocumentFile(params: {
 export async function readTaskfoldProjectDocument(params: {
   document: TaskfoldProjectDocument;
   assertPathAllowed: (filePath: string) => Promise<void>;
+  projectRoot?: string;
 }): Promise<TaskfoldProjectDocumentRead> {
   const { document } = params;
   if (document.type === "markdown") {
@@ -129,6 +137,7 @@ export async function writeTaskfoldProjectDocumentPath(params: {
   content: unknown;
   expectedRevision: unknown;
   assertPathAllowed: (filePath: string) => Promise<void>;
+  projectRoot?: string;
 }): Promise<TaskfoldProjectDocumentRead> {
   if (typeof params.expectedRevision !== "string" || !params.expectedRevision) {
     throw new Error("expected document revision is required.");
@@ -162,6 +171,7 @@ export async function writeTaskfoldProjectDocumentPath(params: {
   return await readTaskfoldProjectDocument({
     document: params.document,
     assertPathAllowed: params.assertPathAllowed,
+    ...(params.projectRoot !== undefined ? { projectRoot: params.projectRoot } : {}),
   });
 }
 
@@ -186,6 +196,7 @@ export async function readTaskfoldProjectDocumentAsset(params: {
   document: TaskfoldProjectDocument;
   ref: unknown;
   assertPathAllowed: (filePath: string) => Promise<void>;
+  projectRoot?: string;
 }): Promise<{ mimeType: string; contentBase64: string }> {
   if (params.document.type !== "path") {
     throw new Error("images are only available for Markdown file documents.");
@@ -235,6 +246,7 @@ export async function writeTaskfoldProjectDocumentAsset(params: {
   mimeType?: unknown;
   contentBase64?: unknown;
   assertPathAllowed: (filePath: string) => Promise<void>;
+  projectRoot?: string;
 }): Promise<{ ref: string; name: string; mimeType: string; byteSize: number }> {
   if (params.document.type !== "path") {
     throw new Error("images are only available for Markdown file documents.");

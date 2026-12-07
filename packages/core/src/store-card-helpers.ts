@@ -473,7 +473,6 @@ export function computeCardDiagnostics(
     ];
   }
   const diagnostics: TaskfoldDiagnostic[] = [];
-  const claim = card.metadata?.claim;
   const lastHeartbeatAt = taskfoldLastActivityAt(card);
   if (
     (phase === "todo" || phase === "ready") &&

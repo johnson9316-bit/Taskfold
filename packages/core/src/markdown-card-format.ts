@@ -131,14 +131,6 @@ export function requiredString(row: Row, key: string): string {
   return value;
 }
 
-function requiredNumber(row: Row, key: string): number {
-  const value = numberValue(row, key);
-  if (value === undefined) {
-    throw new Error(`markdown-card-format: 缺少必填字段 "${key}"`);
-  }
-  return value;
-}
-
 function optional<T extends object>(value: T): T | undefined {
   return Object.keys(value).length > 0 ? value : undefined;
 }

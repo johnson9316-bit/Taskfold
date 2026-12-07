@@ -50,7 +50,10 @@ import {
   normalizePosition,
   normalizeTitle,
 } from "./store-normalizers.js";
-import { TaskfoldRevisionConflictError } from "./store-core.js";
+import {
+  TaskfoldRevisionConflictError,
+  type TaskfoldCreateDirectOptions,
+} from "./store-core.js";
 import { TaskfoldNotificationStore } from "./store-notifications.js";
 import {
   discoverTaskfoldProjectDocuments,
@@ -1055,7 +1058,7 @@ export class TaskfoldProjectStore extends TaskfoldNotificationStore {
   protected override async createDirect(
     input: TaskfoldLinkedCreateInput,
     scope?: TaskfoldMutationScope,
-    options?: { cardId?: string; insertIfAbsent?: boolean },
+    options?: TaskfoldCreateDirectOptions,
   ): Promise<TaskfoldCard> {
     const parentId =
       normalizeOptionalString(input.createdByCardId) ??

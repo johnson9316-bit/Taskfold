@@ -23,7 +23,6 @@ import type {
 import {
   ensureTaskfoldDataDirectories,
   ensureTaskfoldPluginDirectories,
-  resolveTaskfoldDataDir,
   resolveTaskfoldFileStoreLayout,
   type TaskfoldFileStoreLayout,
 } from "./file-store-paths.js";

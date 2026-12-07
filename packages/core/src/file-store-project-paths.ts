@@ -1,23 +1,42 @@
 import path from "node:path";
 import type { TaskfoldCard, TaskfoldProjectDocument } from "./contract/index.js";
 import type { TaskfoldCardCodec } from "./file-store-codec.js";
+import { isAbsoluteWorkspacePath } from "./workspace-path.js";
 
-/** `.taskfold/` 中的 `./` 路径以项目主 checkout 为根；旧绝对路径仍按原值读取。 */
+const URI_SCHEME_PREFIX = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//;
+const WINDOWS_DRIVE_PREFIX = /^[A-Za-z]:/;
+
+function shouldKeepTargetAsIs(value: string): boolean {
+  return (
+    !value.trim() ||
+    path.isAbsolute(value) ||
+    isAbsoluteWorkspacePath(value) ||
+    WINDOWS_DRIVE_PREFIX.test(value) ||
+    URI_SCHEME_PREFIX.test(value)
+  );
+}
+
+function isEscapingRelativePath(relative: string): boolean {
+  return relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
+}
+
+/** `.taskfold/` 中的相对路径（含 `./` 与裸相对路径）以项目主 checkout 为根；外部绝对路径与 URL 保持原值。 */
 export function projectPath(root: string, value: string, direction: "read" | "write"): string {
-  if (direction === "read") {
-    if (!value.startsWith("./")) return value;
-    const resolved = path.resolve(root, value);
-    const relative = path.relative(root, resolved);
-    if (relative === ".." || relative.startsWith(`..${path.sep}`)) {
-      throw new Error("project-relative path escapes the project root.");
+  if (shouldKeepTargetAsIs(value)) {
+    if (direction === "write" && path.isAbsolute(value)) {
+      const relative = path.relative(root, value);
+      if (!isEscapingRelativePath(relative)) {
+        return `./${relative.split(path.sep).join("/")}`;
+      }
     }
-    return resolved;
+    return value;
   }
-  if (!path.isAbsolute(value)) return value;
-  const relative = path.relative(root, value);
-  return relative !== ".." && !relative.startsWith(`..${path.sep}`)
-    ? `./${relative.split(path.sep).join("/")}`
-    : value;
+  const resolved = path.resolve(root, value);
+  const relative = path.relative(root, resolved);
+  if (isEscapingRelativePath(relative)) {
+    throw new Error("project-relative path escapes the project root.");
+  }
+  return direction === "read" ? resolved : `./${relative.split(path.sep).join("/")}`;
 }
 
 export function mapCardProjectPaths(root: string, card: TaskfoldCard, direction: "read" | "write"): TaskfoldCard {

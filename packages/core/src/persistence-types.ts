@@ -107,12 +107,6 @@ export type TaskfoldKeyedStore<T = PersistedTaskfoldCard> = TaskfoldKeyedStoreBa
   TaskfoldCompareAndSwap<T>;
 
 /**
- * 只读视图：迁移工具（sqlite-migration.ts）按它读旧 SQLite 库的只读快照——只读 store
- * 不参与写入，也不参与 CAS。
- */
-export type TaskfoldReadOnlyKeyedStore<T> = Pick<TaskfoldKeyedStoreBase<T>, "lookup" | "entries">;
-
-/**
  * 项目的状态定义（需求/22-状态模型，存在该项目 `.taskfold/config.yml` 的 `statuses`）。按看板 id
  * 取：OpenClaw 一个 store 管多个项目，要路由到各项目的数据根；CLI / VS Code 只有一个项目，忽略
  * `boardId`。`read` 返回 `undefined` 表示该项目没有配置（用默认集）。

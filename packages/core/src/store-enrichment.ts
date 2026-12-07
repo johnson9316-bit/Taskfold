@@ -366,7 +366,7 @@ export class TaskfoldEnrichmentStore extends TaskfoldCoreStore {
         ...(execution ? { execution } : {}),
         metadata: {
           ...card.metadata,
-          ...(blockedPatch?.flags ?? {}),
+          ...blockedPatch?.flags,
           workerLogs: [...(card.metadata?.workerLogs ?? []), log].slice(-MAX_CARD_WORKER_LOGS),
           workerProtocol: {
             state: "violated",

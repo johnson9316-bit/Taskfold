@@ -534,7 +534,7 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
             execution: null,
             metadata: {
               ...metadata,
-              ...(failed?.flags ?? {}),
+              ...failed?.flags,
               claim: undefined,
               attempts: closeRunningAttempts(metadata.attempts, failedAt, "blocked", reason),
               automation: { ...metadata.automation, launch },
@@ -1178,7 +1178,7 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
           execution: existing.execution?.status === "running" ? null : existing.execution,
           metadata: {
             ...existing.metadata,
-            ...(requeued?.flags ?? {}),
+            ...requeued?.flags,
             claim: undefined,
             attempts: closeRunningAttempts(existing.metadata?.attempts, now, "stopped", reason),
             comments: [
