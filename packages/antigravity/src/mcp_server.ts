@@ -9,6 +9,7 @@ import {
 import { McpServer } from "@modelcontextprotocol/server";
 import { readCardDisplayIds, resolveCard, SHORT_ID_LENGTH } from "@taskfold/cli/cards.js";
 import { TaskfoldCliError } from "@taskfold/cli/errors.js";
+import { computeTaskfoldFrontier } from "@taskfold/core/board-frontier.js";
 import { cardPhase } from "@taskfold/core/card-phase.js";
 import { redactClaimToken } from "@taskfold/core/card-redaction.js";
 import {
@@ -294,7 +295,9 @@ export function createTaskfoldMcpServer(options: CreateTaskfoldMcpServerOptions)
           if (
             lastEntry &&
             lastEntry.archivedAt === undefined &&
-            isExistingDirectory(lastEntry.dataDir)
+            (isExistingDirectory(lastEntry.dataDir) ||
+              (lastEntry.workspacePath &&
+                isExistingDirectory(path.join(lastEntry.workspacePath, ".scratch"))))
           ) {
             try {
               const project = await registry.byKey(lastEntry.key);
@@ -358,6 +361,10 @@ export function createTaskfoldMcpServer(options: CreateTaskfoldMcpServerOptions)
           .optional()
           .describe("Optional phase filter (triage, todo, scheduled, ready, running, review, blocked, done, cancelled)."),
         milestoneId: z.string().optional().describe("Optional milestone id filter."),
+        frontierOnly: z
+          .boolean()
+          .optional()
+          .describe("When true, return only eligible unblocked and unclaimed Frontier cards."),
         includeArchived: z.boolean().optional().describe("Include archived cards (default false)."),
         limit: z.number().int().min(1).max(200).optional().describe("Maximum cards (default 50)."),
       }),
@@ -400,9 +407,16 @@ export function createTaskfoldMcpServer(options: CreateTaskfoldMcpServerOptions)
             displayIds = readCardDisplayIds(project.dataDir);
             displayIdsByDir.set(project.dataDir, displayIds);
           }
-          const cards = (await project.store.list({ boardId: project.boardId }))
+          const rawCards = await project.store.list({ boardId: project.boardId });
+          const frontierIds = args.frontierOnly
+            ? new Set(
+                computeTaskfoldFrontier(rawCards, statusRegistry).map((entry) => entry.card.id),
+              )
+            : undefined;
+          const cards = rawCards
             .filter((card) => args.includeArchived === true || !card.metadata?.archivedAt)
-            .filter((card) => !args.milestoneId || card.milestoneId === args.milestoneId);
+            .filter((card) => !args.milestoneId || card.milestoneId === args.milestoneId)
+            .filter((card) => !frontierIds || frontierIds.has(card.id));
 
           for (const card of cards) {
             const phase = cardPhase(card, statusRegistry);

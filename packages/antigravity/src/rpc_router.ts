@@ -3,10 +3,15 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { toCliError } from "@taskfold/cli/errors.js";
 import { findTaskfoldDataDir } from "@taskfold/cli/project.js";
+import { computeTaskfoldFrontier } from "@taskfold/core/board-frontier.js";
 import { redactClaimToken } from "@taskfold/core/card-redaction.js";
 import type { TaskfoldCard } from "@taskfold/core/contract/index.js";
 import { createTaskfoldDeliveryCache, deliveryTargetCards } from "@taskfold/core/delivery-verify.js";
 import { findCardFilePath } from "@taskfold/core/file-store-cards.js";
+import {
+  isScratchVirtualMilestoneId,
+  parseScratchMilestoneFeature,
+} from "@taskfold/core/scratch-paths.js";
 import {
   readTaskfoldProjectDocument,
   readTaskfoldProjectDocumentAsset,
@@ -22,7 +27,10 @@ import {
   type RpcHandler,
   type RpcParams,
 } from "@taskfold/core/rpc-router.js";
-import { buildAntigravityDispatchPayload } from "./dispatch_prompt.js";
+import {
+  buildAntigravityDispatchPayload,
+  buildAntigravityFeatureDispatchPayload,
+} from "./dispatch_prompt.js";
 import {
   AntigravityNotFoundError,
   AntigravityProjectRegistry,
@@ -485,8 +493,10 @@ export function createAntigravityRpcRouter(
 
     // 7. 打开原文件（1）
     "taskfold.cards.openFile": cardMethod(async (project, card) => {
-      const filePath = findCardFilePath(project.cardsDir, card.id);
-      if (!filePath) {
+      const filePath = card.scratch
+        ? path.join(card.scratch.scratchRoot, ...card.scratch.relativePath.split("/"))
+        : findCardFilePath(project.cardsDir, card.id);
+      if (!filePath || !fs.existsSync(filePath)) {
         throw new Error(`card file not found: ${card.id}`);
       }
       return {
@@ -510,6 +520,65 @@ export function createAntigravityRpcRouter(
     }),
 
     "taskfold.antigravity.dispatch.prepare": async (params) => {
+      const mode =
+        params.mode === "feature" || params.mode === "frontier" ? params.mode : undefined;
+      const skill = typeof params.skill === "string" && params.skill.trim() ? params.skill.trim() : undefined;
+
+      if (mode === "feature") {
+        const projectKey =
+          typeof params.projectKey === "string" && params.projectKey.trim()
+            ? params.projectKey.trim()
+            : requiredStringParam(params, "boardId");
+        const project = await registry.byKey(projectKey);
+        const milestoneId = typeof params.milestoneId === "string" ? params.milestoneId.trim() : undefined;
+        const featureSlug =
+          (typeof params.featureSlug === "string" && params.featureSlug.trim()) ||
+          (milestoneId && isScratchVirtualMilestoneId(milestoneId)
+            ? parseScratchMilestoneFeature(milestoneId)
+            : undefined);
+        if (!featureSlug) {
+          throw new Error("featureSlug or scratch milestoneId is required.");
+        }
+        return buildAntigravityFeatureDispatchPayload({
+          project,
+          featureSlug,
+          skill: skill ?? "/wayfinder",
+        });
+      }
+
+      if (mode === "frontier") {
+        const projectKey =
+          typeof params.projectKey === "string" && params.projectKey.trim()
+            ? params.projectKey.trim()
+            : requiredStringParam(params, "boardId");
+        const project = await registry.byKey(projectKey);
+        const featureSlug =
+          typeof params.featureSlug === "string" && params.featureSlug.trim()
+            ? params.featureSlug.trim()
+            : undefined;
+        const [cards, statusRegistry] = await Promise.all([
+          project.store.list({ boardId: project.boardId }),
+          project.store.statusRegistryFor(project.boardId),
+        ]);
+        const frontier = computeTaskfoldFrontier(
+          cards,
+          statusRegistry,
+          featureSlug ? { feature: featureSlug } : {},
+        );
+        const top = frontier[0]?.card;
+        if (!top) {
+          throw new Error("No eligible unblocked frontier cards available.");
+        }
+        return buildAntigravityDispatchPayload({
+          project,
+          card: redactClaimToken(top),
+          cards: cards.map(redactClaimToken),
+          statusRegistry,
+          ...(skill ? { skill } : {}),
+          mode: "frontier",
+        });
+      }
+
       const cardRef =
         typeof params.id === "string" && params.id.trim() ? params.id : params.cardId;
       const { project, card } = await registry.byCardId(cardRef);
@@ -522,6 +591,8 @@ export function createAntigravityRpcRouter(
         card: redactClaimToken(card),
         cards: cards.map(redactClaimToken),
         statusRegistry,
+        ...(skill ? { skill } : {}),
+        mode: "card",
       });
     },
 

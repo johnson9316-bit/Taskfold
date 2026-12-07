@@ -59,7 +59,7 @@ export class TaskfoldFormatTooNewError extends Error {
 }
 
 /** 读出 config.yml 里的格式版本：文件或键不存在为 `undefined`；值不是非负整数时原样返回字符串。 */
-function readFormatVersion(configPath: string): number | string | undefined {
+export function readFormatVersion(configPath: string): number | string | undefined {
   const content = readFileIfExists(configPath);
   const match = content === undefined ? null : FORMAT_VERSION_LINE.exec(content);
   if (!match) {

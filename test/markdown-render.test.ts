@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // 只读渲染（卡片详情 / 评论）：放行卡片图片，其余一律丢弃；渲染后异步补图。
 import { html, render } from "lit";
+import { marked } from "marked";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   hydrateMarkdownImages,
@@ -14,6 +15,7 @@ const REF = `../attachments/${ID}/img-lq3x9a-1f2e3d.png`;
 
 const containers: HTMLElement[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const container of containers.splice(0)) {
     container.remove();
   }
@@ -167,5 +169,60 @@ describe("renderTaskfoldMarkdown：旧数据里转义过的网址", () => {
     expect(container.querySelector("a")).toBeNull();
     expect(container.querySelector("p code")!.textContent).toBe("https\\://a.com");
     expect(container.querySelector("pre code")!.textContent).toContain("https\\://b.com");
+  });
+});
+
+describe("renderTaskfoldMarkdown：有界缓存与模式隔离", () => {
+  it("documentImages: true 与 false 对同一文本严格隔离，重复调用命中缓存且保留净化", () => {
+    const parseSpy = vi.spyOn(marked, "parse");
+    const docMarkdown = "![doc](images/cache-isolation-a.png)";
+    const docTrue1 = mount(docMarkdown, undefined, { documentImages: true });
+    expect(docTrue1.querySelector("img")?.getAttribute("data-tf-ref")).toBe("images/cache-isolation-a.png");
+
+    const docFalse = mount(docMarkdown, undefined, { documentImages: false });
+    expect(docFalse.querySelector("img")).toBeNull();
+
+    const docTrue2 = mount(docMarkdown, undefined, { documentImages: true });
+    expect(docTrue2.querySelector("img")?.getAttribute("data-tf-ref")).toBe("images/cache-isolation-a.png");
+    expect(parseSpy).toHaveBeenCalledTimes(2);
+
+    const reverseMarkdown = "![doc2](images/cache-isolation-b.png)";
+    expect(mount(reverseMarkdown, undefined, { documentImages: false }).querySelector("img")).toBeNull();
+    expect(
+      mount(reverseMarkdown, undefined, { documentImages: true })
+        .querySelector("img")
+        ?.getAttribute("data-tf-ref"),
+    ).toBe("images/cache-isolation-b.png");
+    expect(parseSpy).toHaveBeenCalledTimes(4);
+
+    const xssMarkdown = "<script>alert(1)</script>\n\n**缓存安全内容**";
+    const xss1 = mount(xssMarkdown);
+    const xss2 = mount(xssMarkdown);
+    expect(xss1.querySelector("script")).toBeNull();
+    expect(xss2.querySelector("script")).toBeNull();
+    expect(xss2.querySelector("strong")?.textContent).toBe("缓存安全内容");
+    expect(parseSpy).toHaveBeenCalledTimes(5);
+  });
+
+  it("超过 128 条不同输入时按有界容量淘汰，不无限增长且输出正确", () => {
+    const parseSpy = vi.spyOn(marked, "parse");
+    const prefix = "cache-eviction-entry";
+    const first = `**${prefix}-0**`;
+
+    expect(mount(first).querySelector("strong")?.textContent).toBe(`${prefix}-0`);
+    expect(mount(first).querySelector("strong")?.textContent).toBe(`${prefix}-0`);
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+
+    for (let i = 1; i <= 128; i += 1) {
+      const rendered = mount(`**${prefix}-${i}**`);
+      expect(rendered.querySelector("strong")?.textContent).toBe(`${prefix}-${i}`);
+    }
+    expect(parseSpy).toHaveBeenCalledTimes(129);
+
+    expect(mount(`**${prefix}-128**`).querySelector("strong")?.textContent).toBe(`${prefix}-128`);
+    expect(parseSpy).toHaveBeenCalledTimes(129);
+
+    expect(mount(first).querySelector("strong")?.textContent).toBe(`${prefix}-0`);
+    expect(parseSpy).toHaveBeenCalledTimes(130);
   });
 });

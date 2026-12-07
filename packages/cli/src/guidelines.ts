@@ -162,8 +162,13 @@ user and do not rename existing items unless asked.
 | --- | --- |
 | \`taskfold init\` | creates \`.taskfold/\` (once per repository) |
 | \`taskfold list [--status s1,s2] [--label l] [--board id] [--include-archived]\` | reads cards |
+| \`taskfold frontier [--feature slug] [--board id]\` | reads unblocked, unclaimed startable cards in frontier order |
 | \`taskfold show <id>\` | reads one card, including its notes |
 | \`taskfold brief [--agent id] [--board id]\` | reads cards: a 25-line summary (waiting for answers, in progress, blocked, yours, next up). Run it first in a session |
+| \`taskfold claim <id> [--owner name] [--ttl s]\` | claims a card with a TTL lock under \`.taskfold/\` |
+| \`taskfold release <id> [--token t] [--status s]\` | releases an active claim lock |
+| \`taskfold comment <id> <text...> [--author name]\` | appends a comment (\`## Comments\` on \`.scratch/\` cards) |
+| \`taskfold setup-skills\` | non-destructively sets up \`docs/agents/*\` and guidelines for \`mattpocock/skills\` |
 | \`taskfold create <title...> [--notes t \\| --notes-file f] [--status s] [--priority p] [--labels a,b] [--agent id] [--board id] [--kind requirement] [--requirement <id>] [--milestone <id>]\` | creates a card |
 | \`taskfold update <id> [--title t] [--status s] [--priority p] [--add-label l] [--remove-label l] [--agent id] [--requirement <id>] [--milestone <id>] [--append-notes t \\| --append-notes-file f]\` | changes only the fields you pass |
 | \`taskfold update <id> --notes t --expect-revision N\` (or \`--notes-file f\`) | replaces the whole notes body |

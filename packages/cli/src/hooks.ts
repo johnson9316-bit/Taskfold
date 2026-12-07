@@ -189,6 +189,9 @@ export function checkTaskfoldWrite(filePath: string, cwd: string): PreToolUseVer
   if (head === "documents" && tail.length === 1 && tail[0]!.endsWith(".json")) {
     return block("Use `taskfold docs ...` to change the document library registry.");
   }
+  if (head === "scratch-meta") {
+    return block("Use the Taskfold board UI or CLI (`taskfold claim` / `taskfold ask` / `taskfold comment`) for .scratch/ sidecar metadata.");
+  }
   if (head === ".runtime" || head === ".locks" || head === "attachments") {
     return block("These files are managed by Taskfold; images go in with `taskfold attach <card> <file>`.");
   }
@@ -205,6 +208,7 @@ export type SessionRecord = {
   head: string | null;
   fingerprint: string;
   changesLogSize: number;
+  scratchDigest?: string;
   remindedAt?: number;
 };
 
@@ -222,19 +226,55 @@ function gitOutput(cwd: string, args: string[]): string | undefined {
   }
 }
 
-/** 工作区快照：HEAD 加上 `.taskfold/` 之外的改动（`git status`），以及改动文件数。 */
+/** `.scratch/` 内所有 files 的内容指纹：会话内代理直接写 `.scratch/` 视作已更新进度。 */
+export function scratchStateDigest(cwd: string): string {
+  const top = gitOutput(cwd, ["rev-parse", "--show-toplevel"])?.trim() || path.resolve(cwd);
+  const scratchDir = path.join(top, ".scratch");
+  if (!fs.existsSync(scratchDir)) {
+    return "";
+  }
+  const hash = createHash("sha256");
+  const walk = (dir: string): void => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true }).toSorted((a, b) => a.name.localeCompare(b.name));
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.isFile()) {
+        try {
+          const content = fs.readFileSync(full);
+          hash.update(path.relative(scratchDir, full));
+          hash.update("\0");
+          hash.update(content);
+          hash.update("\0");
+        } catch {
+          // ignore
+        }
+      }
+    }
+  };
+  walk(scratchDir);
+  return hash.digest("hex");
+}
+
+/** 工作区快照：HEAD 加上 `.taskfold/` 与 `.scratch/` 之外的改动（`git status`），以及改动文件数。 */
 export function workTreeSnapshot(cwd: string): { head: string | null; fingerprint: string; changedFiles: number } {
   const head = gitOutput(cwd, ["rev-parse", "HEAD"])?.trim() || null;
   // `-z` 格式：每项 `XY <路径>`；改名 / 复制（X 或 Y 为 R / C）后面再跟一项不带前缀的原路径。
   const tokens = (gitOutput(cwd, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]) ?? "").split("\0");
-  const inTaskfold = (file: string) => /(?:^|\/)\.taskfold\//.test(file);
+  const inIgnoredTracking = (file: string) => /(?:^|\/)(?:\.taskfold|\.scratch)\//.test(file);
   const entries: string[] = [];
   for (let at = 0; at < tokens.length; at += 1) {
     const entry = tokens[at]!;
     if (entry.length < 4) continue;
     const renamed = /[RC]/.test(entry.slice(0, 2));
     const original = renamed ? (tokens[(at += 1)] ?? "") : "";
-    if (!inTaskfold(entry.slice(3)) || (renamed && !inTaskfold(original))) {
+    if (!inIgnoredTracking(entry.slice(3)) || (renamed && !inIgnoredTracking(original))) {
       entries.push(renamed ? `${entry}\0${original}` : entry);
     }
   }
@@ -279,6 +319,7 @@ export function startSession(dataDir: string, sessionId: string, cwd: string, no
     head: snapshot.head,
     fingerprint: snapshot.fingerprint,
     changesLogSize: changesLogSize(dataDir),
+    scratchDigest: scratchStateDigest(cwd),
   };
   writeSessionRecord(dataDir, sessionId, record);
   const dir = path.dirname(sessionRecordPath(dataDir, sessionId));
@@ -320,6 +361,9 @@ export function stopReminder(
     return undefined;
   }
   if (changesLogSize(dataDir) > record.changesLogSize) {
+    return undefined;
+  }
+  if (record.scratchDigest !== undefined && scratchStateDigest(cwd) !== record.scratchDigest) {
     return undefined;
   }
   writeSessionRecord(dataDir, sessionId, { ...record, remindedAt: options.now ?? Date.now() });

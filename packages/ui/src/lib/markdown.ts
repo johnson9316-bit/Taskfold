@@ -73,11 +73,22 @@ function unescapeLegacyUrls(content: string): string {
     .join("");
 }
 
+const MAX_MARKDOWN_CACHE = 128;
+const markdownHtmlCache = new Map<string, string>();
+
 function renderedMarkdownHtml(content: string, documentImages: boolean): string {
+  const key = `${documentImages ? "1" : "0"}:${content}`;
+  const cached = markdownHtmlCache.get(key);
+  if (cached !== undefined) {
+    markdownHtmlCache.delete(key);
+    markdownHtmlCache.set(key, cached);
+    return cached;
+  }
   const rendered = marked.parse(unescapeLegacyUrls(content), { async: false, breaks: false, gfm: true }) as string;
   acceptDocumentImages = documentImages;
+  let sanitized: string;
   try {
-    return renderingPurify().sanitize(rendered, {
+    sanitized = renderingPurify().sanitize(rendered, {
       FORBID_TAGS: ["button", "form", "iframe", "input", "script", "style"],
       FORBID_ATTR: ["srcset"],
       USE_PROFILES: { html: true },
@@ -85,6 +96,14 @@ function renderedMarkdownHtml(content: string, documentImages: boolean): string 
   } finally {
     acceptDocumentImages = false;
   }
+  if (markdownHtmlCache.size >= MAX_MARKDOWN_CACHE) {
+    const oldestKey = markdownHtmlCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      markdownHtmlCache.delete(oldestKey);
+    }
+  }
+  markdownHtmlCache.set(key, sanitized);
+  return sanitized;
 }
 
 /** `documentImages`：资料库文档里的图片是相对文档所在目录的路径，渲染时也要放行（卡片 notes 不需要）。 */

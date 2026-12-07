@@ -30,7 +30,7 @@ export function toQuestionView(
     id: question.id,
     shortId: question.id.slice(0, SHORT_ID_LENGTH),
     cardId: card.id,
-    displayId: displayIds.get(card.id) ?? null,
+    displayId: displayIds.get(card.id) ?? card.displayId ?? null,
     text: question.text,
     status: question.status,
     askedAt: isoTime(question.askedAt),

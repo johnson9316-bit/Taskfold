@@ -12,9 +12,12 @@
 // resolution (file-store-paths.ts) into wherever a project's `defaultWorkspace` is read
 // today, belongs to the later "切生产路径" milestone (需求/16 第八节 第 3 期), not to this
 // storage skeleton.
+import fs from "node:fs";
 import path from "node:path";
 import type {
   PersistedTaskfoldBoard,
+  PersistedTaskfoldCard,
+  PersistedTaskfoldMilestone,
   PersistedTaskfoldNotificationSubscription,
   TaskfoldCompareAndSwapFailure,
   TaskfoldKeyedStore,
@@ -55,6 +58,8 @@ import { createTaskfoldFileBoardStore } from "./file-store-boards.js";
 import { createTaskfoldFileCardImageStore } from "./file-store-card-images.js";
 import { createTaskfoldFileStatusConfigStore, upgradeFormatForStatusModelWrites } from "./file-store-statuses.js";
 import { upgradeFormatForQuestionWrites } from "./file-store-questions-format.js";
+import { createTaskfoldScratchStore } from "./scratch-store.js";
+import { isScratchVirtualMilestoneId } from "./scratch-paths.js";
 
 export type { TaskfoldCardCodec, TaskfoldMilestoneCodec } from "./file-store-codec.js";
 export {
@@ -92,6 +97,10 @@ export type TaskfoldFileStoresOptions = {
   cardCodec?: TaskfoldCardCodec;
   /** Same default as `cardCodec`, see `createMarkdownMilestoneCodec`. */
   milestoneCodec?: TaskfoldMilestoneCodec;
+  /** 当前工作区根目录（含 worktree 场景，优先从这里解析 `.scratch/`）。 */
+  workspacePath?: string;
+  /** true 时（`.scratch/`-only 仓库只读打开）不在打开阶段立即建 `.taskfold/`，等到首次真实写盘再按需创建。 */
+  lazyInit?: boolean;
 };
 
 /** Mirrors sqlite-store.ts's (unexported) `TaskfoldSqliteStores` return shape exactly,
@@ -110,76 +119,24 @@ export function createTaskfoldFileStores(options: TaskfoldFileStoresOptions) {
   // 每次写入前都重读 config.yml，运行期间被别的进程升级了格式也能拦住。
   const canWrite = () => isTaskfoldFormatWritable(layout.configPath);
   const assertWritable = () => assertTaskfoldFormatWritable(layout.configPath);
+  const isDataDirPresent = () => fs.existsSync(layout.configPath);
+  let initialized = false;
+  const ensureInitialized = () => {
+    assertWritable();
+    if (!initialized || !isDataDirPresent()) {
+      ensureTaskfoldDataDirectories(layout);
+      ensureTaskfoldFormatVersion(layout.configPath);
+      initialized = true;
+    }
+  };
   const writableAtOpen = canWrite();
-  if (writableAtOpen) {
-    ensureTaskfoldDataDirectories(layout);
-    ensureTaskfoldFormatVersion(layout.configPath);
+  if (writableAtOpen && options.lazyInit !== true) {
+    ensureInitialized();
   }
   ensureTaskfoldPluginDirectories(layout);
 
   const cardCodec = withProjectPaths(options.cardCodec ?? createMarkdownCardCodec(), projectRoot);
   const milestoneCodec = options.milestoneCodec ?? createMarkdownMilestoneCodec();
-
-  // 需求/16 R4：既是"要不要广播一下"的目录级 mtime 信号，也是"外部改动过后重盖
-  // revision"的探测器与执行者（file-store-reconcile.ts）。只盯 cards 目录：这里正是
-  // R4 收窄后的两类外部写入者（人手编辑 .md 文件、`git checkout`/`git pull` 批量换文件）
-  // 真正落地的地方。
-  const externalChangeReconciler = createTaskfoldExternalChangeReconciler({
-    cardsDir: layout.cardsDir,
-    runtimeCardsDir: layout.runtimeCardsDir,
-    locksDir: layout.locksDir,
-    codec: cardCodec,
-    canWrite,
-  });
-
-  const formatUpgradeOptions = { configPath: layout.configPath, locksDir: layout.locksDir };
-  const cards = rejectWritesUnlessFormatWritable(
-    assertWritable,
-    upgradeFormatForQuestionWrites(
-      formatUpgradeOptions,
-      upgradeFormatForStatusModelWrites(
-        formatUpgradeOptions,
-        createTaskfoldFileCardStore({
-          cardsDir: layout.cardsDir,
-          archiveCardsDir: layout.archiveCardsDir,
-          attachmentsDir: layout.attachmentsDir,
-          codec: cardCodec,
-          locksDir: layout.locksDir,
-          runtimeCardsDir: layout.runtimeCardsDir,
-        }),
-      ),
-    ),
-  );
-  // 项目注册表与通知订阅在宿主的插件目录里，不归 `.taskfold/` 的格式版本管。
-  const boards =
-    layout.projectsJsonPath === undefined
-      ? createProcessLocalStore<PersistedTaskfoldBoard>()
-      : createTaskfoldFileBoardStore({ projectsJsonPath: layout.projectsJsonPath });
-  const milestones = rejectWritesUnlessFormatWritable(assertWritable, createTaskfoldFileMilestoneStore({
-    milestonesDir: layout.milestonesDir,
-    configPath: layout.configPath,
-    codec: milestoneCodec,
-    locksDir: layout.locksDir,
-  }));
-  const documents = rejectWritesUnlessFormatWritable(
-    assertWritable,
-    createTaskfoldFileDocumentStore({ documentsDir: layout.documentsDir, projectRoot }),
-  );
-  const subscriptions =
-    layout.subscriptionsDir === undefined
-      ? createProcessLocalStore<PersistedTaskfoldNotificationSubscription>()
-      : createTaskfoldFileSubscriptionStore({ subscriptionsDir: layout.subscriptionsDir });
-  const attachments = rejectWritesUnlessFormatWritable(assertWritable, createTaskfoldFileAttachmentStore({
-    attachmentsDir: layout.attachmentsDir,
-    cardsDir: layout.cardsDir,
-    cardCodec,
-  }));
-  // 卡片图片：`attachments/<卡 uuid>/`，自己在写入时检查格式版本并惰性升到 3。
-  const cardImages = createTaskfoldFileCardImageStore({
-    attachmentsDir: layout.attachmentsDir,
-    locksDir: layout.locksDir,
-    configPath: layout.configPath,
-  });
 
   // 状态定义：单项目后端，`boardId` 无关紧要（OpenClaw 的多项目路由在 project-routed-stores.ts）。
   const statusConfigStore = createTaskfoldFileStatusConfigStore({
@@ -188,44 +145,272 @@ export function createTaskfoldFileStores(options: TaskfoldFileStoresOptions) {
   });
   const statusConfig: TaskfoldStatusConfigPort = {
     scope: "project",
-    read: async () => statusConfigStore.read(),
-    write: async (_boardId, definitions) => await statusConfigStore.write(definitions),
-    backup: async (_boardId, label) => await statusConfigStore.backup(label),
+    read: async () => (isDataDirPresent() ? statusConfigStore.read() : undefined),
+    write: async (_boardId, definitions) => {
+      ensureInitialized();
+      return await statusConfigStore.write(definitions);
+    },
+    backup: async (_boardId, label) => {
+      ensureInitialized();
+      return await statusConfigStore.backup(label);
+    },
   };
 
-  // `changeEpoch` is a value, not a function: evaluated once, right here, at factory
-  // construction time -- see file-store-change-cursor.ts's `ensureFileChangeEpoch` for
-  // why it must be scoped to the log file rather than generated per process.
-  // 与 `reserveChangeRevisions` 一起只为与 createTaskfoldSqliteStores 同形状而保留；
-  // store 实际由下面的 `changeSource` 驱动（TaskfoldCoreStore 优先用它）。
-  const changeEpoch = ensureFileChangeEpoch(layout.changesLogPath, layout.locksDir, writableAtOpen);
+  // 需求/16 R4：既是"要不要广播一下"的目录级 mtime 信号，也是"外部改动过后重盖
+  // revision"的探测器与执行者（file-store-reconcile.ts）。
+  const externalChangeReconciler = createTaskfoldExternalChangeReconciler({
+    cardsDir: layout.cardsDir,
+    runtimeCardsDir: layout.runtimeCardsDir,
+    locksDir: layout.locksDir,
+    codec: cardCodec,
+    canWrite: () => canWrite() && isDataDirPresent(),
+  });
+
+  const formatUpgradeOptions = { configPath: layout.configPath, locksDir: layout.locksDir };
+  const nativeCardStore = createTaskfoldFileCardStore({
+    cardsDir: layout.cardsDir,
+    archiveCardsDir: layout.archiveCardsDir,
+    attachmentsDir: layout.attachmentsDir,
+    codec: cardCodec,
+    locksDir: layout.locksDir,
+    runtimeCardsDir: layout.runtimeCardsDir,
+  });
+
+  // 项目注册表与通知订阅在宿主的插件目录里，不归 `.taskfold/` 的格式版本管。
+  const boards =
+    layout.projectsJsonPath === undefined
+      ? createProcessLocalStore<PersistedTaskfoldBoard>()
+      : createTaskfoldFileBoardStore({ projectsJsonPath: layout.projectsJsonPath });
+
+  const resolvePrimaryBoardId = async (): Promise<string> => {
+    const boardEntries = await boards.entries();
+    if (boardEntries.length > 0) {
+      return boardEntries[0]!.key;
+    }
+    // 仅从 `.taskfold/cards/` TASKFOLD 区块轻量读取 boardId，避免触发 cardCodec.parse 全量解析与缓存抖动。
+    const counts = new Map<string, number>();
+    let cardFiles: string[];
+    try {
+      cardFiles = fs
+        .readdirSync(layout.cardsDir, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+        .map((entry) => entry.name);
+    } catch {
+      cardFiles = [];
+    }
+    for (const fileName of cardFiles) {
+      try {
+        const raw = fs.readFileSync(path.join(layout.cardsDir, fileName), "utf8");
+        const block = /<!-- SECTION:TASKFOLD:BEGIN -->\s*([\s\S]*?)\s*<!-- SECTION:TASKFOLD:END -->/.exec(
+          raw,
+        );
+        if (!block) continue;
+        const parsed = JSON.parse(block[1]!) as {
+          metadata?: { automation?: { boardId?: string } };
+        };
+        const id = parsed.metadata?.automation?.boardId;
+        if (id) {
+          counts.set(id, (counts.get(id) ?? 0) + 1);
+        }
+      } catch {
+        // ignore unreadable/malformed files
+      }
+    }
+    let primary = "default";
+    let maxCount = 0;
+    for (const [id, count] of counts) {
+      if (count > maxCount) {
+        primary = id;
+        maxCount = count;
+      }
+    }
+    return primary;
+  };
+
+  const scratchStore = createTaskfoldScratchStore({
+    dataDir: layout.dataDir,
+    projectRoot,
+    workspacePath: options.workspacePath,
+    scratchMetaDir: layout.scratchMetaDir,
+    runtimeScratchDir: layout.runtimeScratchDir,
+    locksDir: layout.locksDir,
+    configPath: layout.configPath,
+    statusConfig,
+    isDataDirPresent,
+    ensureInitialized,
+    canWrite,
+    resolveDefaultBoardId: resolvePrimaryBoardId,
+  });
+
+  const dualSourceCards: TaskfoldKeyedStore<PersistedTaskfoldCard> = {
+    async register(key, value) {
+      if (await scratchStore.hasCard(key)) {
+        const current = await scratchStore.lookupCard(key);
+        const targetRev = current?.card.revision ?? value.card.revision;
+        await scratchStore.compareAndSwapCard(key, targetRev, value);
+        return;
+      }
+      await nativeCardStore.register(key, value);
+    },
+    async lookup(key) {
+      const fromScratch = await scratchStore.lookupCard(key);
+      if (fromScratch) return fromScratch;
+      return await nativeCardStore.lookup(key);
+    },
+    async delete(key) {
+      if (await scratchStore.hasCard(key)) {
+        return false;
+      }
+      return await nativeCardStore.delete(key);
+    },
+    async entries() {
+      const scratchList = scratchStore.resolveActiveScratchRoot()
+        ? await scratchStore.listCards()
+        : [];
+      const nativeEntries = await nativeCardStore.entries();
+      if (scratchList.length === 0) {
+        return nativeEntries;
+      }
+      const seen = new Set(scratchList.map((entry) => entry.key));
+      return [
+        ...scratchList,
+        ...nativeEntries.filter((entry) => !seen.has(entry.key)),
+      ];
+    },
+    async compareAndSwap(key, expectedRevision, value, onReject) {
+      if (await scratchStore.hasCard(key)) {
+        return await scratchStore.compareAndSwapCard(key, expectedRevision, value, onReject);
+      }
+      return await nativeCardStore.compareAndSwap(key, expectedRevision, value, onReject);
+    },
+    registerIfAbsent: async (key, value) => {
+      if (await scratchStore.hasCard(key)) {
+        return false;
+      }
+      return await nativeCardStore.registerIfAbsent!(key, value);
+    },
+  };
+
+  const cards = rejectWritesUnlessFormatWritable(
+    assertWritable,
+    upgradeFormatForQuestionWrites(
+      formatUpgradeOptions,
+      upgradeFormatForStatusModelWrites(formatUpgradeOptions, dualSourceCards),
+    ),
+    ensureInitialized,
+  );
+  const nativeMilestones = rejectWritesUnlessFormatWritable(
+    assertWritable,
+    createTaskfoldFileMilestoneStore({
+      milestonesDir: layout.milestonesDir,
+      configPath: layout.configPath,
+      codec: milestoneCodec,
+      locksDir: layout.locksDir,
+    }),
+    ensureInitialized,
+  );
+  const milestones: TaskfoldKeyedStore<PersistedTaskfoldMilestone> = {
+    async register(key, value) {
+      if (isScratchVirtualMilestoneId(key)) {
+        throw new Error("Virtual .scratch feature milestones are read-only and managed by .scratch/ files.");
+      }
+      await nativeMilestones.register(key, value);
+    },
+    async lookup(key) {
+      if (isScratchVirtualMilestoneId(key)) {
+        return scratchStore.lookupVirtualMilestone(key, await resolvePrimaryBoardId());
+      }
+      return await nativeMilestones.lookup(key);
+    },
+    async delete(key) {
+      if (isScratchVirtualMilestoneId(key)) {
+        throw new Error("Virtual .scratch feature milestones are read-only and managed by .scratch/ files.");
+      }
+      return await nativeMilestones.delete(key);
+    },
+    async entries() {
+      const [nativeList, boardId] = await Promise.all([
+        nativeMilestones.entries(),
+        resolvePrimaryBoardId(),
+      ]);
+      const virtualList = scratchStore.listVirtualMilestones(boardId);
+      const seen = new Set(nativeList.map((item) => item.key));
+      return [
+        ...nativeList,
+        ...virtualList.filter((item) => !seen.has(item.key)),
+      ];
+    },
+    compareAndSwap: nativeMilestones.compareAndSwap,
+  };
+  const documents = rejectWritesUnlessFormatWritable(
+    assertWritable,
+    createTaskfoldFileDocumentStore({ documentsDir: layout.documentsDir, projectRoot }),
+    ensureInitialized,
+  );
+  const subscriptions =
+    layout.subscriptionsDir === undefined
+      ? createProcessLocalStore<PersistedTaskfoldNotificationSubscription>()
+      : createTaskfoldFileSubscriptionStore({ subscriptionsDir: layout.subscriptionsDir });
+  const attachments = rejectWritesUnlessFormatWritable(
+    assertWritable,
+    createTaskfoldFileAttachmentStore({
+      attachmentsDir: layout.attachmentsDir,
+      cardsDir: layout.cardsDir,
+      cardCodec,
+    }),
+    ensureInitialized,
+  );
+  // 卡片图片：`attachments/<卡 uuid>/`，自己在写入时检查格式版本并惰性升到 3。
+  const cardImages = createTaskfoldFileCardImageStore({
+    attachmentsDir: layout.attachmentsDir,
+    locksDir: layout.locksDir,
+    configPath: layout.configPath,
+  });
+  const cardImagesWithInit: typeof cardImages = {
+    ...cardImages,
+    put: async (cardId, extension, bytes) => {
+      ensureInitialized();
+      return await cardImages.put(cardId, extension, bytes);
+    },
+  };
+
+  const combinedDataVersion = () =>
+    externalChangeReconciler.dataVersion() + scratchStore.dataVersion();
+
+  const changeEpoch = ensureFileChangeEpoch(
+    layout.changesLogPath,
+    layout.locksDir,
+    writableAtOpen && (options.lazyInit !== true || isDataDirPresent()),
+  );
   const changeSource = createTaskfoldFileChangeSource({
     changesLogPath: layout.changesLogPath,
     locksDir: layout.locksDir,
-    dataVersion: externalChangeReconciler.dataVersion,
+    dataVersion: combinedDataVersion,
     canWrite,
+    canWriteLog: () => canWrite() && isDataDirPresent(),
   });
 
   return {
+    dataDir: layout.dataDir,
+    workspaceRoot: options.workspacePath ? path.resolve(options.workspacePath) : projectRoot,
+    isDataDirPresent,
+    ensureInitialized,
+    scratchRoot: () => scratchStore.resolveActiveScratchRoot()?.scratchRoot,
     cards,
     boards,
     milestones,
     documents,
     subscriptions,
     attachments,
-    cardImages,
+    cardImages: cardImagesWithInit,
     statusConfig,
-    dataVersion: externalChangeReconciler.dataVersion,
+    dataVersion: combinedDataVersion,
     changeEpoch,
     reserveChangeRevisions: (count: number) => {
-      assertWritable();
+      ensureInitialized();
       return reserveFileChangeRevisions(layout.changesLogPath, count, layout.locksDir);
     },
     changeSource,
-    // Nothing to release: this backend holds no open file descriptors or watchers
-    // between calls (every read/write in this skeleton opens and closes its own fd).
-    // Kept for shape parity with createTaskfoldSqliteStores, and as the seam a future
-    // fs.watch-based R3/R4 detector would close.
     close: () => {},
   };
 }
@@ -259,15 +444,18 @@ function createProcessLocalStore<T>(): TaskfoldKeyedStore<T> {
 function rejectWritesUnlessFormatWritable<T>(
   assertWritable: () => void,
   store: TaskfoldKeyedStore<T>,
+  beforeWrite?: () => void,
 ): TaskfoldKeyedStore<T> {
   return {
     register: async (key, value) => {
       assertWritable();
+      beforeWrite?.();
       await store.register(key, value);
     },
     lookup: async (key) => await store.lookup(key),
     delete: async (key) => {
       assertWritable();
+      beforeWrite?.();
       return await store.delete(key);
     },
     entries: async () => await store.entries(),
@@ -278,12 +466,14 @@ function rejectWritesUnlessFormatWritable<T>(
       onReject?: (reason: TaskfoldCompareAndSwapFailure) => void,
     ) => {
       assertWritable();
+      beforeWrite?.();
       return await store.compareAndSwap(key, expectedRevision, value, onReject);
     },
     ...(store.registerIfAbsent
       ? {
           registerIfAbsent: async (key: string, value: T) => {
             assertWritable();
+            beforeWrite?.();
             return await store.registerIfAbsent!(key, value);
           },
         }

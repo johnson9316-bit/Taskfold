@@ -94,7 +94,7 @@ export function createOpenClawTaskfoldHost(host: ControlUiHost, route?: Taskfold
   let changeCursor: ChangeCursor | undefined;
 
   const emit = (event: TaskfoldHostEvent) => {
-    for (const listener of [...listeners]) {
+    for (const listener of Array.from(listeners)) {
       listener(event);
     }
   };

@@ -10,6 +10,7 @@ import path from "node:path";
 import { createTaskfoldFileStores } from "@taskfold/core/file-store.js";
 import { assertTaskfoldFormatWritable, TASKFOLD_BASE_FORMAT_VERSION } from "@taskfold/core/file-store-format.js";
 import { resolveTaskfoldMainCheckoutPath } from "@taskfold/core/file-store-path-resolver.js";
+import { resolveTaskfoldScratchRoot, SCRATCH_DIR_NAME } from "@taskfold/core/scratch-paths.js";
 import { TaskfoldProjectStore } from "@taskfold/core/store-projects.js";
 import { TaskfoldCliError } from "./errors.js";
 
@@ -108,20 +109,78 @@ export function initTaskfoldProject(cwd: string): TaskfoldInitResult {
   return { dataDir, created: !existed, formatVersion: TASKFOLD_BASE_FORMAT_VERSION };
 }
 
+/** 从 `cwd` 往上找包含 `.scratch/` 的仓库或 worktree 根目录；找不到为 `undefined`。 */
+export function findTaskfoldScratchWorkspace(cwd: string): string | undefined {
+  const start = realpathOfExistingPrefix(cwd);
+  const stopAt = gitTopLevel(start);
+  let dir = start;
+  for (;;) {
+    if (isDirectory(path.join(dir, SCRATCH_DIR_NAME))) {
+      return dir;
+    }
+    const parent = path.dirname(dir);
+    if (dir === stopAt || parent === dir) {
+      return undefined;
+    }
+    dir = parent;
+  }
+}
+
+/** 从 `cwd` 定位项目数据根与活跃工作区（兼容仅含 `.scratch/` 的仓库）。 */
+export function resolveTaskfoldWorkspaceDirs(cwd: string): {
+  dataDir: string;
+  workspacePath: string;
+  hasDataDir: boolean;
+} | undefined {
+  const dataDir = findTaskfoldDataDir(cwd);
+  const mainRoot = dataDir ? path.dirname(dataDir) : undefined;
+  const scratchRootInfo = resolveTaskfoldScratchRoot({
+    workspacePath: findTaskfoldScratchWorkspace(cwd) ?? gitTopLevel(cwd) ?? realpathOfExistingPrefix(cwd),
+    ...(mainRoot ? { mainCheckoutRoot: mainRoot } : {}),
+  });
+  if (dataDir) {
+    return {
+      dataDir,
+      workspacePath: scratchRootInfo ? path.dirname(scratchRootInfo.scratchRoot) : path.dirname(dataDir),
+      hasDataDir: true,
+    };
+  }
+  if (scratchRootInfo) {
+    const repoRoot = path.dirname(scratchRootInfo.scratchRoot);
+    return {
+      dataDir: path.join(repoRoot, DATA_DIR_NAME),
+      workspacePath: repoRoot,
+      hasDataDir: false,
+    };
+  }
+  return undefined;
+}
+
 export type TaskfoldProject = {
   dataDir: string;
+  workspacePath: string;
+  hasDataDir: boolean;
   store: TaskfoldProjectStore;
 };
 
-/** 打开 `cwd` 所属仓库的 `.taskfold/`；没初始化抛 NOT_INITIALIZED。 */
+/** 打开 `cwd` 所属仓库（支持 `.taskfold/` 或 `.scratch/`-only）；都没有时抛 NOT_INITIALIZED。 */
 export function openTaskfoldProject(cwd: string): TaskfoldProject {
-  const dataDir = findTaskfoldDataDir(cwd);
-  if (!dataDir) {
+  const resolved = resolveTaskfoldWorkspaceDirs(cwd);
+  if (!resolved) {
     throw new TaskfoldCliError(
       "NOT_INITIALIZED",
-      `no ${DATA_DIR_NAME}/ directory found from ${path.resolve(cwd)} up to the repository root; run \`taskfold init\` first.`,
+      `no ${DATA_DIR_NAME}/ or ${SCRATCH_DIR_NAME}/ directory found from ${path.resolve(cwd)} up to the repository root; run \`taskfold init\` first.`,
     );
   }
-  const stores = createTaskfoldFileStores({ dataDir });
-  return { dataDir, store: new TaskfoldProjectStore(stores.cards, stores) };
+  const stores = createTaskfoldFileStores({
+    dataDir: resolved.dataDir,
+    workspacePath: resolved.workspacePath,
+    lazyInit: true,
+  });
+  return {
+    dataDir: resolved.dataDir,
+    workspacePath: resolved.workspacePath,
+    hasDataDir: resolved.hasDataDir,
+    store: new TaskfoldProjectStore(stores.cards, stores),
+  };
 }

@@ -61,10 +61,12 @@ function resolveTaskfoldFileStoreLayout(options) {
     cardsDir: path.join(dataDir, "cards"),
     archiveCardsDir: path.join(dataDir, "archive", "cards"),
     milestonesDir: path.join(dataDir, "milestones"),
+    scratchMetaDir: path.join(dataDir, "scratch-meta"),
     documentsDir: path.join(dataDir, "documents"),
     attachmentsDir: path.join(dataDir, "attachments"),
     locksDir: path.join(dataDir, ".locks"),
     runtimeCardsDir: path.join(dataDir, ".runtime", "cards"),
+    runtimeScratchDir: path.join(dataDir, ".runtime", "scratch"),
     changesLogPath: path.join(dataDir, ".runtime", "changes.log"),
     configPath: path.join(dataDir, "config.yml"),
     ...pluginDir === void 0 ? {} : {
@@ -116,10 +118,12 @@ function ensureRuntimeGitignored(dataDir) {
 function ensureTaskfoldDataDirectories(layout) {
   ensureHardenedDir(layout.cardsDir);
   ensureHardenedDir(layout.milestonesDir);
+  ensureHardenedDir(layout.scratchMetaDir);
   ensureHardenedDir(layout.documentsDir);
   ensureHardenedDir(layout.attachmentsDir);
   ensureHardenedDir(layout.locksDir);
   ensureHardenedDir(layout.runtimeCardsDir);
+  ensureHardenedDir(layout.runtimeScratchDir);
   ensureRuntimeGitignored(layout.dataDir);
 }
 function ensureTaskfoldPluginDirectories(layout) {
@@ -364,54 +368,54 @@ var require_polyfills = __commonJS({
     }
     var chdir;
     module.exports = patch;
-    function patch(fs16) {
+    function patch(fs20) {
       if (constants.hasOwnProperty("O_SYMLINK") && process.version.match(/^v0\.6\.[0-2]|^v0\.5\./)) {
-        patchLchmod(fs16);
+        patchLchmod(fs20);
       }
-      if (!fs16.lutimes) {
-        patchLutimes(fs16);
+      if (!fs20.lutimes) {
+        patchLutimes(fs20);
       }
-      fs16.chown = chownFix(fs16.chown);
-      fs16.fchown = chownFix(fs16.fchown);
-      fs16.lchown = chownFix(fs16.lchown);
-      fs16.chmod = chmodFix(fs16.chmod);
-      fs16.fchmod = chmodFix(fs16.fchmod);
-      fs16.lchmod = chmodFix(fs16.lchmod);
-      fs16.chownSync = chownFixSync(fs16.chownSync);
-      fs16.fchownSync = chownFixSync(fs16.fchownSync);
-      fs16.lchownSync = chownFixSync(fs16.lchownSync);
-      fs16.chmodSync = chmodFixSync(fs16.chmodSync);
-      fs16.fchmodSync = chmodFixSync(fs16.fchmodSync);
-      fs16.lchmodSync = chmodFixSync(fs16.lchmodSync);
-      fs16.stat = statFix(fs16.stat);
-      fs16.fstat = statFix(fs16.fstat);
-      fs16.lstat = statFix(fs16.lstat);
-      fs16.statSync = statFixSync(fs16.statSync);
-      fs16.fstatSync = statFixSync(fs16.fstatSync);
-      fs16.lstatSync = statFixSync(fs16.lstatSync);
-      if (fs16.chmod && !fs16.lchmod) {
-        fs16.lchmod = function(path22, mode, cb) {
+      fs20.chown = chownFix(fs20.chown);
+      fs20.fchown = chownFix(fs20.fchown);
+      fs20.lchown = chownFix(fs20.lchown);
+      fs20.chmod = chmodFix(fs20.chmod);
+      fs20.fchmod = chmodFix(fs20.fchmod);
+      fs20.lchmod = chmodFix(fs20.lchmod);
+      fs20.chownSync = chownFixSync(fs20.chownSync);
+      fs20.fchownSync = chownFixSync(fs20.fchownSync);
+      fs20.lchownSync = chownFixSync(fs20.lchownSync);
+      fs20.chmodSync = chmodFixSync(fs20.chmodSync);
+      fs20.fchmodSync = chmodFixSync(fs20.fchmodSync);
+      fs20.lchmodSync = chmodFixSync(fs20.lchmodSync);
+      fs20.stat = statFix(fs20.stat);
+      fs20.fstat = statFix(fs20.fstat);
+      fs20.lstat = statFix(fs20.lstat);
+      fs20.statSync = statFixSync(fs20.statSync);
+      fs20.fstatSync = statFixSync(fs20.fstatSync);
+      fs20.lstatSync = statFixSync(fs20.lstatSync);
+      if (fs20.chmod && !fs20.lchmod) {
+        fs20.lchmod = function(path26, mode, cb) {
           if (cb) process.nextTick(cb);
         };
-        fs16.lchmodSync = function() {
+        fs20.lchmodSync = function() {
         };
       }
-      if (fs16.chown && !fs16.lchown) {
-        fs16.lchown = function(path22, uid, gid, cb) {
+      if (fs20.chown && !fs20.lchown) {
+        fs20.lchown = function(path26, uid, gid, cb) {
           if (cb) process.nextTick(cb);
         };
-        fs16.lchownSync = function() {
+        fs20.lchownSync = function() {
         };
       }
       if (platform === "win32") {
-        fs16.rename = typeof fs16.rename !== "function" ? fs16.rename : (function(fs$rename) {
+        fs20.rename = typeof fs20.rename !== "function" ? fs20.rename : (function(fs$rename) {
           function rename(from, to, cb) {
             var start = Date.now();
             var backoff = 0;
             fs$rename(from, to, function CB(er) {
               if (er && (er.code === "EACCES" || er.code === "EPERM" || er.code === "EBUSY") && Date.now() - start < 6e4) {
                 setTimeout(function() {
-                  fs16.stat(to, function(stater, st) {
+                  fs20.stat(to, function(stater, st) {
                     if (stater && stater.code === "ENOENT")
                       fs$rename(from, to, CB);
                     else
@@ -427,9 +431,9 @@ var require_polyfills = __commonJS({
           }
           if (Object.setPrototypeOf) Object.setPrototypeOf(rename, fs$rename);
           return rename;
-        })(fs16.rename);
+        })(fs20.rename);
       }
-      fs16.read = typeof fs16.read !== "function" ? fs16.read : (function(fs$read) {
+      fs20.read = typeof fs20.read !== "function" ? fs20.read : (function(fs$read) {
         function read(fd, buffer, offset, length, position, callback_) {
           var callback;
           if (callback_ && typeof callback_ === "function") {
@@ -437,22 +441,22 @@ var require_polyfills = __commonJS({
             callback = function(er, _, __) {
               if (er && er.code === "EAGAIN" && eagCounter < 10) {
                 eagCounter++;
-                return fs$read.call(fs16, fd, buffer, offset, length, position, callback);
+                return fs$read.call(fs20, fd, buffer, offset, length, position, callback);
               }
               callback_.apply(this, arguments);
             };
           }
-          return fs$read.call(fs16, fd, buffer, offset, length, position, callback);
+          return fs$read.call(fs20, fd, buffer, offset, length, position, callback);
         }
         if (Object.setPrototypeOf) Object.setPrototypeOf(read, fs$read);
         return read;
-      })(fs16.read);
-      fs16.readSync = typeof fs16.readSync !== "function" ? fs16.readSync : /* @__PURE__ */ (function(fs$readSync) {
+      })(fs20.read);
+      fs20.readSync = typeof fs20.readSync !== "function" ? fs20.readSync : /* @__PURE__ */ (function(fs$readSync) {
         return function(fd, buffer, offset, length, position) {
           var eagCounter = 0;
           while (true) {
             try {
-              return fs$readSync.call(fs16, fd, buffer, offset, length, position);
+              return fs$readSync.call(fs20, fd, buffer, offset, length, position);
             } catch (er) {
               if (er.code === "EAGAIN" && eagCounter < 10) {
                 eagCounter++;
@@ -462,11 +466,11 @@ var require_polyfills = __commonJS({
             }
           }
         };
-      })(fs16.readSync);
-      function patchLchmod(fs17) {
-        fs17.lchmod = function(path22, mode, callback) {
-          fs17.open(
-            path22,
+      })(fs20.readSync);
+      function patchLchmod(fs21) {
+        fs21.lchmod = function(path26, mode, callback) {
+          fs21.open(
+            path26,
             constants.O_WRONLY | constants.O_SYMLINK,
             mode,
             function(err, fd) {
@@ -474,80 +478,80 @@ var require_polyfills = __commonJS({
                 if (callback) callback(err);
                 return;
               }
-              fs17.fchmod(fd, mode, function(err2) {
-                fs17.close(fd, function(err22) {
+              fs21.fchmod(fd, mode, function(err2) {
+                fs21.close(fd, function(err22) {
                   if (callback) callback(err2 || err22);
                 });
               });
             }
           );
         };
-        fs17.lchmodSync = function(path22, mode) {
-          var fd = fs17.openSync(path22, constants.O_WRONLY | constants.O_SYMLINK, mode);
+        fs21.lchmodSync = function(path26, mode) {
+          var fd = fs21.openSync(path26, constants.O_WRONLY | constants.O_SYMLINK, mode);
           var threw = true;
           var ret;
           try {
-            ret = fs17.fchmodSync(fd, mode);
+            ret = fs21.fchmodSync(fd, mode);
             threw = false;
           } finally {
             if (threw) {
               try {
-                fs17.closeSync(fd);
+                fs21.closeSync(fd);
               } catch (er) {
               }
             } else {
-              fs17.closeSync(fd);
+              fs21.closeSync(fd);
             }
           }
           return ret;
         };
       }
-      function patchLutimes(fs17) {
-        if (constants.hasOwnProperty("O_SYMLINK") && fs17.futimes) {
-          fs17.lutimes = function(path22, at, mt, cb) {
-            fs17.open(path22, constants.O_SYMLINK, function(er, fd) {
+      function patchLutimes(fs21) {
+        if (constants.hasOwnProperty("O_SYMLINK") && fs21.futimes) {
+          fs21.lutimes = function(path26, at, mt, cb) {
+            fs21.open(path26, constants.O_SYMLINK, function(er, fd) {
               if (er) {
                 if (cb) cb(er);
                 return;
               }
-              fs17.futimes(fd, at, mt, function(er2) {
-                fs17.close(fd, function(er22) {
+              fs21.futimes(fd, at, mt, function(er2) {
+                fs21.close(fd, function(er22) {
                   if (cb) cb(er2 || er22);
                 });
               });
             });
           };
-          fs17.lutimesSync = function(path22, at, mt) {
-            var fd = fs17.openSync(path22, constants.O_SYMLINK);
+          fs21.lutimesSync = function(path26, at, mt) {
+            var fd = fs21.openSync(path26, constants.O_SYMLINK);
             var ret;
             var threw = true;
             try {
-              ret = fs17.futimesSync(fd, at, mt);
+              ret = fs21.futimesSync(fd, at, mt);
               threw = false;
             } finally {
               if (threw) {
                 try {
-                  fs17.closeSync(fd);
+                  fs21.closeSync(fd);
                 } catch (er) {
                 }
               } else {
-                fs17.closeSync(fd);
+                fs21.closeSync(fd);
               }
             }
             return ret;
           };
-        } else if (fs17.futimes) {
-          fs17.lutimes = function(_a, _b, _c, cb) {
+        } else if (fs21.futimes) {
+          fs21.lutimes = function(_a, _b, _c, cb) {
             if (cb) process.nextTick(cb);
           };
-          fs17.lutimesSync = function() {
+          fs21.lutimesSync = function() {
           };
         }
       }
       function chmodFix(orig) {
         if (!orig) return orig;
         return function(target, mode, cb) {
-          return orig.call(fs16, target, mode, function(er) {
+          return orig.call(fs20, target, mode, function(er) {
             if (chownErOk(er)) er = null;
             if (cb) cb.apply(this, arguments);
           });
@@ -557,7 +561,7 @@ var require_polyfills = __commonJS({
         if (!orig) return orig;
         return function(target, mode) {
           try {
-            return orig.call(fs16, target, mode);
+            return orig.call(fs20, target, mode);
           } catch (er) {
             if (!chownErOk(er)) throw er;
           }
@@ -566,7 +570,7 @@ var require_polyfills = __commonJS({
       function chownFix(orig) {
         if (!orig) return orig;
         return function(target, uid, gid, cb) {
-          return orig.call(fs16, target, uid, gid, function(er) {
+          return orig.call(fs20, target, uid, gid, function(er) {
             if (chownErOk(er)) er = null;
             if (cb) cb.apply(this, arguments);
           });
@@ -576,7 +580,7 @@ var require_polyfills = __commonJS({
         if (!orig) return orig;
         return function(target, uid, gid) {
           try {
-            return orig.call(fs16, target, uid, gid);
+            return orig.call(fs20, target, uid, gid);
           } catch (er) {
             if (!chownErOk(er)) throw er;
           }
@@ -596,13 +600,13 @@ var require_polyfills = __commonJS({
             }
             if (cb) cb.apply(this, arguments);
           }
-          return options ? orig.call(fs16, target, options, callback) : orig.call(fs16, target, callback);
+          return options ? orig.call(fs20, target, options, callback) : orig.call(fs20, target, callback);
         };
       }
       function statFixSync(orig) {
         if (!orig) return orig;
         return function(target, options) {
-          var stats = options ? orig.call(fs16, target, options) : orig.call(fs16, target);
+          var stats = options ? orig.call(fs20, target, options) : orig.call(fs20, target);
           if (stats) {
             if (stats.uid < 0) stats.uid += 4294967296;
             if (stats.gid < 0) stats.gid += 4294967296;
@@ -631,16 +635,16 @@ var require_legacy_streams = __commonJS({
   "../../node_modules/graceful-fs/legacy-streams.js"(exports, module) {
     var Stream = __require("stream").Stream;
     module.exports = legacy;
-    function legacy(fs16) {
+    function legacy(fs20) {
       return {
         ReadStream,
         WriteStream
       };
-      function ReadStream(path22, options) {
-        if (!(this instanceof ReadStream)) return new ReadStream(path22, options);
+      function ReadStream(path26, options) {
+        if (!(this instanceof ReadStream)) return new ReadStream(path26, options);
         Stream.call(this);
         var self = this;
-        this.path = path22;
+        this.path = path26;
         this.fd = null;
         this.readable = true;
         this.paused = false;
@@ -674,7 +678,7 @@ var require_legacy_streams = __commonJS({
           });
           return;
         }
-        fs16.open(this.path, this.flags, this.mode, function(err, fd) {
+        fs20.open(this.path, this.flags, this.mode, function(err, fd) {
           if (err) {
             self.emit("error", err);
             self.readable = false;
@@ -685,10 +689,10 @@ var require_legacy_streams = __commonJS({
           self._read();
         });
       }
-      function WriteStream(path22, options) {
-        if (!(this instanceof WriteStream)) return new WriteStream(path22, options);
+      function WriteStream(path26, options) {
+        if (!(this instanceof WriteStream)) return new WriteStream(path26, options);
         Stream.call(this);
-        this.path = path22;
+        this.path = path26;
         this.fd = null;
         this.writable = true;
         this.flags = "w";
@@ -713,7 +717,7 @@ var require_legacy_streams = __commonJS({
         this.busy = false;
         this._queue = [];
         if (this.fd === null) {
-          this._open = fs16.open;
+          this._open = fs20.open;
           this._queue.push([this._open, this.path, this.flags, this.mode, void 0]);
           this.flush();
         }
@@ -748,7 +752,7 @@ var require_clone = __commonJS({
 // ../../node_modules/graceful-fs/graceful-fs.js
 var require_graceful_fs = __commonJS({
   "../../node_modules/graceful-fs/graceful-fs.js"(exports, module) {
-    var fs16 = __require("fs");
+    var fs20 = __require("fs");
     var polyfills = require_polyfills();
     var legacy = require_legacy_streams();
     var clone = require_clone();
@@ -780,12 +784,12 @@ var require_graceful_fs = __commonJS({
         m = "GFS4: " + m.split(/\n/).join("\nGFS4: ");
         console.error(m);
       };
-    if (!fs16[gracefulQueue]) {
+    if (!fs20[gracefulQueue]) {
       queue = global[gracefulQueue] || [];
-      publishQueue(fs16, queue);
-      fs16.close = (function(fs$close) {
+      publishQueue(fs20, queue);
+      fs20.close = (function(fs$close) {
         function close(fd, cb) {
-          return fs$close.call(fs16, fd, function(err) {
+          return fs$close.call(fs20, fd, function(err) {
             if (!err) {
               resetQueue();
             }
@@ -797,48 +801,48 @@ var require_graceful_fs = __commonJS({
           value: fs$close
         });
         return close;
-      })(fs16.close);
-      fs16.closeSync = (function(fs$closeSync) {
+      })(fs20.close);
+      fs20.closeSync = (function(fs$closeSync) {
         function closeSync(fd) {
-          fs$closeSync.apply(fs16, arguments);
+          fs$closeSync.apply(fs20, arguments);
           resetQueue();
         }
         Object.defineProperty(closeSync, previousSymbol, {
           value: fs$closeSync
         });
         return closeSync;
-      })(fs16.closeSync);
+      })(fs20.closeSync);
       if (/\bgfs4\b/i.test(process.env.NODE_DEBUG || "")) {
         process.on("exit", function() {
-          debug(fs16[gracefulQueue]);
-          __require("assert").equal(fs16[gracefulQueue].length, 0);
+          debug(fs20[gracefulQueue]);
+          __require("assert").equal(fs20[gracefulQueue].length, 0);
         });
       }
     }
     var queue;
     if (!global[gracefulQueue]) {
-      publishQueue(global, fs16[gracefulQueue]);
+      publishQueue(global, fs20[gracefulQueue]);
     }
-    module.exports = patch(clone(fs16));
-    if (process.env.TEST_GRACEFUL_FS_GLOBAL_PATCH && !fs16.__patched) {
-      module.exports = patch(fs16);
-      fs16.__patched = true;
+    module.exports = patch(clone(fs20));
+    if (process.env.TEST_GRACEFUL_FS_GLOBAL_PATCH && !fs20.__patched) {
+      module.exports = patch(fs20);
+      fs20.__patched = true;
     }
-    function patch(fs17) {
-      polyfills(fs17);
-      fs17.gracefulify = patch;
-      fs17.createReadStream = createReadStream;
-      fs17.createWriteStream = createWriteStream;
-      var fs$readFile = fs17.readFile;
-      fs17.readFile = readFile;
-      function readFile(path22, options, cb) {
+    function patch(fs21) {
+      polyfills(fs21);
+      fs21.gracefulify = patch;
+      fs21.createReadStream = createReadStream;
+      fs21.createWriteStream = createWriteStream;
+      var fs$readFile = fs21.readFile;
+      fs21.readFile = readFile;
+      function readFile(path26, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$readFile(path22, options, cb);
-        function go$readFile(path23, options2, cb2, startTime) {
-          return fs$readFile(path23, options2, function(err) {
+        return go$readFile(path26, options, cb);
+        function go$readFile(path27, options2, cb2, startTime) {
+          return fs$readFile(path27, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$readFile, [path23, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$readFile, [path27, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -846,16 +850,16 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$writeFile = fs17.writeFile;
-      fs17.writeFile = writeFile;
-      function writeFile(path22, data, options, cb) {
+      var fs$writeFile = fs21.writeFile;
+      fs21.writeFile = writeFile;
+      function writeFile(path26, data, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$writeFile(path22, data, options, cb);
-        function go$writeFile(path23, data2, options2, cb2, startTime) {
-          return fs$writeFile(path23, data2, options2, function(err) {
+        return go$writeFile(path26, data, options, cb);
+        function go$writeFile(path27, data2, options2, cb2, startTime) {
+          return fs$writeFile(path27, data2, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$writeFile, [path23, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$writeFile, [path27, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -863,17 +867,17 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$appendFile = fs17.appendFile;
+      var fs$appendFile = fs21.appendFile;
       if (fs$appendFile)
-        fs17.appendFile = appendFile;
-      function appendFile(path22, data, options, cb) {
+        fs21.appendFile = appendFile;
+      function appendFile(path26, data, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$appendFile(path22, data, options, cb);
-        function go$appendFile(path23, data2, options2, cb2, startTime) {
-          return fs$appendFile(path23, data2, options2, function(err) {
+        return go$appendFile(path26, data, options, cb);
+        function go$appendFile(path27, data2, options2, cb2, startTime) {
+          return fs$appendFile(path27, data2, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$appendFile, [path23, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$appendFile, [path27, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -881,9 +885,9 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$copyFile = fs17.copyFile;
+      var fs$copyFile = fs21.copyFile;
       if (fs$copyFile)
-        fs17.copyFile = copyFile;
+        fs21.copyFile = copyFile;
       function copyFile(src, dest, flags, cb) {
         if (typeof flags === "function") {
           cb = flags;
@@ -901,34 +905,34 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$readdir = fs17.readdir;
-      fs17.readdir = readdir;
+      var fs$readdir = fs21.readdir;
+      fs21.readdir = readdir;
       var noReaddirOptionVersions = /^v[0-5]\./;
-      function readdir(path22, options, cb) {
+      function readdir(path26, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path23, options2, cb2, startTime) {
-          return fs$readdir(path23, fs$readdirCallback(
-            path23,
+        var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path27, options2, cb2, startTime) {
+          return fs$readdir(path27, fs$readdirCallback(
+            path27,
             options2,
             cb2,
             startTime
           ));
-        } : function go$readdir2(path23, options2, cb2, startTime) {
-          return fs$readdir(path23, options2, fs$readdirCallback(
-            path23,
+        } : function go$readdir2(path27, options2, cb2, startTime) {
+          return fs$readdir(path27, options2, fs$readdirCallback(
+            path27,
             options2,
             cb2,
             startTime
           ));
         };
-        return go$readdir(path22, options, cb);
-        function fs$readdirCallback(path23, options2, cb2, startTime) {
+        return go$readdir(path26, options, cb);
+        function fs$readdirCallback(path27, options2, cb2, startTime) {
           return function(err, files) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
               enqueue([
                 go$readdir,
-                [path23, options2, cb2],
+                [path27, options2, cb2],
                 err,
                 startTime || Date.now(),
                 Date.now()
@@ -943,21 +947,21 @@ var require_graceful_fs = __commonJS({
         }
       }
       if (process.version.substr(0, 4) === "v0.8") {
-        var legStreams = legacy(fs17);
+        var legStreams = legacy(fs21);
         ReadStream = legStreams.ReadStream;
         WriteStream = legStreams.WriteStream;
       }
-      var fs$ReadStream = fs17.ReadStream;
+      var fs$ReadStream = fs21.ReadStream;
       if (fs$ReadStream) {
         ReadStream.prototype = Object.create(fs$ReadStream.prototype);
         ReadStream.prototype.open = ReadStream$open;
       }
-      var fs$WriteStream = fs17.WriteStream;
+      var fs$WriteStream = fs21.WriteStream;
       if (fs$WriteStream) {
         WriteStream.prototype = Object.create(fs$WriteStream.prototype);
         WriteStream.prototype.open = WriteStream$open;
       }
-      Object.defineProperty(fs17, "ReadStream", {
+      Object.defineProperty(fs21, "ReadStream", {
         get: function() {
           return ReadStream;
         },
@@ -967,7 +971,7 @@ var require_graceful_fs = __commonJS({
         enumerable: true,
         configurable: true
       });
-      Object.defineProperty(fs17, "WriteStream", {
+      Object.defineProperty(fs21, "WriteStream", {
         get: function() {
           return WriteStream;
         },
@@ -978,7 +982,7 @@ var require_graceful_fs = __commonJS({
         configurable: true
       });
       var FileReadStream = ReadStream;
-      Object.defineProperty(fs17, "FileReadStream", {
+      Object.defineProperty(fs21, "FileReadStream", {
         get: function() {
           return FileReadStream;
         },
@@ -989,7 +993,7 @@ var require_graceful_fs = __commonJS({
         configurable: true
       });
       var FileWriteStream = WriteStream;
-      Object.defineProperty(fs17, "FileWriteStream", {
+      Object.defineProperty(fs21, "FileWriteStream", {
         get: function() {
           return FileWriteStream;
         },
@@ -999,7 +1003,7 @@ var require_graceful_fs = __commonJS({
         enumerable: true,
         configurable: true
       });
-      function ReadStream(path22, options) {
+      function ReadStream(path26, options) {
         if (this instanceof ReadStream)
           return fs$ReadStream.apply(this, arguments), this;
         else
@@ -1019,7 +1023,7 @@ var require_graceful_fs = __commonJS({
           }
         });
       }
-      function WriteStream(path22, options) {
+      function WriteStream(path26, options) {
         if (this instanceof WriteStream)
           return fs$WriteStream.apply(this, arguments), this;
         else
@@ -1037,22 +1041,22 @@ var require_graceful_fs = __commonJS({
           }
         });
       }
-      function createReadStream(path22, options) {
-        return new fs17.ReadStream(path22, options);
+      function createReadStream(path26, options) {
+        return new fs21.ReadStream(path26, options);
       }
-      function createWriteStream(path22, options) {
-        return new fs17.WriteStream(path22, options);
+      function createWriteStream(path26, options) {
+        return new fs21.WriteStream(path26, options);
       }
-      var fs$open = fs17.open;
-      fs17.open = open;
-      function open(path22, flags, mode, cb) {
+      var fs$open = fs21.open;
+      fs21.open = open;
+      function open(path26, flags, mode, cb) {
         if (typeof mode === "function")
           cb = mode, mode = null;
-        return go$open(path22, flags, mode, cb);
-        function go$open(path23, flags2, mode2, cb2, startTime) {
-          return fs$open(path23, flags2, mode2, function(err, fd) {
+        return go$open(path26, flags, mode, cb);
+        function go$open(path27, flags2, mode2, cb2, startTime) {
+          return fs$open(path27, flags2, mode2, function(err, fd) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$open, [path23, flags2, mode2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$open, [path27, flags2, mode2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -1060,20 +1064,20 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      return fs17;
+      return fs21;
     }
     function enqueue(elem) {
       debug("ENQUEUE", elem[0].name, elem[1]);
-      fs16[gracefulQueue].push(elem);
+      fs20[gracefulQueue].push(elem);
       retry();
     }
     var retryTimer;
     function resetQueue() {
       var now = Date.now();
-      for (var i = 0; i < fs16[gracefulQueue].length; ++i) {
-        if (fs16[gracefulQueue][i].length > 2) {
-          fs16[gracefulQueue][i][3] = now;
-          fs16[gracefulQueue][i][4] = now;
+      for (var i = 0; i < fs20[gracefulQueue].length; ++i) {
+        if (fs20[gracefulQueue][i].length > 2) {
+          fs20[gracefulQueue][i][3] = now;
+          fs20[gracefulQueue][i][4] = now;
         }
       }
       retry();
@@ -1081,9 +1085,9 @@ var require_graceful_fs = __commonJS({
     function retry() {
       clearTimeout(retryTimer);
       retryTimer = void 0;
-      if (fs16[gracefulQueue].length === 0)
+      if (fs20[gracefulQueue].length === 0)
         return;
-      var elem = fs16[gracefulQueue].shift();
+      var elem = fs20[gracefulQueue].shift();
       var fn = elem[0];
       var args = elem[1];
       var err = elem[2];
@@ -1105,7 +1109,7 @@ var require_graceful_fs = __commonJS({
           debug("RETRY", fn.name, args);
           fn.apply(null, args.concat([startTime]));
         } else {
-          fs16[gracefulQueue].push(elem);
+          fs20[gracefulQueue].push(elem);
         }
       }
       if (retryTimer === void 0) {
@@ -1540,10 +1544,10 @@ var require_mtime_precision = __commonJS({
   "../../node_modules/proper-lockfile/lib/mtime-precision.js"(exports, module) {
     "use strict";
     var cacheSymbol = Symbol();
-    function probe(file, fs16, callback) {
-      const cachedPrecision = fs16[cacheSymbol];
+    function probe(file, fs20, callback) {
+      const cachedPrecision = fs20[cacheSymbol];
       if (cachedPrecision) {
-        return fs16.stat(file, (err, stat2) => {
+        return fs20.stat(file, (err, stat2) => {
           if (err) {
             return callback(err);
           }
@@ -1551,16 +1555,16 @@ var require_mtime_precision = __commonJS({
         });
       }
       const mtime = new Date(Math.ceil(Date.now() / 1e3) * 1e3 + 5);
-      fs16.utimes(file, mtime, mtime, (err) => {
+      fs20.utimes(file, mtime, mtime, (err) => {
         if (err) {
           return callback(err);
         }
-        fs16.stat(file, (err2, stat2) => {
+        fs20.stat(file, (err2, stat2) => {
           if (err2) {
             return callback(err2);
           }
           const precision = stat2.mtime.getTime() % 1e3 === 0 ? "s" : "ms";
-          Object.defineProperty(fs16, cacheSymbol, { value: precision });
+          Object.defineProperty(fs20, cacheSymbol, { value: precision });
           callback(null, stat2.mtime, precision);
         });
       });
@@ -1581,8 +1585,8 @@ var require_mtime_precision = __commonJS({
 var require_lockfile = __commonJS({
   "../../node_modules/proper-lockfile/lib/lockfile.js"(exports, module) {
     "use strict";
-    var path22 = __require("path");
-    var fs16 = require_graceful_fs();
+    var path26 = __require("path");
+    var fs20 = require_graceful_fs();
     var retry = require_retry2();
     var onExit = require_signal_exit();
     var mtimePrecision = require_mtime_precision();
@@ -1592,7 +1596,7 @@ var require_lockfile = __commonJS({
     }
     function resolveCanonicalPath(file, options, callback) {
       if (!options.realpath) {
-        return callback(null, path22.resolve(file));
+        return callback(null, path26.resolve(file));
       }
       options.fs.realpath(file, callback);
     }
@@ -1713,7 +1717,7 @@ var require_lockfile = __commonJS({
         update: null,
         realpath: true,
         retries: 0,
-        fs: fs16,
+        fs: fs20,
         onCompromised: (err) => {
           throw err;
         },
@@ -1757,7 +1761,7 @@ var require_lockfile = __commonJS({
     }
     function unlock(file, options, callback) {
       options = {
-        fs: fs16,
+        fs: fs20,
         realpath: true,
         ...options
       };
@@ -1779,7 +1783,7 @@ var require_lockfile = __commonJS({
       options = {
         stale: 1e4,
         realpath: true,
-        fs: fs16,
+        fs: fs20,
         ...options
       };
       options.stale = Math.max(options.stale || 0, 2e3);
@@ -1818,16 +1822,16 @@ var require_lockfile = __commonJS({
 var require_adapter = __commonJS({
   "../../node_modules/proper-lockfile/lib/adapter.js"(exports, module) {
     "use strict";
-    var fs16 = require_graceful_fs();
-    function createSyncFs(fs17) {
+    var fs20 = require_graceful_fs();
+    function createSyncFs(fs21) {
       const methods = ["mkdir", "realpath", "stat", "rmdir", "utimes"];
-      const newFs = { ...fs17 };
+      const newFs = { ...fs21 };
       methods.forEach((method) => {
         newFs[method] = (...args) => {
           const callback = args.pop();
           let ret;
           try {
-            ret = fs17[`${method}Sync`](...args);
+            ret = fs21[`${method}Sync`](...args);
           } catch (err) {
             return callback(err);
           }
@@ -1865,7 +1869,7 @@ var require_adapter = __commonJS({
     }
     function toSyncOptions(options) {
       options = { ...options };
-      options.fs = createSyncFs(options.fs || fs16);
+      options.fs = createSyncFs(options.fs || fs20);
       if (typeof options.retries === "number" && options.retries > 0 || options.retries && typeof options.retries.retries === "number" && options.retries.retries > 0) {
         throw Object.assign(new Error("Cannot use retries with the sync api"), { code: "ESYNC" });
       }
@@ -4845,12 +4849,37 @@ var init_store_card_helpers = __esm({
 });
 
 // ../core/src/card-lookup.ts
+function normalizeScratchDisplayQuery(raw) {
+  const match = /^([a-z0-9._-]+)[/#](\d+)$/i.exec(raw.trim());
+  if (!match) return void 0;
+  return `${match[1].toLowerCase()}#${Number.parseInt(match[2], 10)}`;
+}
 function resolveTaskfoldCardByIdOrPrefix(cards, id) {
-  const exact = cards.find((card2) => card2.id === id);
+  const query = id.trim();
+  const exact = cards.find((card2) => card2.id === query);
   if (exact) {
     return { card: exact };
   }
-  const matches = cards.filter((card2) => card2.id.startsWith(id));
+  const normalizedDisplay = query.toLowerCase();
+  const displayExact = cards.find(
+    (card2) => card2.displayId?.toLowerCase() === normalizedDisplay
+  );
+  if (displayExact) {
+    return { card: displayExact };
+  }
+  const canonicalScratch = normalizeScratchDisplayQuery(query);
+  if (canonicalScratch) {
+    const scratchMatch = cards.filter(
+      (card2) => card2.displayId !== void 0 && normalizeScratchDisplayQuery(card2.displayId) === canonicalScratch
+    );
+    if (scratchMatch.length === 1) {
+      return { card: scratchMatch[0] };
+    }
+    if (scratchMatch.length > 1) {
+      return { error: `Ambiguous card id prefix: ${id} (${scratchMatch.length} matches)` };
+    }
+  }
+  const matches = cards.filter((card2) => card2.id.startsWith(query));
   if (matches.length === 0) {
     return { error: `Card not found: ${id}` };
   }
@@ -5187,7 +5216,8 @@ var init_cli = __esm({
 
 // ../core/src/file-store.ts
 init_file_store_paths();
-import path17 from "node:path";
+import fs16 from "node:fs";
+import path20 from "node:path";
 
 // ../core/src/file-store-path-resolver.ts
 import { execFileSync } from "node:child_process";
@@ -5358,6 +5388,9 @@ function isAhead(head, seen) {
 function createTaskfoldFileChangeSource(options) {
   const { changesLogPath, locksDir, dataVersion } = options;
   const canWrite = options.canWrite ?? (() => true);
+  const canWriteLog = options.canWriteLog ?? canWrite;
+  const memoryEpoch = randomUUID2();
+  let memoryRevision = 0;
   let seen = readFileChangeHead(changesLogPath);
   let externalDataVersion = dataVersion?.();
   let recordPending = false;
@@ -5374,7 +5407,7 @@ function createTaskfoldFileChangeSource(options) {
     throw error;
   }
   function recordOnce() {
-    if (!canWrite()) {
+    if (!canWriteLog()) {
       return void 0;
     }
     try {
@@ -5390,10 +5423,13 @@ function createTaskfoldFileChangeSource(options) {
         seen = head;
         return head;
       }
+      if (!canWriteLog()) {
+        return { epoch: memoryEpoch, revision: Math.max(1, memoryRevision) };
+      }
       return recordOnce();
     },
     async record() {
-      if (!canWrite()) {
+      if (!canWriteLog()) {
         return void 0;
       }
       try {
@@ -5407,6 +5443,10 @@ function createTaskfoldFileChangeSource(options) {
         const current = dataVersion();
         if (current !== externalDataVersion) {
           externalDataVersion = current;
+          if (!canWriteLog()) {
+            memoryRevision += 1;
+            return { epoch: memoryEpoch, revision: memoryRevision };
+          }
           recordPending = true;
         }
       }
@@ -7499,6 +7539,1378 @@ function upgradeFormatForQuestionWrites(options, store) {
   };
 }
 
+// ../core/src/scratch-store.ts
+init_file_store_atomic();
+init_file_store_locks();
+init_file_store_paths();
+import fs15 from "node:fs";
+import path19 from "node:path";
+
+// ../core/src/scratch-format.ts
+import { createHash as createHash4 } from "node:crypto";
+import fs14 from "node:fs";
+import path18 from "node:path";
+
+// ../core/src/scratch-paths.ts
+import { createHash as createHash3 } from "node:crypto";
+import fs13 from "node:fs";
+import path17 from "node:path";
+var SCRATCH_DIR_NAME = ".scratch";
+var SCRATCH_ISSUES_DIR_NAME = "issues";
+var SCRATCH_VIRTUAL_MILESTONE_PREFIX = "scratch-feature:";
+function safeRealpath(target) {
+  try {
+    return fs13.realpathSync(target);
+  } catch {
+    return path17.resolve(target);
+  }
+}
+function isDirectory(target) {
+  try {
+    return fs13.statSync(target).isDirectory();
+  } catch {
+    return false;
+  }
+}
+function resolveTaskfoldScratchRoot(options) {
+  const mainRoot = options.mainCheckoutRoot ? safeRealpath(options.mainCheckoutRoot) : options.workspacePath ? safeRealpath(resolveTaskfoldMainCheckoutPath(options.workspacePath)) : void 0;
+  if (options.workspacePath) {
+    const workspaceRoot = safeRealpath(options.workspacePath);
+    const candidate = path17.join(workspaceRoot, SCRATCH_DIR_NAME);
+    if (isDirectory(candidate)) {
+      return {
+        scratchRoot: safeRealpath(candidate),
+        worktreeScoped: mainRoot !== void 0 && workspaceRoot !== mainRoot
+      };
+    }
+  }
+  if (mainRoot) {
+    const mainCandidate = path17.join(mainRoot, SCRATCH_DIR_NAME);
+    if (isDirectory(mainCandidate)) {
+      return {
+        scratchRoot: safeRealpath(mainCandidate),
+        worktreeScoped: false
+      };
+    }
+  }
+  return void 0;
+}
+function listScratchFeatures(scratchRoot) {
+  try {
+    return fs13.readdirSync(scratchRoot, { withFileTypes: true }).filter(
+      (entry) => entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules"
+    ).map((entry) => entry.name).toSorted((left, right) => left.localeCompare(right));
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return [];
+    }
+    throw error;
+  }
+}
+function parseScratchIssueFileName(fileName) {
+  const stem = fileName.replace(/\.(?:md|markdown)$/i, "");
+  const numbered = /^(\d+)(?:-(.+))?$/i.exec(stem);
+  if (numbered) {
+    return {
+      issueNumber: Number.parseInt(numbered[1], 10),
+      token: numbered[1],
+      slug: (numbered[2] ?? numbered[1]).trim()
+    };
+  }
+  return { slug: stem };
+}
+function listScratchIssueFiles(scratchRoot, feature) {
+  const issuesDir = path17.join(scratchRoot, feature, SCRATCH_ISSUES_DIR_NAME);
+  try {
+    return fs13.readdirSync(issuesDir, { withFileTypes: true }).filter((entry) => entry.isFile() && /\.(?:md|markdown)$/i.test(entry.name)).map((entry) => entry.name).toSorted((left, right) => {
+      const a = parseScratchIssueFileName(left);
+      const b = parseScratchIssueFileName(right);
+      const numDiff = (a.issueNumber ?? Number.MAX_SAFE_INTEGER) - (b.issueNumber ?? Number.MAX_SAFE_INTEGER);
+      return numDiff !== 0 ? numDiff : left.localeCompare(right);
+    });
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return [];
+    }
+    throw error;
+  }
+}
+function scratchDeterministicUuid(seed) {
+  const bytes = Buffer.from(createHash3("sha256").update(seed).digest().subarray(0, 16));
+  bytes[6] = bytes[6] & 15 | 80;
+  bytes[8] = bytes[8] & 63 | 128;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+function scratchEntityKey(scratchRoot, relativePath) {
+  const normalizedRoot = safeRealpath(scratchRoot);
+  const normalizedRelative = relativePath.split(path17.sep).join("/");
+  return createHash3("sha256").update(`${normalizedRoot}\0${normalizedRelative}`).digest("hex").slice(0, 32);
+}
+function scratchCardUuid(scratchRoot, relativePath) {
+  const normalizedRoot = safeRealpath(scratchRoot);
+  const normalizedRelative = relativePath.split(path17.sep).join("/");
+  return scratchDeterministicUuid(`taskfold:scratch-card\0${normalizedRoot}\0${normalizedRelative}`);
+}
+function scratchMilestoneId(feature) {
+  return `${SCRATCH_VIRTUAL_MILESTONE_PREFIX}${feature}`;
+}
+function isScratchVirtualMilestoneId(id) {
+  return id.startsWith(SCRATCH_VIRTUAL_MILESTONE_PREFIX);
+}
+function parseScratchMilestoneFeature(id) {
+  return isScratchVirtualMilestoneId(id) ? id.slice(SCRATCH_VIRTUAL_MILESTONE_PREFIX.length) || void 0 : void 0;
+}
+
+// ../core/src/scratch-format.ts
+init_status_registry();
+var SCRATCH_TRIAGE_ROLES = [
+  "needs-triage",
+  "needs-info",
+  "ready-for-agent",
+  "ready-for-human",
+  "wontfix",
+  "claimed",
+  "resolved"
+];
+var DEFAULT_TRIAGE_ROLE_ENTRIES = {
+  "needs-triage": "needs-triage",
+  "needs-info": "needs-info",
+  "ready-for-agent": "ready-for-agent",
+  "ready-for-human": "ready-for-human",
+  wontfix: "wontfix",
+  claimed: "claimed",
+  resolved: "resolved"
+};
+var MANAGED_SCRATCH_STATUS_LABELS = /* @__PURE__ */ new Set(["needs-info", "ready-for-agent", "ready-for-human"]);
+function buildTriageMapping(overrides) {
+  const toTracker = {
+    ...DEFAULT_TRIAGE_ROLE_ENTRIES,
+    ...overrides
+  };
+  const toRole = {};
+  for (const role of SCRATCH_TRIAGE_ROLES) {
+    toRole[role] = role;
+    const mapped = toTracker[role].trim().toLowerCase();
+    if (mapped) {
+      toRole[mapped] = role;
+    }
+  }
+  toRole["in-progress"] = "claimed";
+  toRole["in_progress"] = "claimed";
+  toRole["running"] = "claimed";
+  toRole["done"] = "resolved";
+  toRole["closed"] = "resolved";
+  toRole["completed"] = "resolved";
+  toRole["cancelled"] = "wontfix";
+  toRole["canceled"] = "wontfix";
+  return { toTracker, toRole };
+}
+var DEFAULT_SCRATCH_TRIAGE_MAPPING = buildTriageMapping({});
+function cleanTableCell(raw) {
+  return raw.trim().replace(/^`+|`+$/g, "").trim();
+}
+function parseTriageLabelsConfig(repoRoot) {
+  const filePath = path18.join(repoRoot, "docs", "agents", "triage-labels.md");
+  let content;
+  try {
+    content = fs14.readFileSync(filePath, "utf8");
+  } catch {
+    return DEFAULT_SCRATCH_TRIAGE_MAPPING;
+  }
+  const overrides = {};
+  const lines = content.split(/\r?\n/);
+  let inFence = false;
+  let roleCol = -1;
+  let trackerCol = -1;
+  let sawSeparator = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^(?:```|~~~)/.test(trimmed)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) {
+      continue;
+    }
+    if (!trimmed.includes("|")) {
+      if (roleCol >= 0 && sawSeparator) {
+        break;
+      }
+      continue;
+    }
+    const cells = trimmed.replace(/^\|/, "").replace(/\|$/, "").split("|").map(cleanTableCell);
+    if (cells.length < 2) {
+      continue;
+    }
+    if (cells.every((cell) => /^:?-{2,}:?$/.test(cell))) {
+      sawSeparator = roleCol >= 0 && trackerCol >= 0;
+      continue;
+    }
+    if (roleCol < 0) {
+      const idxRole = cells.findIndex((c) => /mattpocock|role|skills/i.test(c));
+      const idxTracker = cells.findIndex((c) => /tracker|taskfold|target/i.test(c));
+      if (idxRole >= 0 && idxTracker >= 0 && idxRole !== idxTracker) {
+        roleCol = idxRole;
+        trackerCol = idxTracker;
+      }
+      continue;
+    }
+    if (!sawSeparator) {
+      continue;
+    }
+    const roleRaw = (cells[roleCol] ?? "").toLowerCase();
+    const trackerRaw = (cells[trackerCol] ?? "").trim();
+    if (SCRATCH_TRIAGE_ROLES.includes(roleRaw) && trackerRaw) {
+      overrides[roleRaw] = trackerRaw;
+    }
+  }
+  return Object.keys(overrides).length > 0 ? buildTriageMapping(overrides) : DEFAULT_SCRATCH_TRIAGE_MAPPING;
+}
+function hashScratchContent(content) {
+  return createHash4("sha256").update(content, "utf8").digest("hex");
+}
+function pickStatusByPredicate(registry, preferredIds, fallbackPredicate) {
+  for (const id of preferredIds) {
+    if (registry.has(id)) {
+      return id;
+    }
+  }
+  return registry.list.find(fallbackPredicate)?.id ?? registry.defaultStatus;
+}
+function mapScratchStatusToTaskfold(rawStatus, options = {}) {
+  const registry = options.registry ?? UNCONFIGURED_STATUS_REGISTRY;
+  const mapping = options.triageMapping ?? DEFAULT_SCRATCH_TRIAGE_MAPPING;
+  const baseLabels = (options.extraLabels ?? []).filter(
+    (label) => !MANAGED_SCRATCH_STATUS_LABELS.has(label)
+  );
+  const cleaned = rawStatus?.trim().toLowerCase();
+  if (!cleaned) {
+    const todo = pickStatusByPredicate(registry, ["todo"], (d) => d.category === "unstarted" && d.role !== "intake");
+    return { status: todo, labels: baseLabels };
+  }
+  const role = mapping.toRole[cleaned] ?? cleaned;
+  switch (role) {
+    case "needs-triage": {
+      const triage = pickStatusByPredicate(
+        registry,
+        ["triage"],
+        (d) => d.role === "intake" || d.category === "unstarted"
+      );
+      return { status: triage, labels: baseLabels };
+    }
+    case "needs-info": {
+      const triage = pickStatusByPredicate(
+        registry,
+        ["triage", "todo"],
+        (d) => d.role === "intake" || d.category === "unstarted"
+      );
+      return { status: triage, labels: [...baseLabels, "needs-info"] };
+    }
+    case "ready-for-human": {
+      const todo = pickStatusByPredicate(
+        registry,
+        ["todo"],
+        (d) => d.category === "unstarted" && d.role !== "intake"
+      );
+      return { status: todo, labels: [...baseLabels, "ready-for-human"] };
+    }
+    case "ready-for-agent": {
+      const todo = pickStatusByPredicate(
+        registry,
+        ["todo"],
+        (d) => d.category === "unstarted" && d.role !== "intake"
+      );
+      return { status: todo, labels: [...baseLabels, "ready-for-agent"] };
+    }
+    case "claimed": {
+      const running = pickStatusByPredicate(
+        registry,
+        ["running"],
+        (d) => d.category === "started" && d.role !== "review"
+      );
+      return { status: running, labels: baseLabels };
+    }
+    case "resolved": {
+      const done = pickStatusByPredicate(registry, ["done"], (d) => d.category === "completed");
+      return { status: done, labels: baseLabels };
+    }
+    case "wontfix": {
+      const cancelled = pickStatusByPredicate(
+        registry,
+        ["cancelled"],
+        (d) => d.category === "cancelled"
+      );
+      return { status: cancelled, labels: baseLabels };
+    }
+    default: {
+      if (registry.has(cleaned)) {
+        return { status: cleaned, labels: baseLabels };
+      }
+      const fallback = pickStatusByPredicate(registry, ["todo"], (d) => d.category === "unstarted");
+      return { status: fallback, labels: baseLabels };
+    }
+  }
+}
+function mapTaskfoldStatusToScratch(status, labels = [], options = {}) {
+  const registry = options.registry ?? UNCONFIGURED_STATUS_REGISTRY;
+  const mapping = options.triageMapping ?? DEFAULT_SCRATCH_TRIAGE_MAPPING;
+  if (registry.isCompleted(status)) {
+    return mapping.toTracker.resolved;
+  }
+  if (registry.isCancelled(status)) {
+    return mapping.toTracker.wontfix;
+  }
+  if (registry.isStarted(status)) {
+    return mapping.toTracker.claimed;
+  }
+  const def = registry.get(status);
+  if (labels.includes("needs-info")) {
+    return mapping.toTracker["needs-info"];
+  }
+  if (labels.includes("ready-for-human")) {
+    return mapping.toTracker["ready-for-human"];
+  }
+  if (def?.role === "intake") {
+    return mapping.toTracker["needs-triage"];
+  }
+  return mapping.toTracker["ready-for-agent"];
+}
+function updateFenceState(tracker, line) {
+  const match = /^\s*(`{3,}|~{3,})/.exec(line);
+  if (!match) return;
+  const token = match[1];
+  if (!tracker.inFence) {
+    tracker.inFence = true;
+    tracker.markerChar = token[0];
+    tracker.markerLen = token.length;
+  } else if (token[0] === tracker.markerChar && token.length >= tracker.markerLen) {
+    tracker.inFence = false;
+  }
+}
+var META_KEY_PATTERNS = [
+  { key: "status", pattern: /^(?:\*\*\s*Status:\s*\*\*|Status:)\s*(.*)$/i },
+  { key: "blockedBy", pattern: /^(?:\*\*\s*Blocked\s+by:\s*\*\*|Blocked\s+by:)\s*(.*)$/i },
+  { key: "type", pattern: /^(?:\*\*\s*Type:\s*\*\*|Type:)\s*(.*)$/i },
+  { key: "labels", pattern: /^(?:\*\*\s*Labels?:\s*\*\*|Labels?:)\s*(.*)$/i },
+  { key: "priority", pattern: /^(?:\*\*\s*Priority:\s*\*\*|Priority:)\s*(.*)$/i }
+];
+function scanScratchIssueLines(lines, fallbackTitle) {
+  const fence = { inFence: false, markerChar: "", markerLen: 0 };
+  let h1LineIndex = -1;
+  let h1Prefix;
+  let title = fallbackTitle;
+  const metaLines = /* @__PURE__ */ new Map();
+  let lastMetaLineIndex = -1;
+  let metaWindowClosed = false;
+  let commentsHeadingIndex = -1;
+  let commentsEndIndex = lines.length;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const wasInFence = fence.inFence;
+    updateFenceState(fence, line);
+    if (wasInFence || fence.inFence) {
+      continue;
+    }
+    if (h1LineIndex < 0) {
+      const h1 = /^#\s+(.+?)\s*$/.exec(line);
+      if (h1) {
+        h1LineIndex = i;
+        const numbered = /^(\d+)\s*:\s*(.+)$/.exec(h1[1]);
+        if (numbered) {
+          h1Prefix = numbered[1];
+          title = numbered[2].trim();
+        } else {
+          title = h1[1].trim();
+        }
+        continue;
+      }
+    }
+    if (commentsHeadingIndex >= 0) {
+      if (/^#{1,2}\s+/.test(line)) {
+        commentsEndIndex = i;
+        break;
+      }
+      continue;
+    }
+    if (/^##\s+Comments\s*$/i.test(line.trim())) {
+      metaWindowClosed = true;
+      commentsHeadingIndex = i;
+      continue;
+    }
+    if (/^#{1,6}\s+/.test(line)) {
+      metaWindowClosed = true;
+      continue;
+    }
+    if (h1LineIndex >= 0 && !metaWindowClosed) {
+      const trimmed = line.trim();
+      if (!trimmed) {
+        continue;
+      }
+      let matched = false;
+      for (const spec of META_KEY_PATTERNS) {
+        const m = spec.pattern.exec(trimmed);
+        if (m) {
+          if (!metaLines.has(spec.key)) {
+            metaLines.set(spec.key, {
+              lineIndex: i,
+              key: spec.key,
+              bold: trimmed.startsWith("**"),
+              value: m[1].trim()
+            });
+          }
+          lastMetaLineIndex = i;
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) {
+        metaWindowClosed = true;
+      }
+    }
+  }
+  return {
+    h1LineIndex,
+    ...h1Prefix ? { h1Prefix } : {},
+    title,
+    metaLines,
+    lastMetaLineIndex,
+    commentsHeadingIndex,
+    commentsEndIndex
+  };
+}
+function formatScratchDisplayIssueNumber(num, token) {
+  if (token) return token;
+  if (num === void 0) return "00";
+  return num < 10 ? `0${num}` : String(num);
+}
+function formatScratchCardDisplayId(feature, issueNumber, token) {
+  if (token) return `${feature}#${token}`;
+  if (issueNumber !== void 0) {
+    return `${feature}#${formatScratchDisplayIssueNumber(issueNumber)}`;
+  }
+  return feature;
+}
+function parseBlockedByTokens(rawValue, defaultFeature) {
+  if (!rawValue) return [];
+  const cleaned = rawValue.trim();
+  if (!cleaned || /^(?:none(?:\s*\(.*\))?|n\/a|-)$/i.test(cleaned)) {
+    return [];
+  }
+  const refs = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const part of cleaned.split(/[\s,;|]+/)) {
+    const raw = part.trim().replace(/^\[|\]$/g, "");
+    if (!raw || /^(?:none|and)$/i.test(raw)) continue;
+    const cross = /^([a-z0-9._-]+)[/#](\d+)(?:-[a-z0-9._-]+)?$/i.exec(raw);
+    if (cross) {
+      const feature = cross[1];
+      const num = Number.parseInt(cross[2], 10);
+      const key = `${feature}#${formatScratchDisplayIssueNumber(num, cross[2].length >= 2 ? cross[2] : void 0)}`.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        refs.push({ raw, feature, issueNumber: num, key });
+      }
+      continue;
+    }
+    const local = /^#?(\d+)(?:-[a-z0-9._-]+)?$/i.exec(raw);
+    if (local) {
+      const num = Number.parseInt(local[1], 10);
+      const token = local[1].length >= 2 ? local[1] : formatScratchDisplayIssueNumber(num);
+      const key = `${defaultFeature}#${token}`.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        refs.push({ raw, feature: defaultFeature, issueNumber: num, key });
+      }
+      continue;
+    }
+    const fallbackKey = `${defaultFeature}#${raw}`.toLowerCase();
+    if (!seen.has(fallbackKey)) {
+      seen.add(fallbackKey);
+      refs.push({ raw, feature: defaultFeature, key: fallbackKey });
+    }
+  }
+  return refs;
+}
+function parseScratchComments(lines, scan) {
+  if (scan.commentsHeadingIndex < 0) return [];
+  const comments = [];
+  const bodyLines = lines.slice(scan.commentsHeadingIndex + 1, scan.commentsEndIndex);
+  let index = 0;
+  for (const line of bodyLines) {
+    const bullet = /^\s*[-*]\s+(.+)$/.exec(line);
+    if (!bullet) continue;
+    const raw = bullet[1].trim();
+    const dated = /^\[([^\]]+)\]\s*(?:\(([^)]+)\)\s*:)?\s*(.+)$/.exec(raw);
+    if (dated) {
+      const ts = Date.parse(dated[1]);
+      const author = dated[2]?.trim();
+      const body = author ? `${author}: ${dated[3].trim()}` : dated[3].trim();
+      comments.push({
+        id: `scratch-comment-${index + 1}`,
+        body,
+        createdAt: Number.isFinite(ts) ? ts : 0
+      });
+      index += 1;
+      continue;
+    }
+    comments.push({
+      id: `scratch-comment-${index + 1}`,
+      body: raw,
+      createdAt: 0
+    });
+    index += 1;
+  }
+  return comments;
+}
+function buildBodyNotes(lines, scan) {
+  const skip = /* @__PURE__ */ new Set();
+  if (scan.h1LineIndex >= 0) skip.add(scan.h1LineIndex);
+  for (const meta of scan.metaLines.values()) {
+    skip.add(meta.lineIndex);
+  }
+  const commentsRange = scan.commentsHeadingIndex >= 0 ? { start: scan.commentsHeadingIndex, end: scan.commentsEndIndex } : void 0;
+  const kept = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (skip.has(i)) continue;
+    if (commentsRange && i >= commentsRange.start && i < commentsRange.end) continue;
+    kept.push(lines[i]);
+  }
+  return kept.join("\n").replace(/^\n+/, "").replace(/\n+$/, "");
+}
+function parseScratchIssueMarkdown(content, context) {
+  const fileMeta = parseScratchIssueFileName(context.fileName);
+  const lines = content.split(/\r?\n/);
+  const scan = scanScratchIssueLines(lines, fileMeta.slug);
+  const issueNumber = fileMeta.issueNumber ?? (scan.h1Prefix ? Number.parseInt(scan.h1Prefix, 10) : void 0);
+  const displayId = formatScratchCardDisplayId(context.feature, issueNumber, fileMeta.token ?? scan.h1Prefix);
+  const rawType = scan.metaLines.get("type")?.value.trim().toLowerCase() || void 0;
+  const extraLabels = [];
+  const labelsRaw = scan.metaLines.get("labels")?.value;
+  if (labelsRaw) {
+    for (const item of labelsRaw.split(",")) {
+      const cleaned = item.trim();
+      if (cleaned) extraLabels.push(cleaned);
+    }
+  }
+  if (rawType) {
+    const typeLabel = `wayfinder:${rawType}`;
+    if (!extraLabels.includes(typeLabel)) {
+      extraLabels.push(typeLabel);
+    }
+  }
+  const rawStatus = scan.metaLines.get("status")?.value;
+  const mappedStatus = mapScratchStatusToTaskfold(rawStatus, {
+    registry: context.registry,
+    triageMapping: context.triageMapping,
+    extraLabels
+  });
+  const blockedBy = parseBlockedByTokens(scan.metaLines.get("blockedBy")?.value, context.feature);
+  const notes = buildBodyNotes(lines, scan);
+  const comments = parseScratchComments(lines, scan);
+  return {
+    id: scratchCardUuid(context.scratchRoot, context.relativePath),
+    displayId,
+    title: scan.title,
+    feature: context.feature,
+    ...issueNumber !== void 0 ? { issueNumber } : {},
+    relativePath: context.relativePath,
+    fileName: context.fileName,
+    scratchRoot: context.scratchRoot,
+    status: mappedStatus.status,
+    ...rawStatus !== void 0 ? { rawStatus } : {},
+    labels: mappedStatus.labels,
+    ...rawType ? { typeTag: rawType } : {},
+    blockedBy,
+    notes,
+    comments,
+    contentHash: hashScratchContent(content)
+  };
+}
+function formatMetaLine(label, value, bold) {
+  return bold ? `**${label}:** ${value}` : `${label}: ${value}`;
+}
+function patchScratchIssueMarkdown(existingContent, patch) {
+  const eol = existingContent.includes("\r\n") ? "\r\n" : "\n";
+  const trailingNewline = existingContent.endsWith("\n");
+  const lines = existingContent.split(/\r?\n/);
+  if (trailingNewline && lines.at(-1) === "") {
+    lines.pop();
+  }
+  const scan = scanScratchIssueLines(lines, "Untitled");
+  const preferBold = [...scan.metaLines.values()].some((m) => m.bold);
+  let workingLines = [...lines];
+  if (patch.notes !== void 0) {
+    const headerLines = [];
+    if (scan.h1LineIndex >= 0) {
+      headerLines.push(workingLines[scan.h1LineIndex]);
+    }
+    const metaIndices = [...scan.metaLines.values()].map((m) => m.lineIndex).toSorted((a, b) => a - b);
+    if (metaIndices.length > 0) {
+      if (headerLines.length > 0) headerLines.push("");
+      for (const idx of metaIndices) {
+        headerLines.push(workingLines[idx]);
+      }
+    }
+    const commentsLines = scan.commentsHeadingIndex >= 0 ? workingLines.slice(scan.commentsHeadingIndex, scan.commentsEndIndex) : [];
+    const noteBody = patch.notes.replace(/^\n+|\n+$/g, "");
+    workingLines = [
+      ...headerLines,
+      ...noteBody ? ["", ...noteBody.split(/\r?\n/)] : [],
+      ...commentsLines.length > 0 ? ["", ...commentsLines] : []
+    ];
+  }
+  const currentScan = scanScratchIssueLines(workingLines, scan.title);
+  if (patch.title !== void 0) {
+    const cleanTitle = patch.title.trim();
+    const headingText = currentScan.h1Prefix ? `# ${currentScan.h1Prefix}: ${cleanTitle}` : `# ${cleanTitle}`;
+    if (currentScan.h1LineIndex >= 0) {
+      workingLines[currentScan.h1LineIndex] = headingText;
+    } else {
+      workingLines.unshift(headingText, "");
+    }
+  }
+  const afterTitleScan = scanScratchIssueLines(workingLines, scan.title);
+  const upsertMetaLine = (key, label, value) => {
+    const latestScan = scanScratchIssueLines(workingLines, afterTitleScan.title);
+    const existing = latestScan.metaLines.get(key);
+    if (existing) {
+      workingLines[existing.lineIndex] = formatMetaLine(label, value, existing.bold);
+      return;
+    }
+    const formatted = formatMetaLine(label, value, preferBold);
+    if (latestScan.lastMetaLineIndex >= 0) {
+      workingLines.splice(latestScan.lastMetaLineIndex + 1, 0, formatted);
+      return;
+    }
+    if (latestScan.h1LineIndex >= 0) {
+      const insertAt = latestScan.h1LineIndex + 1;
+      const needsGap = workingLines[insertAt] !== "";
+      workingLines.splice(insertAt, 0, ...needsGap ? [formatted, ""] : [formatted]);
+      return;
+    }
+    workingLines.unshift(formatted, "");
+  };
+  if (patch.status !== void 0) {
+    const scratchStatus = mapTaskfoldStatusToScratch(patch.status, patch.labels ?? [], {
+      registry: patch.statusRegistry,
+      triageMapping: patch.triageMapping
+    });
+    upsertMetaLine("status", "Status", scratchStatus);
+  }
+  if (patch.blockedBy !== void 0) {
+    const blockedText = patch.blockedBy.length === 0 ? "None (can start immediately)" : patch.blockedBy.join(", ");
+    upsertMetaLine("blockedBy", "Blocked by", blockedText);
+  }
+  if (patch.addComments && patch.addComments.length > 0) {
+    const commentLines = patch.addComments.map((entry) => {
+      const stamp = new Date(entry.createdAt ?? Date.now()).toISOString().slice(0, 16).replace("T", " ");
+      const authorPart = entry.author?.trim() ? ` (${entry.author.trim()}):` : ":";
+      return `- [${stamp}]${authorPart} ${entry.body.trim().replace(/\s*\r?\n\s*/g, " ")}`;
+    });
+    const latestScan = scanScratchIssueLines(workingLines, afterTitleScan.title);
+    if (latestScan.commentsHeadingIndex >= 0) {
+      let insertAt = latestScan.commentsEndIndex;
+      while (insertAt > latestScan.commentsHeadingIndex + 1 && workingLines[insertAt - 1] === "") {
+        insertAt -= 1;
+      }
+      workingLines.splice(insertAt, 0, ...commentLines);
+    } else {
+      if (workingLines.length > 0 && workingLines.at(-1) !== "") {
+        workingLines.push("");
+      }
+      workingLines.push("## Comments", ...commentLines);
+    }
+  }
+  return `${workingLines.join(eol)}${trailingNewline || workingLines.length > 0 ? eol : ""}`;
+}
+function extractFirstMarkdownHeading(content) {
+  const fence = { inFence: false, markerChar: "", markerLen: 0 };
+  for (const line of content.split(/\r?\n/)) {
+    const wasInFence = fence.inFence;
+    updateFenceState(fence, line);
+    if (wasInFence || fence.inFence) continue;
+    const m = /^#\s+(.+?)\s*$/.exec(line);
+    if (m) return m[1].trim();
+  }
+  return void 0;
+}
+function parseScratchFeatureOverview(featureDir, feature) {
+  const specPath = path18.join(featureDir, "spec.md");
+  const mapPath = path18.join(featureDir, "map.md");
+  let specText;
+  let mapText;
+  let updatedAt = 0;
+  try {
+    updatedAt = Math.max(updatedAt, fs14.statSync(featureDir).mtimeMs);
+  } catch {
+  }
+  if (fs14.existsSync(specPath)) {
+    try {
+      specText = fs14.readFileSync(specPath, "utf8");
+      updatedAt = Math.max(updatedAt, fs14.statSync(specPath).mtimeMs);
+    } catch {
+      specText = void 0;
+    }
+  }
+  if (fs14.existsSync(mapPath)) {
+    try {
+      mapText = fs14.readFileSync(mapPath, "utf8");
+      updatedAt = Math.max(updatedAt, fs14.statSync(mapPath).mtimeMs);
+    } catch {
+      mapText = void 0;
+    }
+  }
+  const title = (specText ? extractFirstMarkdownHeading(specText) : void 0) ?? (mapText ? extractFirstMarkdownHeading(mapText) : void 0) ?? feature;
+  return {
+    feature,
+    title,
+    hasSpec: specText !== void 0,
+    hasMap: mapText !== void 0,
+    ...specText !== void 0 ? { specPath } : {},
+    ...mapText !== void 0 ? { mapPath } : {},
+    updatedAt: Math.trunc(updatedAt || Date.now())
+  };
+}
+
+// ../core/src/scratch-store.ts
+init_status_registry();
+var SIDE_EFFECT_LINK_TYPES = /* @__PURE__ */ new Set(["blocked_by"]);
+function scratchMetaPath(scratchMetaDir, key) {
+  return path19.join(scratchMetaDir, `${key}.json`);
+}
+function scratchRuntimePath(runtimeScratchDir, key) {
+  return path19.join(runtimeScratchDir, `${key}.json`);
+}
+function readScratchMetaFile(filePath) {
+  const raw = readFileIfExists(filePath);
+  if (raw === void 0) return void 0;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed?.version !== 1 || typeof parsed.uuid !== "string" || typeof parsed.relativePath !== "string") {
+      return void 0;
+    }
+    return parsed;
+  } catch {
+    return void 0;
+  }
+}
+function readScratchRuntimeFile(filePath) {
+  const raw = readFileIfExists(filePath);
+  if (raw === void 0) return void 0;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed?.version !== 1 || typeof parsed.uuid !== "string" || typeof parsed.revision !== "number" || !Number.isSafeInteger(parsed.revision)) {
+      return void 0;
+    }
+    return parsed;
+  } catch {
+    return void 0;
+  }
+}
+function listAllScratchMetaByKey(scratchMetaDir) {
+  const result = /* @__PURE__ */ new Map();
+  for (const name of listFileNamesSafe(scratchMetaDir)) {
+    if (!name.endsWith(".json")) continue;
+    const parsed = readScratchMetaFile(path19.join(scratchMetaDir, name));
+    if (parsed) {
+      result.set(name.slice(0, -".json".length), parsed);
+    }
+  }
+  return result;
+}
+function listAllScratchRuntimeByKey(runtimeScratchDir) {
+  const result = /* @__PURE__ */ new Map();
+  for (const name of listFileNamesSafe(runtimeScratchDir)) {
+    if (!name.endsWith(".json")) continue;
+    const parsed = readScratchRuntimeFile(path19.join(runtimeScratchDir, name));
+    if (parsed) {
+      result.set(name.slice(0, -".json".length), parsed);
+    }
+  }
+  return result;
+}
+function findStatusRegistrySync(configPath) {
+  const raw = readFileIfExists(configPath);
+  if (!raw) return UNCONFIGURED_STATUS_REGISTRY;
+  return UNCONFIGURED_STATUS_REGISTRY;
+}
+function refKeysForParsed(parsed) {
+  const keys = [parsed.displayId.toLowerCase()];
+  if (parsed.issueNumber !== void 0) {
+    keys.push(`${parsed.feature}#${parsed.issueNumber}`.toLowerCase());
+    keys.push(`${parsed.feature}/${parsed.issueNumber}`.toLowerCase());
+    const padded = parsed.issueNumber < 10 ? `0${parsed.issueNumber}` : String(parsed.issueNumber);
+    keys.push(`${parsed.feature}/${padded}`.toLowerCase());
+    keys.push(`${parsed.feature}#${padded}`.toLowerCase());
+  }
+  return keys;
+}
+function createTaskfoldScratchStore(options) {
+  const {
+    projectRoot,
+    workspacePath,
+    scratchMetaDir,
+    runtimeScratchDir,
+    locksDir,
+    statusConfig,
+    isDataDirPresent,
+    ensureInitialized,
+    canWrite,
+    resolveDefaultBoardId
+  } = options;
+  let cachedFingerprint = "";
+  let cachedVersion = 0;
+  async function resolveRegistry() {
+    try {
+      const defs = await statusConfig.read("default");
+      return defs && defs.length > 0 ? createStatusRegistry(defs) : UNCONFIGURED_STATUS_REGISTRY;
+    } catch {
+      return UNCONFIGURED_STATUS_REGISTRY;
+    }
+  }
+  function resolveActiveScratchRoot() {
+    return resolveTaskfoldScratchRoot({
+      workspacePath: workspacePath ?? projectRoot,
+      mainCheckoutRoot: projectRoot
+    });
+  }
+  function scanRawEntries(registry) {
+    const resolved = resolveActiveScratchRoot();
+    if (!resolved) return void 0;
+    const { scratchRoot } = resolved;
+    const repoRoot = path19.dirname(scratchRoot);
+    const triageMapping = parseTriageLabelsConfig(repoRoot);
+    const allMetas = listAllScratchMetaByKey(scratchMetaDir);
+    const allRuntimes = listAllScratchRuntimeByKey(runtimeScratchDir);
+    const features = listScratchFeatures(scratchRoot);
+    const rawFiles = [];
+    for (const feature of features) {
+      for (const fileName of listScratchIssueFiles(scratchRoot, feature)) {
+        const relativePath = `${feature}/issues/${fileName}`;
+        const filePath = path19.join(scratchRoot, feature, "issues", fileName);
+        const rawContent = readFileIfExists(filePath);
+        if (rawContent === void 0) continue;
+        let mtimeMs = Date.now();
+        try {
+          mtimeMs = Math.trunc(fs15.statSync(filePath).mtimeMs);
+        } catch {
+        }
+        const key = scratchEntityKey(scratchRoot, relativePath);
+        const parsed = parseScratchIssueMarkdown(rawContent, {
+          scratchRoot,
+          feature,
+          fileName,
+          relativePath,
+          triageMapping,
+          registry
+        });
+        rawFiles.push({
+          feature,
+          fileName,
+          relativePath,
+          key,
+          filePath,
+          rawContent,
+          mtimeMs,
+          parsed
+        });
+      }
+    }
+    const activeRelPaths = new Set(rawFiles.map((item) => item.relativePath));
+    const orphanMetas = [...allMetas.entries()].filter(
+      ([, meta]) => meta.scratchRoot === scratchRoot && !activeRelPaths.has(meta.relativePath)
+    );
+    const claimedOrphanKeys = /* @__PURE__ */ new Set();
+    const results = [];
+    for (const item of rawFiles) {
+      let meta = allMetas.get(item.key);
+      let metaKey = meta ? item.key : void 0;
+      let runtime = allRuntimes.get(item.key);
+      let runtimeKey = runtime ? item.key : void 0;
+      if (!meta) {
+        const hashMatch = orphanMetas.find(
+          ([orphanKey, candidate]) => !claimedOrphanKeys.has(orphanKey) && candidate.feature === item.feature && candidate.contentHash === item.parsed.contentHash
+        );
+        const ordinalMatch = hashMatch ?? (item.parsed.issueNumber !== void 0 ? orphanMetas.find(
+          ([orphanKey, candidate]) => !claimedOrphanKeys.has(orphanKey) && candidate.feature === item.feature && candidate.issueNumber === item.parsed.issueNumber
+        ) : void 0);
+        if (ordinalMatch) {
+          const [oldKey, matchedMeta] = ordinalMatch;
+          claimedOrphanKeys.add(oldKey);
+          meta = matchedMeta;
+          metaKey = oldKey;
+          runtime = allRuntimes.get(oldKey);
+          if (runtime) {
+            runtimeKey = oldKey;
+          }
+          item.parsed.id = matchedMeta.uuid;
+        }
+      } else {
+        item.parsed.id = meta.uuid;
+      }
+      const baselineHash = runtime?.contentHash ?? meta?.contentHash;
+      const runtimeChanged = baselineHash !== void 0 && baselineHash !== item.parsed.contentHash;
+      const baseRevision = runtime?.revision ?? 1;
+      const effectiveRevision = runtimeChanged ? baseRevision + 1 : baseRevision;
+      results.push({
+        key: item.key,
+        filePath: item.filePath,
+        rawContent: item.rawContent,
+        mtimeMs: item.mtimeMs,
+        parsed: item.parsed,
+        ...meta ? { meta, metaKey } : {},
+        ...runtime ? { runtime, runtimeKey } : {},
+        effectiveRevision,
+        runtimeChanged
+      });
+    }
+    return { scratchRoot, entries: results };
+  }
+  function materializeCard(entry, refLookup, boardId) {
+    const { parsed, meta, runtime, effectiveRevision, mtimeMs } = entry;
+    const now = meta?.updatedAt ?? runtime?.updatedAt ?? mtimeMs;
+    const createdAt = meta?.createdAt ?? mtimeMs;
+    const derivedBlockedLinks = [];
+    for (const ref of parsed.blockedBy) {
+      const targetId = refLookup.get(ref.key.toLowerCase());
+      if (targetId && targetId !== parsed.id) {
+        derivedBlockedLinks.push({
+          id: `scratch-blocked:${parsed.id}:${targetId}`,
+          type: "blocked_by",
+          targetCardId: targetId,
+          createdAt
+        });
+      }
+    }
+    const customLinks = (meta?.links ?? []).filter((link) => !SIDE_EFFECT_LINK_TYPES.has(link.type));
+    const combinedLinks = [...derivedBlockedLinks, ...customLinks];
+    const rawMilestone = meta?.milestoneId;
+    const milestoneId = rawMilestone === "__unassigned__" ? void 0 : rawMilestone ?? scratchMilestoneId(parsed.feature);
+    const card = {
+      id: parsed.id,
+      displayId: parsed.displayId,
+      title: parsed.title,
+      notes: parsed.notes,
+      status: meta?.statusOverride ?? parsed.status,
+      priority: meta?.priority ?? "normal",
+      labels: parsed.labels,
+      ...meta?.agentId ? { agentId: meta.agentId } : {},
+      ...milestoneId ? { milestoneId } : {},
+      position: meta?.position ?? (parsed.issueNumber ?? 1) * 1e3,
+      createdAt,
+      updatedAt: now,
+      revision: effectiveRevision,
+      ...runtime?.execution ? { execution: runtime.execution } : {},
+      ...meta?.delivery ? { delivery: meta.delivery } : {},
+      ...meta?.sourceReferences?.length ? { sourceReferences: meta.sourceReferences } : {},
+      ...runtime?.events?.length ? { events: runtime.events } : {},
+      scratch: {
+        source: "scratch",
+        feature: parsed.feature,
+        ...parsed.issueNumber !== void 0 ? { issueNumber: parsed.issueNumber } : {},
+        relativePath: parsed.relativePath,
+        scratchRoot: parsed.scratchRoot,
+        ...parsed.blockedBy.length > 0 ? { blockedByRefs: parsed.blockedBy.map((b) => b.raw) } : {},
+        ...parsed.typeTag ? { typeTag: parsed.typeTag } : {}
+      },
+      metadata: {
+        ...parsed.comments.length > 0 ? { comments: parsed.comments } : {},
+        ...combinedLinks.length > 0 ? { links: combinedLinks } : {},
+        ...meta?.questions?.length ? { questions: meta.questions } : {},
+        ...meta?.proof?.length ? { proof: meta.proof } : {},
+        ...meta?.archivedAt !== void 0 ? { archivedAt: meta.archivedAt } : {},
+        ...runtime?.claim ? { claim: runtime.claim } : {},
+        ...boardId !== "default" ? { automation: { boardId } } : {}
+      }
+    };
+    return card;
+  }
+  function buildRefLookup(entries) {
+    const map = /* @__PURE__ */ new Map();
+    for (const entry of entries) {
+      for (const alias of refKeysForParsed(entry.parsed)) {
+        map.set(alias, entry.parsed.id);
+      }
+    }
+    return map;
+  }
+  function computeScratchDirectoryFingerprint() {
+    const resolved = resolveActiveScratchRoot();
+    if (!resolved) return "";
+    const parts = [resolved.scratchRoot];
+    for (const feature of listScratchFeatures(resolved.scratchRoot)) {
+      const featureDir = path19.join(resolved.scratchRoot, feature);
+      for (const docName of ["spec.md", "map.md"]) {
+        const docPath = path19.join(featureDir, docName);
+        try {
+          const st = fs15.statSync(docPath);
+          parts.push(`${feature}/${docName}:${st.mtimeMs}:${st.size}`);
+        } catch {
+        }
+      }
+      for (const fileName of listScratchIssueFiles(resolved.scratchRoot, feature)) {
+        const filePath = path19.join(featureDir, "issues", fileName);
+        try {
+          const st = fs15.statSync(filePath);
+          parts.push(`${feature}/issues/${fileName}:${st.mtimeMs}:${st.size}`);
+        } catch {
+        }
+      }
+    }
+    return parts.join("\n");
+  }
+  return {
+    resolveActiveScratchRoot,
+    /** 探测 `.scratch/` 外部修改；若 `.taskfold/` 已存在且已有运行态文件，则同步重盖运行态 revision。 */
+    dataVersion() {
+      const nextFingerprint = computeScratchDirectoryFingerprint();
+      if (nextFingerprint !== cachedFingerprint) {
+        if (cachedFingerprint !== "" || nextFingerprint !== "") {
+          cachedVersion += 1;
+        }
+        cachedFingerprint = nextFingerprint;
+        if (isDataDirPresent() && canWrite()) {
+          const scanned = scanRawEntries(findStatusRegistrySync(options.configPath));
+          if (scanned) {
+            for (const entry of scanned.entries) {
+              if (!entry.runtimeChanged && !(entry.metaKey && entry.metaKey !== entry.key)) {
+                continue;
+              }
+              try {
+                tryWithTaskfoldCardLockSync(locksDir, entry.parsed.id, entry.filePath, (guard) => {
+                  const freshContent = readFileIfExists(entry.filePath);
+                  if (freshContent === void 0) return;
+                  const freshParsed = parseScratchIssueMarkdown(freshContent, {
+                    scratchRoot: entry.parsed.scratchRoot,
+                    feature: entry.parsed.feature,
+                    fileName: entry.parsed.fileName,
+                    relativePath: entry.parsed.relativePath,
+                    triageMapping: parseTriageLabelsConfig(path19.dirname(entry.parsed.scratchRoot)),
+                    registry: UNCONFIGURED_STATUS_REGISTRY
+                  });
+                  freshParsed.id = entry.parsed.id;
+                  const existingRuntime = entry.runtimeKey ? readScratchRuntimeFile(scratchRuntimePath(runtimeScratchDir, entry.runtimeKey)) : readScratchRuntimeFile(scratchRuntimePath(runtimeScratchDir, entry.key));
+                  const prevHash = existingRuntime?.contentHash ?? entry.meta?.contentHash;
+                  if (prevHash !== freshParsed.contentHash || entry.metaKey !== entry.key) {
+                    const bumpedRevision = (existingRuntime?.revision ?? 1) + (prevHash !== void 0 && prevHash !== freshParsed.contentHash ? 1 : 0);
+                    const nextRuntime = {
+                      ...existingRuntime ?? { version: 1, uuid: entry.parsed.id, key: entry.key },
+                      version: 1,
+                      uuid: entry.parsed.id,
+                      key: entry.key,
+                      contentHash: freshParsed.contentHash,
+                      revision: bumpedRevision,
+                      updatedAt: Date.now()
+                    };
+                    writeFileAtomic(
+                      scratchRuntimePath(runtimeScratchDir, entry.key),
+                      JSON.stringify(nextRuntime, null, 2),
+                      TASKFOLD_FILE_STORE_FILE_MODE,
+                      guard.assertHeld
+                    );
+                    if (entry.meta && entry.metaKey && entry.metaKey !== entry.key) {
+                      const migratedMeta = {
+                        ...entry.meta,
+                        key: entry.key,
+                        relativePath: entry.parsed.relativePath,
+                        contentHash: freshParsed.contentHash,
+                        updatedAt: Date.now()
+                      };
+                      writeFileAtomic(
+                        scratchMetaPath(scratchMetaDir, entry.key),
+                        JSON.stringify(migratedMeta, null, 2),
+                        TASKFOLD_FILE_STORE_FILE_MODE,
+                        guard.assertHeld
+                      );
+                      removeFileIfExists(scratchMetaPath(scratchMetaDir, entry.metaKey));
+                      if (entry.runtimeKey && entry.runtimeKey !== entry.key) {
+                        removeFileIfExists(scratchRuntimePath(runtimeScratchDir, entry.runtimeKey));
+                      }
+                    }
+                  }
+                });
+              } catch (error) {
+                if (!isTaskfoldLockConflictError(error)) {
+                  throw error;
+                }
+              }
+            }
+          }
+        }
+      }
+      return cachedVersion;
+    },
+    async listCards() {
+      if (!resolveActiveScratchRoot()) {
+        return [];
+      }
+      const registry = await resolveRegistry();
+      const scanned = scanRawEntries(registry);
+      if (!scanned || scanned.entries.length === 0) {
+        return [];
+      }
+      const boardId = resolveDefaultBoardId ? await resolveDefaultBoardId() : "default";
+      const refLookup = buildRefLookup(scanned.entries);
+      return scanned.entries.map((entry) => {
+        const card = materializeCard(entry, refLookup, boardId);
+        return { key: card.id, value: { version: 1, card } };
+      });
+    },
+    async lookupCard(cardId) {
+      if (!resolveActiveScratchRoot()) {
+        return void 0;
+      }
+      const registry = await resolveRegistry();
+      const scanned = scanRawEntries(registry);
+      if (!scanned || scanned.entries.length === 0) {
+        return void 0;
+      }
+      const entry = scanned.entries.find((item) => item.parsed.id === cardId);
+      if (!entry) {
+        return void 0;
+      }
+      const boardId = resolveDefaultBoardId ? await resolveDefaultBoardId() : "default";
+      const refLookup = buildRefLookup(scanned.entries);
+      return { version: 1, card: materializeCard(entry, refLookup, boardId) };
+    },
+    async hasCard(cardId) {
+      const scanned = scanRawEntries(UNCONFIGURED_STATUS_REGISTRY);
+      if (!scanned) return false;
+      return scanned.entries.some((item) => item.parsed.id === cardId);
+    },
+    async compareAndSwapCard(cardId, expectedRevision, value, onReject) {
+      const registry = await resolveRegistry();
+      const scanned = scanRawEntries(registry);
+      const entry = scanned?.entries.find((item) => item.parsed.id === cardId);
+      if (!entry) {
+        onReject?.("missing");
+        return false;
+      }
+      ensureInitialized();
+      const repoRoot = path19.dirname(entry.parsed.scratchRoot);
+      const triageMapping = parseTriageLabelsConfig(repoRoot);
+      try {
+        return await withTaskfoldCardLock(locksDir, cardId, entry.filePath, (guard) => {
+          const freshRaw = readFileIfExists(entry.filePath);
+          if (freshRaw === void 0) {
+            onReject?.("missing");
+            return false;
+          }
+          const freshParsed = parseScratchIssueMarkdown(freshRaw, {
+            scratchRoot: entry.parsed.scratchRoot,
+            feature: entry.parsed.feature,
+            fileName: entry.parsed.fileName,
+            relativePath: entry.parsed.relativePath,
+            triageMapping,
+            registry
+          });
+          freshParsed.id = entry.parsed.id;
+          const existingMeta = readScratchMetaFile(scratchMetaPath(scratchMetaDir, entry.key)) ?? (entry.metaKey ? readScratchMetaFile(scratchMetaPath(scratchMetaDir, entry.metaKey)) : void 0);
+          const existingRuntime = readScratchRuntimeFile(scratchRuntimePath(runtimeScratchDir, entry.key)) ?? (entry.runtimeKey ? readScratchRuntimeFile(scratchRuntimePath(runtimeScratchDir, entry.runtimeKey)) : void 0);
+          const prevHash = existingRuntime?.contentHash ?? existingMeta?.contentHash;
+          const externallyChanged = prevHash !== void 0 && prevHash !== freshParsed.contentHash;
+          const baseRevision = existingRuntime?.revision ?? 1;
+          const currentRevision = externallyChanged ? baseRevision + 1 : baseRevision;
+          if (externallyChanged) {
+            const bumpedRuntime = {
+              ...existingRuntime ?? { version: 1, uuid: cardId, key: entry.key },
+              version: 1,
+              uuid: cardId,
+              key: entry.key,
+              contentHash: freshParsed.contentHash,
+              revision: currentRevision,
+              updatedAt: Date.now()
+            };
+            writeFileAtomic(
+              scratchRuntimePath(runtimeScratchDir, entry.key),
+              JSON.stringify(bumpedRuntime, null, 2),
+              TASKFOLD_FILE_STORE_FILE_MODE,
+              guard.assertHeld
+            );
+          }
+          if (currentRevision !== expectedRevision) {
+            onReject?.("revision");
+            return false;
+          }
+          const nextCard = value.card;
+          const isReviewStatus = registry.get(nextCard.status)?.role === "review";
+          const currentStatus = existingMeta?.statusOverride ?? freshParsed.status;
+          const statusChanged = nextCard.status !== currentStatus;
+          const labelsChanged = JSON.stringify([...nextCard.labels ?? []].sort()) !== JSON.stringify([...freshParsed.labels].sort());
+          const titleChanged = nextCard.title !== freshParsed.title;
+          const notesChanged = (nextCard.notes ?? "") !== freshParsed.notes;
+          const freshComments = freshParsed.comments;
+          const nextComments = nextCard.metadata?.comments ?? [];
+          const appendedComments = nextComments.length > freshComments.length ? nextComments.slice(freshComments.length).map((comment) => ({
+            body: comment.body,
+            ...comment.createdAt ? { createdAt: comment.createdAt } : {}
+          })) : [];
+          let nextMarkdown = freshRaw;
+          const patchPayload = {
+            statusRegistry: registry,
+            triageMapping
+          };
+          let needsNativePatch = false;
+          if (titleChanged) {
+            patchPayload.title = nextCard.title;
+            needsNativePatch = true;
+          }
+          if (notesChanged) {
+            patchPayload.notes = nextCard.notes ?? "";
+            needsNativePatch = true;
+          }
+          if (statusChanged && !isReviewStatus) {
+            patchPayload.status = nextCard.status;
+            patchPayload.labels = nextCard.labels;
+            needsNativePatch = true;
+          } else if (!isReviewStatus && labelsChanged && registry.isUnstarted(nextCard.status)) {
+            patchPayload.status = nextCard.status;
+            patchPayload.labels = nextCard.labels;
+            needsNativePatch = true;
+          }
+          if (appendedComments.length > 0) {
+            patchPayload.addComments = appendedComments;
+            needsNativePatch = true;
+          }
+          if (needsNativePatch) {
+            nextMarkdown = patchScratchIssueMarkdown(freshRaw, patchPayload);
+            if (nextMarkdown !== freshRaw) {
+              writeFileAtomic(
+                entry.filePath,
+                nextMarkdown,
+                TASKFOLD_FILE_STORE_FILE_MODE,
+                guard.assertHeld
+              );
+            }
+          }
+          const finalParsed = nextMarkdown === freshRaw ? freshParsed : parseScratchIssueMarkdown(nextMarkdown, {
+            scratchRoot: entry.parsed.scratchRoot,
+            feature: entry.parsed.feature,
+            fileName: entry.parsed.fileName,
+            relativePath: entry.parsed.relativePath,
+            triageMapping,
+            registry
+          });
+          const nextRevision = Math.max(nextCard.revision, currentRevision + 1);
+          nextCard.revision = nextRevision;
+          const now = Date.now();
+          const defaultMilestone = scratchMilestoneId(entry.parsed.feature);
+          const customLinks = (nextCard.metadata?.links ?? []).filter(
+            (link) => !SIDE_EFFECT_LINK_TYPES.has(link.type)
+          );
+          const nextMeta = {
+            version: 1,
+            uuid: cardId,
+            key: entry.key,
+            scratchRoot: entry.parsed.scratchRoot,
+            relativePath: entry.parsed.relativePath,
+            feature: entry.parsed.feature,
+            ...entry.parsed.issueNumber !== void 0 ? { issueNumber: entry.parsed.issueNumber } : {},
+            contentHash: finalParsed.contentHash,
+            ...nextCard.milestoneId === void 0 ? { milestoneId: "__unassigned__" } : nextCard.milestoneId !== defaultMilestone ? { milestoneId: nextCard.milestoneId } : {},
+            ...nextCard.position !== (entry.parsed.issueNumber ?? 1) * 1e3 ? { position: nextCard.position } : {},
+            ...nextCard.priority !== "normal" ? { priority: nextCard.priority } : {},
+            ...nextCard.metadata?.archivedAt !== void 0 ? { archivedAt: nextCard.metadata.archivedAt } : {},
+            ...isReviewStatus ? { statusOverride: nextCard.status } : {},
+            ...nextCard.metadata?.questions?.length ? { questions: nextCard.metadata.questions } : {},
+            ...nextCard.delivery ? { delivery: nextCard.delivery } : {},
+            ...nextCard.metadata?.proof?.length ? { proof: nextCard.metadata.proof } : {},
+            ...nextCard.sourceReferences?.length ? { sourceReferences: nextCard.sourceReferences } : {},
+            ...customLinks.length > 0 ? { links: customLinks } : {},
+            ...nextCard.agentId ? { agentId: nextCard.agentId } : {},
+            createdAt: existingMeta?.createdAt ?? nextCard.createdAt,
+            updatedAt: now
+          };
+          const nextRuntime = {
+            version: 1,
+            uuid: cardId,
+            key: entry.key,
+            contentHash: finalParsed.contentHash,
+            revision: nextRevision,
+            updatedAt: now,
+            ...nextCard.metadata?.claim ? { claim: nextCard.metadata.claim } : {},
+            ...nextCard.execution ? { execution: nextCard.execution } : {},
+            ...nextCard.events?.length ? { events: nextCard.events } : {}
+          };
+          writeFileAtomic(
+            scratchMetaPath(scratchMetaDir, entry.key),
+            JSON.stringify(nextMeta, null, 2),
+            TASKFOLD_FILE_STORE_FILE_MODE,
+            guard.assertHeld
+          );
+          writeFileAtomic(
+            scratchRuntimePath(runtimeScratchDir, entry.key),
+            JSON.stringify(nextRuntime, null, 2),
+            TASKFOLD_FILE_STORE_FILE_MODE,
+            guard.assertHeld
+          );
+          if (entry.metaKey && entry.metaKey !== entry.key) {
+            removeFileIfExists(scratchMetaPath(scratchMetaDir, entry.metaKey));
+          }
+          if (entry.runtimeKey && entry.runtimeKey !== entry.key) {
+            removeFileIfExists(scratchRuntimePath(runtimeScratchDir, entry.runtimeKey));
+          }
+          cachedFingerprint = computeScratchDirectoryFingerprint();
+          return true;
+        });
+      } catch (error) {
+        if (isTaskfoldLockConflictError(error)) {
+          onReject?.("lock-timeout");
+          return false;
+        }
+        throw error;
+      }
+    },
+    listVirtualMilestones(boardId) {
+      const resolved = resolveActiveScratchRoot();
+      if (!resolved) return [];
+      const features = listScratchFeatures(resolved.scratchRoot);
+      return features.map((feature, index) => {
+        const overview = parseScratchFeatureOverview(path19.join(resolved.scratchRoot, feature), feature);
+        const milestone = {
+          id: scratchMilestoneId(feature),
+          boardId,
+          title: overview.title,
+          ...overview.hasSpec || overview.hasMap ? {
+            description: [
+              ...overview.hasSpec ? [`.scratch/${feature}/spec.md`] : [],
+              ...overview.hasMap ? [`.scratch/${feature}/map.md`] : []
+            ].join(" \xB7 ")
+          } : {},
+          position: (index + 1) * 1e3,
+          state: "active",
+          createdAt: overview.updatedAt,
+          updatedAt: overview.updatedAt
+        };
+        return { key: milestone.id, value: { version: 1, milestone } };
+      });
+    },
+    lookupVirtualMilestone(id, boardId) {
+      if (!isScratchVirtualMilestoneId(id)) return void 0;
+      const feature = parseScratchMilestoneFeature(id);
+      if (!feature) return void 0;
+      const resolved = resolveActiveScratchRoot();
+      if (!resolved) return void 0;
+      const featureDir = path19.join(resolved.scratchRoot, feature);
+      if (!fs15.existsSync(featureDir)) return void 0;
+      const overview = parseScratchFeatureOverview(featureDir, feature);
+      return {
+        version: 1,
+        milestone: {
+          id: scratchMilestoneId(feature),
+          boardId,
+          title: overview.title,
+          position: 1e3,
+          state: "active",
+          createdAt: overview.updatedAt,
+          updatedAt: overview.updatedAt
+        }
+      };
+    }
+  };
+}
+
 // ../core/src/file-store.ts
 init_file_store_paths();
 init_file_store_format();
@@ -7507,101 +8919,268 @@ function createTaskfoldFileStores(options) {
     dataDir: resolveTaskfoldMainCheckoutPath(options.dataDir),
     ...options.pluginDir === void 0 ? {} : { pluginDir: options.pluginDir }
   });
-  const projectRoot = path17.basename(layout.dataDir) === ".taskfold" ? path17.dirname(layout.dataDir) : layout.dataDir;
+  const projectRoot = path20.basename(layout.dataDir) === ".taskfold" ? path20.dirname(layout.dataDir) : layout.dataDir;
   const canWrite = () => isTaskfoldFormatWritable(layout.configPath);
   const assertWritable = () => assertTaskfoldFormatWritable(layout.configPath);
+  const isDataDirPresent = () => fs16.existsSync(layout.configPath);
+  let initialized = false;
+  const ensureInitialized = () => {
+    assertWritable();
+    if (!initialized || !isDataDirPresent()) {
+      ensureTaskfoldDataDirectories(layout);
+      ensureTaskfoldFormatVersion(layout.configPath);
+      initialized = true;
+    }
+  };
   const writableAtOpen = canWrite();
-  if (writableAtOpen) {
-    ensureTaskfoldDataDirectories(layout);
-    ensureTaskfoldFormatVersion(layout.configPath);
+  if (writableAtOpen && options.lazyInit !== true) {
+    ensureInitialized();
   }
   ensureTaskfoldPluginDirectories(layout);
   const cardCodec = withProjectPaths(options.cardCodec ?? createMarkdownCardCodec(), projectRoot);
   const milestoneCodec = options.milestoneCodec ?? createMarkdownMilestoneCodec();
-  const externalChangeReconciler = createTaskfoldExternalChangeReconciler({
-    cardsDir: layout.cardsDir,
-    runtimeCardsDir: layout.runtimeCardsDir,
-    locksDir: layout.locksDir,
-    codec: cardCodec,
-    canWrite
-  });
-  const formatUpgradeOptions = { configPath: layout.configPath, locksDir: layout.locksDir };
-  const cards = rejectWritesUnlessFormatWritable(
-    assertWritable,
-    upgradeFormatForQuestionWrites(
-      formatUpgradeOptions,
-      upgradeFormatForStatusModelWrites(
-        formatUpgradeOptions,
-        createTaskfoldFileCardStore({
-          cardsDir: layout.cardsDir,
-          archiveCardsDir: layout.archiveCardsDir,
-          attachmentsDir: layout.attachmentsDir,
-          codec: cardCodec,
-          locksDir: layout.locksDir,
-          runtimeCardsDir: layout.runtimeCardsDir
-        })
-      )
-    )
-  );
-  const boards = layout.projectsJsonPath === void 0 ? createProcessLocalStore() : createTaskfoldFileBoardStore({ projectsJsonPath: layout.projectsJsonPath });
-  const milestones = rejectWritesUnlessFormatWritable(assertWritable, createTaskfoldFileMilestoneStore({
-    milestonesDir: layout.milestonesDir,
-    configPath: layout.configPath,
-    codec: milestoneCodec,
-    locksDir: layout.locksDir
-  }));
-  const documents = rejectWritesUnlessFormatWritable(
-    assertWritable,
-    createTaskfoldFileDocumentStore({ documentsDir: layout.documentsDir, projectRoot })
-  );
-  const subscriptions = layout.subscriptionsDir === void 0 ? createProcessLocalStore() : createTaskfoldFileSubscriptionStore({ subscriptionsDir: layout.subscriptionsDir });
-  const attachments = rejectWritesUnlessFormatWritable(assertWritable, createTaskfoldFileAttachmentStore({
-    attachmentsDir: layout.attachmentsDir,
-    cardsDir: layout.cardsDir,
-    cardCodec
-  }));
-  const cardImages = createTaskfoldFileCardImageStore({
-    attachmentsDir: layout.attachmentsDir,
-    locksDir: layout.locksDir,
-    configPath: layout.configPath
-  });
   const statusConfigStore = createTaskfoldFileStatusConfigStore({
     configPath: layout.configPath,
     locksDir: layout.locksDir
   });
   const statusConfig = {
     scope: "project",
-    read: async () => statusConfigStore.read(),
-    write: async (_boardId, definitions) => await statusConfigStore.write(definitions),
-    backup: async (_boardId, label) => await statusConfigStore.backup(label)
+    read: async () => isDataDirPresent() ? statusConfigStore.read() : void 0,
+    write: async (_boardId, definitions) => {
+      ensureInitialized();
+      return await statusConfigStore.write(definitions);
+    },
+    backup: async (_boardId, label) => {
+      ensureInitialized();
+      return await statusConfigStore.backup(label);
+    }
   };
-  const changeEpoch = ensureFileChangeEpoch(layout.changesLogPath, layout.locksDir, writableAtOpen);
+  const externalChangeReconciler = createTaskfoldExternalChangeReconciler({
+    cardsDir: layout.cardsDir,
+    runtimeCardsDir: layout.runtimeCardsDir,
+    locksDir: layout.locksDir,
+    codec: cardCodec,
+    canWrite: () => canWrite() && isDataDirPresent()
+  });
+  const formatUpgradeOptions = { configPath: layout.configPath, locksDir: layout.locksDir };
+  const nativeCardStore = createTaskfoldFileCardStore({
+    cardsDir: layout.cardsDir,
+    archiveCardsDir: layout.archiveCardsDir,
+    attachmentsDir: layout.attachmentsDir,
+    codec: cardCodec,
+    locksDir: layout.locksDir,
+    runtimeCardsDir: layout.runtimeCardsDir
+  });
+  const boards = layout.projectsJsonPath === void 0 ? createProcessLocalStore() : createTaskfoldFileBoardStore({ projectsJsonPath: layout.projectsJsonPath });
+  const resolvePrimaryBoardId = async () => {
+    const boardEntries = await boards.entries();
+    if (boardEntries.length > 0) {
+      return boardEntries[0].key;
+    }
+    const counts = /* @__PURE__ */ new Map();
+    let cardFiles;
+    try {
+      cardFiles = fs16.readdirSync(layout.cardsDir, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).map((entry) => entry.name);
+    } catch {
+      cardFiles = [];
+    }
+    for (const fileName of cardFiles) {
+      try {
+        const raw = fs16.readFileSync(path20.join(layout.cardsDir, fileName), "utf8");
+        const block = /<!-- SECTION:TASKFOLD:BEGIN -->\s*([\s\S]*?)\s*<!-- SECTION:TASKFOLD:END -->/.exec(
+          raw
+        );
+        if (!block) continue;
+        const parsed = JSON.parse(block[1]);
+        const id = parsed.metadata?.automation?.boardId;
+        if (id) {
+          counts.set(id, (counts.get(id) ?? 0) + 1);
+        }
+      } catch {
+      }
+    }
+    let primary = "default";
+    let maxCount = 0;
+    for (const [id, count] of counts) {
+      if (count > maxCount) {
+        primary = id;
+        maxCount = count;
+      }
+    }
+    return primary;
+  };
+  const scratchStore = createTaskfoldScratchStore({
+    dataDir: layout.dataDir,
+    projectRoot,
+    workspacePath: options.workspacePath,
+    scratchMetaDir: layout.scratchMetaDir,
+    runtimeScratchDir: layout.runtimeScratchDir,
+    locksDir: layout.locksDir,
+    configPath: layout.configPath,
+    statusConfig,
+    isDataDirPresent,
+    ensureInitialized,
+    canWrite,
+    resolveDefaultBoardId: resolvePrimaryBoardId
+  });
+  const dualSourceCards = {
+    async register(key, value) {
+      if (await scratchStore.hasCard(key)) {
+        const current = await scratchStore.lookupCard(key);
+        const targetRev = current?.card.revision ?? value.card.revision;
+        await scratchStore.compareAndSwapCard(key, targetRev, value);
+        return;
+      }
+      await nativeCardStore.register(key, value);
+    },
+    async lookup(key) {
+      const fromScratch = await scratchStore.lookupCard(key);
+      if (fromScratch) return fromScratch;
+      return await nativeCardStore.lookup(key);
+    },
+    async delete(key) {
+      if (await scratchStore.hasCard(key)) {
+        return false;
+      }
+      return await nativeCardStore.delete(key);
+    },
+    async entries() {
+      const scratchList = scratchStore.resolveActiveScratchRoot() ? await scratchStore.listCards() : [];
+      const nativeEntries = await nativeCardStore.entries();
+      if (scratchList.length === 0) {
+        return nativeEntries;
+      }
+      const seen = new Set(scratchList.map((entry) => entry.key));
+      return [
+        ...scratchList,
+        ...nativeEntries.filter((entry) => !seen.has(entry.key))
+      ];
+    },
+    async compareAndSwap(key, expectedRevision, value, onReject) {
+      if (await scratchStore.hasCard(key)) {
+        return await scratchStore.compareAndSwapCard(key, expectedRevision, value, onReject);
+      }
+      return await nativeCardStore.compareAndSwap(key, expectedRevision, value, onReject);
+    },
+    registerIfAbsent: async (key, value) => {
+      if (await scratchStore.hasCard(key)) {
+        return false;
+      }
+      return await nativeCardStore.registerIfAbsent(key, value);
+    }
+  };
+  const cards = rejectWritesUnlessFormatWritable(
+    assertWritable,
+    upgradeFormatForQuestionWrites(
+      formatUpgradeOptions,
+      upgradeFormatForStatusModelWrites(formatUpgradeOptions, dualSourceCards)
+    ),
+    ensureInitialized
+  );
+  const nativeMilestones = rejectWritesUnlessFormatWritable(
+    assertWritable,
+    createTaskfoldFileMilestoneStore({
+      milestonesDir: layout.milestonesDir,
+      configPath: layout.configPath,
+      codec: milestoneCodec,
+      locksDir: layout.locksDir
+    }),
+    ensureInitialized
+  );
+  const milestones = {
+    async register(key, value) {
+      if (isScratchVirtualMilestoneId(key)) {
+        throw new Error("Virtual .scratch feature milestones are read-only and managed by .scratch/ files.");
+      }
+      await nativeMilestones.register(key, value);
+    },
+    async lookup(key) {
+      if (isScratchVirtualMilestoneId(key)) {
+        return scratchStore.lookupVirtualMilestone(key, await resolvePrimaryBoardId());
+      }
+      return await nativeMilestones.lookup(key);
+    },
+    async delete(key) {
+      if (isScratchVirtualMilestoneId(key)) {
+        throw new Error("Virtual .scratch feature milestones are read-only and managed by .scratch/ files.");
+      }
+      return await nativeMilestones.delete(key);
+    },
+    async entries() {
+      const [nativeList, boardId] = await Promise.all([
+        nativeMilestones.entries(),
+        resolvePrimaryBoardId()
+      ]);
+      const virtualList = scratchStore.listVirtualMilestones(boardId);
+      const seen = new Set(nativeList.map((item) => item.key));
+      return [
+        ...nativeList,
+        ...virtualList.filter((item) => !seen.has(item.key))
+      ];
+    },
+    compareAndSwap: nativeMilestones.compareAndSwap
+  };
+  const documents = rejectWritesUnlessFormatWritable(
+    assertWritable,
+    createTaskfoldFileDocumentStore({ documentsDir: layout.documentsDir, projectRoot }),
+    ensureInitialized
+  );
+  const subscriptions = layout.subscriptionsDir === void 0 ? createProcessLocalStore() : createTaskfoldFileSubscriptionStore({ subscriptionsDir: layout.subscriptionsDir });
+  const attachments = rejectWritesUnlessFormatWritable(
+    assertWritable,
+    createTaskfoldFileAttachmentStore({
+      attachmentsDir: layout.attachmentsDir,
+      cardsDir: layout.cardsDir,
+      cardCodec
+    }),
+    ensureInitialized
+  );
+  const cardImages = createTaskfoldFileCardImageStore({
+    attachmentsDir: layout.attachmentsDir,
+    locksDir: layout.locksDir,
+    configPath: layout.configPath
+  });
+  const cardImagesWithInit = {
+    ...cardImages,
+    put: async (cardId, extension, bytes) => {
+      ensureInitialized();
+      return await cardImages.put(cardId, extension, bytes);
+    }
+  };
+  const combinedDataVersion = () => externalChangeReconciler.dataVersion() + scratchStore.dataVersion();
+  const changeEpoch = ensureFileChangeEpoch(
+    layout.changesLogPath,
+    layout.locksDir,
+    writableAtOpen && (options.lazyInit !== true || isDataDirPresent())
+  );
   const changeSource = createTaskfoldFileChangeSource({
     changesLogPath: layout.changesLogPath,
     locksDir: layout.locksDir,
-    dataVersion: externalChangeReconciler.dataVersion,
-    canWrite
+    dataVersion: combinedDataVersion,
+    canWrite,
+    canWriteLog: () => canWrite() && isDataDirPresent()
   });
   return {
+    dataDir: layout.dataDir,
+    workspaceRoot: options.workspacePath ? path20.resolve(options.workspacePath) : projectRoot,
+    isDataDirPresent,
+    ensureInitialized,
+    scratchRoot: () => scratchStore.resolveActiveScratchRoot()?.scratchRoot,
     cards,
     boards,
     milestones,
     documents,
     subscriptions,
     attachments,
-    cardImages,
+    cardImages: cardImagesWithInit,
     statusConfig,
-    dataVersion: externalChangeReconciler.dataVersion,
+    dataVersion: combinedDataVersion,
     changeEpoch,
     reserveChangeRevisions: (count) => {
-      assertWritable();
+      ensureInitialized();
       return reserveFileChangeRevisions(layout.changesLogPath, count, layout.locksDir);
     },
     changeSource,
-    // Nothing to release: this backend holds no open file descriptors or watchers
-    // between calls (every read/write in this skeleton opens and closes its own fd).
-    // Kept for shape parity with createTaskfoldSqliteStores, and as the seam a future
-    // fs.watch-based R3/R4 detector would close.
     close: () => {
     }
   };
@@ -7622,25 +9201,29 @@ function createProcessLocalStore() {
     compareAndSwap: unsupportedTaskfoldCompareAndSwap
   };
 }
-function rejectWritesUnlessFormatWritable(assertWritable, store) {
+function rejectWritesUnlessFormatWritable(assertWritable, store, beforeWrite) {
   return {
     register: async (key, value) => {
       assertWritable();
+      beforeWrite?.();
       await store.register(key, value);
     },
     lookup: async (key) => await store.lookup(key),
     delete: async (key) => {
       assertWritable();
+      beforeWrite?.();
       return await store.delete(key);
     },
     entries: async () => await store.entries(),
     compareAndSwap: async (key, expectedRevision, value, onReject) => {
       assertWritable();
+      beforeWrite?.();
       return await store.compareAndSwap(key, expectedRevision, value, onReject);
     },
     ...store.registerIfAbsent ? {
       registerIfAbsent: async (key, value) => {
         assertWritable();
+        beforeWrite?.();
         return await store.registerIfAbsent(key, value);
       }
     } : {}
@@ -7662,7 +9245,8 @@ import { resolveDefaultAgentId as resolveDefaultAgentId2 } from "openclaw/plugin
 // ../core/src/store-core.ts
 init_card_phase();
 init_status_registry();
-import { createHash as createHash3, randomUUID as randomUUID8 } from "node:crypto";
+import { createHash as createHash5, randomUUID as randomUUID8 } from "node:crypto";
+import path21 from "node:path";
 
 // ../core/src/store-automation.ts
 init_store_normalizers();
@@ -8623,7 +10207,7 @@ function stampCardRevisions(store) {
   };
 }
 function sessionCaptureCardId(sessionKey) {
-  const digest = createHash3("sha256").update("openclaw.taskfold.session-capture.v1\0").update(sessionKey).digest();
+  const digest = createHash5("sha256").update("openclaw.taskfold.session-capture.v1\0").update(sessionKey).digest();
   digest.writeUInt8(digest.readUInt8(6) & 15 | 128, 6);
   digest.writeUInt8(digest.readUInt8(8) & 63 | 128, 8);
   const hex = digest.toString("hex", 0, 16);
@@ -8643,6 +10227,8 @@ var TaskfoldCoreStore = class {
   cardImageStore;
   /** 项目的状态定义；没有（内存 store 等）时所有项目用过渡默认集。 */
   statusConfig;
+  workspaceRoot;
+  isDataDirPresent;
   statusContext;
   linkContext;
   constructor(store, stores = {}) {
@@ -8667,6 +10253,8 @@ var TaskfoldCoreStore = class {
     this.attachmentStore = stores.attachments ?? store;
     this.cardImageStore = stores.cardImages;
     this.statusConfig = stores.statusConfig;
+    this.isDataDirPresent = stores.isDataDirPresent;
+    this.workspaceRoot = stores.workspaceRoot ?? (stores.dataDir ? path21.basename(stores.dataDir) === ".taskfold" ? path21.dirname(stores.dataDir) : stores.dataDir : void 0);
     this.statusContext = {
       statusConfig: this.statusConfig,
       list: async (options) => await this.list(options),
@@ -10120,7 +11708,7 @@ async function assertRestrictedTaskfoldTarget(params) {
 }
 
 // src/backend/src/dispatcher.ts
-import path18 from "node:path";
+import path22 from "node:path";
 import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import { isFutureDateTimestampMs as isFutureDateTimestampMs2 } from "openclaw/plugin-sdk/number-runtime";
 import { canonicalPathFromExistingAncestor as canonicalPathFromExistingAncestor3 } from "openclaw/plugin-sdk/security-runtime";
@@ -10349,7 +11937,7 @@ async function materializeWorkspace(params) {
   }
   const sourcePath = workspace.sourcePath ?? workspace.path;
   const sourceBranch = workspace.sourcePath ? workspace.sourceBranch : workspace.branch;
-  if (!sourcePath || !path18.isAbsolute(sourcePath)) {
+  if (!sourcePath || !path22.isAbsolute(sourcePath)) {
     throw new Error("worktree workspace path must be an absolute git checkout path");
   }
   const canonicalSourcePath = await assertTaskfoldWorkspaceSourceAccess(
@@ -10746,9 +12334,9 @@ function readOptionalString(value, maxLength = 4e3) {
 function activeExecution(card) {
   return card.execution?.status === "running" || Boolean(card.metadata?.attempts?.some((attempt) => attempt.status === "running"));
 }
-async function gitCheckout(path22) {
+async function gitCheckout(path26) {
   try {
-    const { stdout } = await execFileAsync("git", ["-C", path22, "rev-parse", "--show-toplevel"], {
+    const { stdout } = await execFileAsync("git", ["-C", path26, "rev-parse", "--show-toplevel"], {
       encoding: "utf8",
       maxBuffer: 16 * 1024
     });
@@ -11718,13 +13306,13 @@ function createTaskfoldDeliveryCache(options = {}) {
 // ../core/src/project-document-reader.ts
 init_card_image_ref();
 init_workspace_path();
-import { createHash as createHash4, randomUUID as randomUUID9 } from "node:crypto";
-import fs13 from "node:fs/promises";
-import path19 from "node:path";
+import { createHash as createHash6, randomUUID as randomUUID9 } from "node:crypto";
+import fs17 from "node:fs/promises";
+import path23 from "node:path";
 var MAX_PROJECT_DOCUMENT_BYTES = 1024 * 1024;
 var MARKDOWN_EXTENSIONS = /* @__PURE__ */ new Set([".md", ".markdown"]);
 function documentRevision(bytes) {
-  return createHash4("sha256").update(bytes).digest("hex");
+  return createHash6("sha256").update(bytes).digest("hex");
 }
 function decodeUtf8(bytes) {
   let content;
@@ -11755,11 +13343,11 @@ function assertMarkdownPath(document) {
   if (document.type !== "path" || !document.target) {
     throw new Error("only Markdown documents and Markdown file paths can be previewed.");
   }
-  const fileName = path19.basename(document.target).toLowerCase();
+  const fileName = path23.basename(document.target).toLowerCase();
   if (fileName === ".env" || fileName.startsWith(".env.")) {
     throw new Error("environment files cannot be previewed as project documents.");
   }
-  if (!MARKDOWN_EXTENSIONS.has(path19.extname(document.target).toLowerCase())) {
+  if (!MARKDOWN_EXTENSIONS.has(path23.extname(document.target).toLowerCase())) {
     throw new Error("project document paths must reference a Markdown file.");
   }
   return document.target;
@@ -11767,17 +13355,17 @@ function assertMarkdownPath(document) {
 async function resolveProjectDocumentFile(params) {
   const rawTarget = assertMarkdownPath(params.document);
   const projectRoot = typeof params.projectRoot === "string" ? params.projectRoot.trim() : "";
-  const target = !path19.isAbsolute(rawTarget) && !isAbsoluteWorkspacePath(rawTarget) && projectRoot ? path19.resolve(projectRoot, rawTarget) : rawTarget;
+  const target = !path23.isAbsolute(rawTarget) && !isAbsoluteWorkspacePath(rawTarget) && projectRoot ? path23.resolve(projectRoot, rawTarget) : rawTarget;
   let resolvedPath;
   try {
-    resolvedPath = await fs13.realpath(target);
+    resolvedPath = await fs17.realpath(target);
   } catch {
     throw new Error("project document file does not exist.");
   }
   await params.assertPathAllowed(resolvedPath);
   let stat2;
   try {
-    stat2 = await fs13.stat(resolvedPath);
+    stat2 = await fs17.stat(resolvedPath);
   } catch {
     throw new Error("project document file cannot be read.");
   }
@@ -11789,7 +13377,7 @@ async function resolveProjectDocumentFile(params) {
   }
   let bytes;
   try {
-    bytes = await fs13.readFile(resolvedPath);
+    bytes = await fs17.readFile(resolvedPath);
   } catch {
     throw new Error("project document file cannot be read.");
   }
@@ -11825,24 +13413,24 @@ async function writeTaskfoldProjectDocumentPath(params) {
   if (documentRevision(current.bytes) !== params.expectedRevision) {
     throw new Error("project document changed on disk; reload it before saving.");
   }
-  const directory = path19.dirname(current.path);
-  const temporaryPath = path19.join(
+  const directory = path23.dirname(current.path);
+  const temporaryPath = path23.join(
     directory,
-    `.${path19.basename(current.path)}.taskfold-${randomUUID9()}.tmp`
+    `.${path23.basename(current.path)}.taskfold-${randomUUID9()}.tmp`
   );
   const originalMode = Number(current.stat.mode) & 4095;
   try {
-    const handle = await fs13.open(temporaryPath, "wx", originalMode);
+    const handle = await fs17.open(temporaryPath, "wx", originalMode);
     try {
       await handle.writeFile(content);
       await handle.sync();
     } finally {
       await handle.close();
     }
-    await fs13.chmod(temporaryPath, originalMode);
-    await fs13.rename(temporaryPath, current.path);
+    await fs17.chmod(temporaryPath, originalMode);
+    await fs17.rename(temporaryPath, current.path);
   } catch (error) {
-    await fs13.rm(temporaryPath, { force: true }).catch(() => void 0);
+    await fs17.rm(temporaryPath, { force: true }).catch(() => void 0);
     throw error;
   }
   return await readTaskfoldProjectDocument({
@@ -11853,7 +13441,7 @@ async function writeTaskfoldProjectDocumentPath(params) {
 }
 var MAX_DOCUMENT_IMAGE_BYTES = 16 * 1024 * 1024;
 function documentAssetsDirName(documentFile) {
-  const base = path19.basename(documentFile, path19.extname(documentFile));
+  const base = path23.basename(documentFile, path23.extname(documentFile));
   return `${base}.assets`;
 }
 function encodeRefSegment(segment) {
@@ -11876,26 +13464,26 @@ async function readTaskfoldProjectDocumentAsset(params) {
     throw new Error("invalid document image reference.");
   }
   const document = await resolveProjectDocumentFile(params);
-  const target = path19.resolve(path19.dirname(document.path), relative);
+  const target = path23.resolve(path23.dirname(document.path), relative);
   let resolvedPath;
   try {
-    resolvedPath = await fs13.realpath(target);
+    resolvedPath = await fs17.realpath(target);
   } catch {
     throw new Error("document image does not exist.");
   }
   await params.assertPathAllowed(resolvedPath);
-  const mimeType = taskfoldCardImageMimeType(path19.extname(resolvedPath).slice(1));
+  const mimeType = taskfoldCardImageMimeType(path23.extname(resolvedPath).slice(1));
   if (!mimeType) {
     throw new Error("invalid document image reference.");
   }
-  const stat2 = await fs13.stat(resolvedPath);
+  const stat2 = await fs17.stat(resolvedPath);
   if (!stat2.isFile()) {
     throw new Error("document image must be a regular file.");
   }
   if (stat2.size > MAX_DOCUMENT_IMAGE_BYTES) {
     throw new Error("document image exceeds the size limit.");
   }
-  return { mimeType, contentBase64: (await fs13.readFile(resolvedPath)).toString("base64") };
+  return { mimeType, contentBase64: (await fs17.readFile(resolvedPath)).toString("base64") };
 }
 async function writeTaskfoldProjectDocumentAsset(params) {
   if (params.document.type !== "path") {
@@ -11916,16 +13504,16 @@ async function writeTaskfoldProjectDocumentAsset(params) {
     throw new Error("document image must be png, jpeg, gif, webp, avif or bmp.");
   }
   const document = await resolveProjectDocumentFile(params);
-  const directory = path19.dirname(document.path);
+  const directory = path23.dirname(document.path);
   const assetsDirName = documentAssetsDirName(document.path);
-  const assetsDir = path19.join(directory, assetsDirName);
-  const existing = await fs13.lstat(assetsDir).catch(() => void 0);
+  const assetsDir = path23.join(directory, assetsDirName);
+  const existing = await fs17.lstat(assetsDir).catch(() => void 0);
   if (existing && (existing.isSymbolicLink() || !existing.isDirectory())) {
     throw new Error(`${assetsDirName} must be a regular directory.`);
   }
-  await fs13.mkdir(assetsDir, { recursive: true });
+  await fs17.mkdir(assetsDir, { recursive: true });
   const name = `img-${Date.now().toString(36)}-${randomUUID9().slice(0, 6)}.${extension}`;
-  await fs13.writeFile(path19.join(assetsDir, name), bytes, { flag: "wx", mode: 420 });
+  await fs17.writeFile(path23.join(assetsDir, name), bytes, { flag: "wx", mode: 420 });
   return {
     ref: `${encodeRefSegment(assetsDirName)}/${name}`,
     name,
@@ -13621,8 +15209,8 @@ function registerTaskfoldCommand(params) {
 
 // src/backend/src/project-routed-stores.ts
 init_file_store_atomic();
-import fs14 from "node:fs";
-import path20 from "node:path";
+import fs18 from "node:fs";
+import path24 from "node:path";
 init_file_store_paths();
 init_file_store_card_images();
 
@@ -13696,7 +15284,7 @@ var TaskfoldAggregatedChangeSource = class {
 // src/backend/src/project-routed-stores.ts
 var BOARD_DIR_NAME = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 function taskfoldPluginProjectDataDir(pluginDir, boardId) {
-  return path20.join(pluginDir, "projects", boardId);
+  return path24.join(pluginDir, "projects", boardId);
 }
 function taskfoldProjectDataDir(pluginDir, boardId, board) {
   const workspace = board?.defaultWorkspace;
@@ -13705,16 +15293,16 @@ function taskfoldProjectDataDir(pluginDir, boardId, board) {
   }
   return taskfoldPluginProjectDataDir(pluginDir, boardId);
 }
-function isDirectory(target) {
+function isDirectory2(target) {
   try {
-    return fs14.statSync(target).isDirectory();
+    return fs18.statSync(target).isDirectory();
   } catch {
     return false;
   }
 }
 function listDirectoryNames(dir) {
   try {
-    return fs14.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    return fs18.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   } catch {
     return [];
   }
@@ -13723,9 +15311,9 @@ function cardBoardId2(value) {
   return value.card.metadata?.automation?.boardId ?? "default";
 }
 function createTaskfoldProjectRoutedStores(options) {
-  const pluginDir = path20.resolve(options.pluginDir);
+  const pluginDir = path24.resolve(options.pluginDir);
   const warn = options.warn ?? ((message) => console.warn(message));
-  const projectsRootDir = path20.join(pluginDir, "projects");
+  const projectsRootDir = path24.join(pluginDir, "projects");
   const pluginLayout = resolveTaskfoldFileStoreLayout({ dataDir: projectsRootDir, pluginDir });
   const ensurePluginDir = () => ensureTaskfoldPluginDirectories(pluginLayout);
   const rawBoards = createTaskfoldFileBoardStore({ projectsJsonPath: pluginLayout.projectsJsonPath });
@@ -13755,7 +15343,7 @@ function createTaskfoldProjectRoutedStores(options) {
     }
     for (const name of listDirectoryNames(projectsRootDir)) {
       if (BOARD_DIR_NAME.test(name)) {
-        dirs.add(path20.join(projectsRootDir, name));
+        dirs.add(path24.join(projectsRootDir, name));
       }
     }
     return [...dirs];
@@ -13765,10 +15353,10 @@ function createTaskfoldProjectRoutedStores(options) {
     if (existing) {
       return existing;
     }
-    if (!create && !isDirectory(dataDir)) {
+    if (!create && !isDirectory2(dataDir)) {
       return void 0;
     }
-    if (dataDir.startsWith(`${projectsRootDir}${path20.sep}`)) {
+    if (dataDir.startsWith(`${projectsRootDir}${path24.sep}`)) {
       ensurePluginDir();
     }
     const stores = createTaskfoldFileStores({ dataDir });
@@ -13855,9 +15443,9 @@ function createTaskfoldProjectRoutedStores(options) {
   function copyAttachmentBlobs(card, from, to) {
     copyTaskfoldCardImageDir(from.attachmentsDir, to.attachmentsDir, card.id);
     for (const attachment of card.metadata?.attachments ?? []) {
-      const target = path20.join(to.attachmentsDir, attachment.id);
-      const content = readBufferIfExists(path20.join(from.attachmentsDir, attachment.id));
-      if (content !== void 0 && !fs14.existsSync(target)) {
+      const target = path24.join(to.attachmentsDir, attachment.id);
+      const content = readBufferIfExists(path24.join(from.attachmentsDir, attachment.id));
+      if (content !== void 0 && !fs18.existsSync(target)) {
         writeFileAtomic(target, content);
       }
     }
@@ -15975,9 +17563,9 @@ var TaskfoldNotificationStore = class extends TaskfoldWorkflowStore {
 };
 
 // ../core/src/project-document-discovery.ts
-import { createHash as createHash5 } from "node:crypto";
-import fs15 from "node:fs/promises";
-import path21 from "node:path";
+import { createHash as createHash7 } from "node:crypto";
+import fs19 from "node:fs/promises";
+import path25 from "node:path";
 var MAX_DISCOVERED_DOCUMENTS = 500;
 var MARKDOWN_EXTENSIONS2 = /* @__PURE__ */ new Set([".md", ".markdown"]);
 var TOP_LEVEL_AI_INSTRUCTION_NAMES = /* @__PURE__ */ new Set(["agents.md", "claude.md"]);
@@ -15997,19 +17585,24 @@ var EXTRA_DOCUMENT_PATHS = [
   ".claude/skills/deploy-test/SKILL.md",
   ".claude/skills/deploy-prod/SKILL.md"
 ];
+var MATTPOCOCK_DOC_DIRECTORIES = [
+  "docs/adr",
+  "docs/agents",
+  ".out-of-scope"
+];
 function isPathInside2(root, candidate) {
-  const relative = path21.relative(root, candidate);
-  return relative === "" || !relative.startsWith(`..${path21.sep}`) && relative !== "..";
+  const relative = path25.relative(root, candidate);
+  return relative === "" || !relative.startsWith(`..${path25.sep}`) && relative !== "..";
 }
 function normalizedRelativePath(root, target) {
-  return path21.relative(root, target).split(path21.sep).join("/");
+  return path25.relative(root, target).split(path25.sep).join("/");
 }
 function isMarkdownPath(relativePath) {
-  return MARKDOWN_EXTENSIONS2.has(path21.extname(relativePath).toLocaleLowerCase());
+  return MARKDOWN_EXTENSIONS2.has(path25.extname(relativePath).toLocaleLowerCase());
 }
 function sourceForDocument(relativePath) {
   const normalized = relativePath.toLocaleLowerCase();
-  if (normalized === ".github/copilot-instructions.md" || normalized === ".claude/skills/deploy-test/skill.md" || normalized === ".claude/skills/deploy-prod/skill.md" || /^(?:[^/]+\/)?(?:agents|claude)\.md$/.test(normalized)) {
+  if (normalized === ".github/copilot-instructions.md" || normalized === ".claude/skills/deploy-test/skill.md" || normalized === ".claude/skills/deploy-prod/skill.md" || /^docs\/agents\/[^/]+\.(?:md|markdown)$/.test(normalized) || /^(?:[^/]+\/)?(?:agents|claude)\.md$/.test(normalized)) {
     return "ai_system";
   }
   return "project";
@@ -16026,14 +17619,19 @@ function candidateKey(relativePath, source) {
     const normalized = relativePath.toLocaleLowerCase().replace(/\.(?:md|markdown)$/i, "").replace(/[\\/]+/g, ".").replace(/[^a-z0-9._-]/g, "-").replace(/^\.+/, "");
     return `ai.${normalized}`;
   }
-  return `file.${createHash5("sha256").update(relativePath).digest("hex").slice(0, 24)}`;
+  return `file.${createHash7("sha256").update(relativePath).digest("hex").slice(0, 24)}`;
 }
 function candidateTitle(relativePath) {
-  return path21.basename(relativePath).replace(/\.(?:md|markdown)$/i, "");
+  const normalized = relativePath.split(path25.sep).join("/");
+  const scratchMatch = /^\.scratch\/([^/]+)\/(spec|map)\.(?:md|markdown)$/i.exec(normalized);
+  if (scratchMatch) {
+    return `${scratchMatch[1]} \xB7 ${scratchMatch[2]}`;
+  }
+  return path25.basename(relativePath).replace(/\.(?:md|markdown)$/i, "");
 }
 async function directoryEntries(directory) {
   try {
-    return await fs15.readdir(directory, { encoding: "utf8", withFileTypes: true });
+    return await fs19.readdir(directory, { encoding: "utf8", withFileTypes: true });
   } catch {
     return [];
   }
@@ -16042,10 +17640,10 @@ async function addCandidate(params) {
   if (params.results.length >= MAX_DISCOVERED_DOCUMENTS || !isMarkdownPath(params.relativePath)) {
     return;
   }
-  const candidatePath = path21.join(params.root, params.relativePath);
+  const candidatePath = path25.join(params.root, params.relativePath);
   let target;
   try {
-    target = await fs15.realpath(candidatePath);
+    target = await fs19.realpath(candidatePath);
   } catch {
     return;
   }
@@ -16054,7 +17652,7 @@ async function addCandidate(params) {
   }
   let stat2;
   try {
-    stat2 = await fs15.stat(target);
+    stat2 = await fs19.stat(target);
   } catch {
     return;
   }
@@ -16075,12 +17673,12 @@ async function addCandidate(params) {
   params.targets.add(target);
 }
 async function addDirectoryMarkdownFiles(params) {
-  const directory = path21.join(params.root, params.relativeDirectory);
+  const directory = path25.join(params.root, params.relativeDirectory);
   const entries = await directoryEntries(directory);
   for (const entry of entries.filter((entry2) => entry2.isFile() && isMarkdownPath(entry2.name)).toSorted((left, right) => left.name.localeCompare(right.name))) {
     await addCandidate({
       ...params,
-      relativePath: path21.join(params.relativeDirectory, entry.name)
+      relativePath: path25.join(params.relativeDirectory, entry.name)
     });
   }
 }
@@ -16089,13 +17687,13 @@ async function addTopLevelModuleAiInstructions(params) {
   for (const entry of entries.filter(
     (entry2) => entry2.isDirectory() && !entry2.isSymbolicLink() && !entry2.name.startsWith(".") && !EXCLUDED_TOP_LEVEL_AI_INSTRUCTION_DIRECTORIES.has(entry2.name)
   ).toSorted((left, right) => left.name.localeCompare(right.name))) {
-    const moduleEntries = await directoryEntries(path21.join(params.root, entry.name));
+    const moduleEntries = await directoryEntries(path25.join(params.root, entry.name));
     for (const instruction of moduleEntries.filter(
       (moduleEntry) => moduleEntry.isFile() && TOP_LEVEL_AI_INSTRUCTION_NAMES.has(moduleEntry.name.toLocaleLowerCase())
     ).toSorted((left, right) => left.name.localeCompare(right.name))) {
       await addCandidate({
         ...params,
-        relativePath: path21.join(entry.name, instruction.name)
+        relativePath: path25.join(entry.name, instruction.name)
       });
     }
   }
@@ -16103,13 +17701,13 @@ async function addTopLevelModuleAiInstructions(params) {
 async function resolveTaskfoldProjectDocumentWorkspacePath(workspacePath) {
   let root;
   try {
-    root = await fs15.realpath(workspacePath);
+    root = await fs19.realpath(workspacePath);
   } catch {
     throw new Error("project default workspace does not exist.");
   }
   let rootStat;
   try {
-    rootStat = await fs15.stat(root);
+    rootStat = await fs19.stat(root);
   } catch {
     throw new Error("project default workspace cannot be read.");
   }
@@ -16119,11 +17717,11 @@ async function resolveTaskfoldProjectDocumentWorkspacePath(workspacePath) {
   return root;
 }
 function isTaskfoldProjectDocumentDiscoveryPath(workspaceRoot, target) {
-  if (!target || !path21.isAbsolute(target)) {
+  if (!target || !path25.isAbsolute(target)) {
     return false;
   }
-  const root = path21.resolve(workspaceRoot);
-  const resolvedTarget = path21.resolve(target);
+  const root = path25.resolve(workspaceRoot);
+  const resolvedTarget = path25.resolve(target);
   if (!isPathInside2(root, resolvedTarget)) {
     return false;
   }
@@ -16138,7 +17736,24 @@ function isTaskfoldProjectDocumentDiscoveryPath(workspaceRoot, target) {
   if (segments.length === 2 && TOP_LEVEL_AI_INSTRUCTION_NAMES.has(segments[1].toLocaleLowerCase()) && !segments[0].startsWith(".") && !EXCLUDED_TOP_LEVEL_AI_INSTRUCTION_DIRECTORIES.has(segments[0])) {
     return true;
   }
+  if (segments.length === 3 && segments[0] === "docs" && (segments[1] === "adr" || segments[1] === "agents")) {
+    return true;
+  }
+  if (segments.length === 2 && segments[0] === ".out-of-scope") {
+    return true;
+  }
+  if (segments.length === 3 && segments[0] === ".scratch" && !segments[1].startsWith(".") && (segments[2].toLocaleLowerCase() === "spec.md" || segments[2].toLocaleLowerCase() === "map.md")) {
+    return true;
+  }
   return EXTRA_DOCUMENT_PATHS.includes(relativePath);
+}
+async function addScratchFeatureDocuments(params) {
+  const scratchDir = path25.join(params.root, ".scratch");
+  const entries = await directoryEntries(scratchDir);
+  for (const entry of entries.filter((item) => item.isDirectory() && !item.name.startsWith(".") && item.name !== "node_modules").toSorted((left, right) => left.name.localeCompare(right.name))) {
+    await addCandidate({ ...params, relativePath: path25.join(".scratch", entry.name, "spec.md") });
+    await addCandidate({ ...params, relativePath: path25.join(".scratch", entry.name, "map.md") });
+  }
 }
 async function discoverTaskfoldProjectDocuments(workspacePath) {
   const root = await resolveTaskfoldProjectDocumentWorkspacePath(workspacePath);
@@ -16147,6 +17762,10 @@ async function discoverTaskfoldProjectDocuments(workspacePath) {
   const params = { root, results, targets };
   await addDirectoryMarkdownFiles({ ...params, relativeDirectory: "" });
   await addTopLevelModuleAiInstructions(params);
+  for (const relativeDirectory of MATTPOCOCK_DOC_DIRECTORIES) {
+    await addDirectoryMarkdownFiles({ ...params, relativeDirectory });
+  }
+  await addScratchFeatureDocuments(params);
   for (const relativePath of EXTRA_DOCUMENT_PATHS) {
     await addCandidate({ ...params, relativePath });
   }
@@ -16332,7 +17951,56 @@ var TaskfoldProjectStore = class extends TaskfoldNotificationStore {
       existingTargets.add(candidate.target);
     }
   }
+  async readBoardDirect(boardId, now = Date.now()) {
+    const existing = await this.boardStore.lookup(boardId);
+    if (existing?.version === 1) {
+      return existing.board;
+    }
+    return normalizeBoardMetadata(
+      {
+        id: boardId,
+        ...this.workspaceRoot ? { defaultWorkspace: { kind: "dir", path: this.workspaceRoot } } : {}
+      },
+      void 0,
+      now
+    );
+  }
+  isReadOnlyUninitMode() {
+    return Boolean(this.isDataDirPresent && !this.isDataDirPresent());
+  }
+  async syntheticDiscoveredDocumentsDirect(board) {
+    const workspacePath = board.defaultWorkspace?.path ?? this.workspaceRoot;
+    if (!workspacePath) {
+      return [];
+    }
+    let workspaceRoot;
+    let candidates;
+    try {
+      workspaceRoot = await resolveTaskfoldProjectDocumentWorkspacePath(workspacePath);
+      candidates = await discoverTaskfoldProjectDocuments(workspaceRoot);
+    } catch {
+      return [];
+    }
+    const now = Date.now();
+    return candidates.map((candidate, index) => ({
+      id: scratchDeterministicUuid(`taskfold:doc:${board.id}:${candidate.key}`),
+      boardId: board.id,
+      key: candidate.key,
+      section: candidate.section,
+      source: candidate.source,
+      type: "path",
+      title: candidate.title,
+      summary: candidate.summary,
+      target: candidate.target,
+      position: (index + 1) * POSITION_STEP,
+      createdAt: now,
+      updatedAt: now
+    }));
+  }
   async ensureProjectDirect(boardId, now = Date.now()) {
+    if (this.isReadOnlyUninitMode()) {
+      return await this.readBoardDirect(boardId, now);
+    }
     return await this.ensureBoardDirect(boardId, now);
   }
   async assertProjectCanReceiveCards(boardId) {
@@ -16530,8 +18198,12 @@ var TaskfoldProjectStore = class extends TaskfoldNotificationStore {
     });
   }
   async updateMilestone(id, input) {
+    const trimmed = id.trim();
+    if (isScratchVirtualMilestoneId(trimmed)) {
+      throw new Error("Virtual .scratch feature milestones are read-only and managed by .scratch/ files.");
+    }
     return await this.enqueueMutation(async () => {
-      const existing = await this.milestoneStore.lookup(id.trim());
+      const existing = await this.milestoneStore.lookup(trimmed);
       if (!existing?.milestone) {
         throw new Error(`milestone not found: ${id}`);
       }
@@ -16583,8 +18255,12 @@ var TaskfoldProjectStore = class extends TaskfoldNotificationStore {
     });
   }
   async completeMilestone(id) {
+    const trimmed = id.trim();
+    if (isScratchVirtualMilestoneId(trimmed)) {
+      throw new Error("Virtual .scratch feature milestones are read-only and managed by .scratch/ files.");
+    }
     return await this.enqueueMutation(async () => {
-      const entry = await this.milestoneStore.lookup(id.trim());
+      const entry = await this.milestoneStore.lookup(trimmed);
       if (!entry?.milestone) {
         throw new Error(`milestone not found: ${id}`);
       }
@@ -16613,9 +18289,15 @@ var TaskfoldProjectStore = class extends TaskfoldNotificationStore {
     });
   }
   async archiveMilestone(id) {
+    if (isScratchVirtualMilestoneId(id.trim())) {
+      throw new Error("Virtual .scratch feature milestones are read-only and managed by .scratch/ files.");
+    }
     return await this.setMilestoneState(id, "archived");
   }
   async restoreMilestone(id) {
+    if (isScratchVirtualMilestoneId(id.trim())) {
+      throw new Error("Virtual .scratch feature milestones are read-only and managed by .scratch/ files.");
+    }
     return await this.setMilestoneState(id, "active");
   }
   async setMilestoneState(id, state) {
@@ -16751,8 +18433,15 @@ var TaskfoldProjectStore = class extends TaskfoldNotificationStore {
     const normalizedBoardId = normalizeBoardIdRequired(boardId);
     return await this.enqueueMutation(async () => {
       const board = await this.ensureProjectDirect(normalizedBoardId);
-      await this.removeLegacyGeneratedProjectDocumentsDirect(board);
-      await this.discoverProjectDocumentsDirect(board);
+      if (this.isReadOnlyUninitMode()) {
+        const docs = (await this.syntheticDiscoveredDocumentsDirect(board)).map((document) => presentProjectDocument(document)).filter((document) => options.includeHidden === true || !document.hiddenAt).toSorted(
+          (left, right) => left.section.localeCompare(right.section) || left.position - right.position || left.createdAt - right.createdAt
+        );
+        return { documents: docs };
+      }
+      const hydratedBoard = board.defaultWorkspace || !this.workspaceRoot ? board : { ...board, defaultWorkspace: { kind: "dir", path: this.workspaceRoot } };
+      await this.removeLegacyGeneratedProjectDocumentsDirect(hydratedBoard);
+      await this.discoverProjectDocumentsDirect(hydratedBoard);
       const documents = (await this.documentStore.entries()).map((entry) => entry.value).filter(
         (entry) => entry?.version === 1 && entry.document?.boardId === normalizedBoardId
       ).map((entry) => presentProjectDocument(entry.document)).filter((document) => options.includeHidden === true || !document.hiddenAt).toSorted(
@@ -16762,11 +18451,24 @@ var TaskfoldProjectStore = class extends TaskfoldNotificationStore {
     });
   }
   async getProjectDocument(id) {
-    const entry = await this.documentStore.lookup(id.trim());
-    if (!entry?.document) {
-      throw new Error(`project document not found: ${id}`);
+    const trimmed = id.trim();
+    const entry = await this.documentStore.lookup(trimmed);
+    if (entry?.document) {
+      return presentProjectDocument(entry.document);
     }
-    return presentProjectDocument(entry.document);
+    if (this.isReadOnlyUninitMode()) {
+      const boards = await this.listBoards();
+      const boardIds = boards.boards.length > 0 ? boards.boards.map((b) => b.id) : ["default"];
+      for (const boardId of boardIds) {
+        const board = await this.readBoardDirect(boardId);
+        const docs = await this.syntheticDiscoveredDocumentsDirect(board);
+        const match = docs.find((d) => d.id === trimmed);
+        if (match) {
+          return presentProjectDocument(match);
+        }
+      }
+    }
+    throw new Error(`project document not found: ${id}`);
   }
   async createProjectDocument(input) {
     return await this.enqueueMutation(async () => {

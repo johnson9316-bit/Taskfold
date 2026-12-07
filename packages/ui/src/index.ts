@@ -45,7 +45,7 @@ function createRoute(host: ControlUiHost): ReceivingRoute {
         return;
       }
       projectId = next;
-      for (const listener of [...listeners]) {
+      for (const listener of Array.from(listeners)) {
         listener();
       }
     },

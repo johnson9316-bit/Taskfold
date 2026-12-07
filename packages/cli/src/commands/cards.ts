@@ -6,6 +6,7 @@ import { TASKFOLD_CARD_KINDS, TASKFOLD_PRIORITIES, type TaskfoldCard } from "@ta
 import { isRetiredTaskfoldStatusId } from "@taskfold/core/status-registry.js";
 import { cardPhase } from "@taskfold/core/card-phase.js";
 import { buildTaskfoldBrief } from "@taskfold/core/board-brief.js";
+import { computeTaskfoldFrontier, isScratchCard } from "@taskfold/core/board-frontier.js";
 import { deliveryTargetCards, verifyTaskfoldDelivery } from "@taskfold/core/delivery-verify.js";
 import { cardBoardId } from "@taskfold/core/store-card-helpers.js";
 import { renderBriefLines, toBriefView } from "../brief.js";
@@ -380,11 +381,13 @@ export function registerCardCommands(program: Command, run: RunCliOptions, out: 
         await withProject(
           run,
           async (store, displayIds, dataDir, registry) => {
+            const target = await resolveCard(store, id, displayIds);
             if (options.status !== undefined) {
               assertKnownStatuses(registry, [options.status]);
-              assertNotCompletingDirectly(registry, options.status, id);
+              if (!isScratchCard(target)) {
+                assertNotCompletingDirectly(registry, options.status, id);
+              }
             }
-            const target = await resolveCard(store, id, displayIds);
             const requirement = hasRequirementChange && options.requirement
               ? await resolveCard(store, options.requirement, displayIds)
               : undefined;
@@ -491,7 +494,7 @@ export function registerCardCommands(program: Command, run: RunCliOptions, out: 
           });
           return;
         }
-        const ref = displayIds.get(card.id) ?? card.id.slice(0, SHORT_ID_LENGTH);
+        const ref = displayIds.get(card.id) ?? card.displayId ?? card.id.slice(0, SHORT_ID_LENGTH);
         out.line(
           result.target === "review"
             ? `Submitted ${ref} for review with ${evidence.length} piece(s) of evidence; a human approves it on the board.`
@@ -687,7 +690,7 @@ export function registerCardCommands(program: Command, run: RunCliOptions, out: 
           const card = byId.get(result.cardId)!;
           return {
             ...result,
-            displayId: displayIds.get(card.id) ?? null,
+            displayId: displayIds.get(card.id) ?? card.displayId ?? null,
             title: card.title,
             phase: cardPhase(card, registry),
           };
@@ -776,4 +779,166 @@ export function registerCardCommands(program: Command, run: RunCliOptions, out: 
         },
       );
     });
+
+  program
+    .command("frontier")
+    .description("list unblocked, unclaimed startable cards in frontier order")
+    .option("--feature <slug>", "limit to one .scratch/<feature> slug")
+    .option("--board <id>", "limit to this board", parseBoardId)
+    .option("--json", "print one JSON object (kind: frontier)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "cards under .scratch/*/issues/ and .taskfold/cards/",
+        writes: "nothing (read-only)",
+        examples: ["taskfold frontier", "taskfold frontier --feature auth --json"],
+      }),
+    )
+    .action(async (options: JsonFlag & { feature?: string; board?: string }) => {
+      await withProject(run, async (store, displayIds, _dataDir, registry) => {
+        const cards = await store.list(options.board ? { boardId: options.board } : undefined);
+        const frontier = computeTaskfoldFrontier(
+          cards,
+          registry,
+          options.feature ? { feature: options.feature } : {},
+        );
+        const summaries = frontier.map((entry) => toCardSummary(entry.card, displayIds, registry));
+        if (options.json) {
+          out.json("frontier", {
+            feature: options.feature ?? null,
+            boardId: options.board ?? null,
+            cards: summaries,
+          });
+          return;
+        }
+        if (summaries.length === 0) {
+          out.line("No unblocked frontier cards available.");
+          return;
+        }
+        for (const entry of frontier) {
+          out.line(cardLine(out, entry.card, displayIds, registry));
+        }
+      });
+    });
+
+  program
+    .command("claim")
+    .argument("<id>", "card UUID, unique UUID prefix, card-N, or <feature>#<NN>")
+    .description("claim an unblocked card with a TTL lock under .taskfold/")
+    .option("--owner <name>", "owner / agent id (default: agent)", "agent")
+    .option("--ttl <seconds>", "claim lease duration in seconds", (raw: string) => {
+      const parsed = Number.parseInt(raw, 10);
+      if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+        throw new TaskfoldCliError("INVALID_ARGUMENT", "--ttl must be a positive integer.");
+      }
+      return parsed;
+    })
+    .option("--json", "print one JSON object (kind: claim)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "the target card (.scratch/ or .taskfold/cards/)",
+        writes: "claim lock & status in .taskfold/.runtime/ (lazily initializes .taskfold/ if needed)",
+        examples: ["taskfold claim auth#01 --owner claude", "taskfold claim card-12 --ttl 900 --json"],
+      }),
+    )
+    .action(async (id: string, options: JsonFlag & { owner: string; ttl?: number }) => {
+      await withProject(run, async (store, displayIds, dataDir, registry) => {
+        const target = await resolveCard(store, id, displayIds);
+        const { card, token } = await store.claim(target.id, {
+          ownerId: options.owner.trim() || "agent",
+          ...(options.ttl !== undefined ? { ttlSeconds: options.ttl } : {}),
+        });
+        const latestDisplayIds = readCardDisplayIds(dataDir);
+        const detail = toCardDetail(card, latestDisplayIds, registry, dataDir);
+        if (options.json) {
+          out.json("claim", { token, card: detail });
+          return;
+        }
+        out.line(`Claimed ${detail.displayId ?? detail.shortId}  token=${token}`);
+      });
+    });
+
+  program
+    .command("release")
+    .argument("<id>", "card UUID, unique UUID prefix, card-N, or <feature>#<NN>")
+    .description("release an active claim lock on a card")
+    .option("--token <token>", "claim token returned by `taskfold claim`")
+    .option("--owner <name>", "claim owner id when --token is omitted")
+    .option("--status <status>", "optional status to restore on release", parseStatus)
+    .option("--json", "print one JSON object (kind: release)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "the card and its runtime claim",
+        writes: "clears runtime claim in .taskfold/ (and updates status when requested)",
+        examples: ["taskfold release auth#01 --token <token>", "taskfold release card-12 --status todo --json"],
+      }),
+    )
+    .action(
+      async (
+        id: string,
+        options: JsonFlag & { token?: string; owner?: string; status?: string },
+      ) => {
+        await withProject(run, async (store, displayIds, dataDir, registry) => {
+          const target = await resolveCard(store, id, displayIds);
+          if (options.status !== undefined) {
+            assertKnownStatuses(registry, [options.status]);
+            if (!isScratchCard(target)) {
+              assertNotCompletingDirectly(registry, options.status, id);
+            }
+          }
+          const existingClaim = target.metadata?.claim;
+          const card = await store.releaseClaim(target.id, {
+            ...(options.token ? { token: options.token } : {}),
+            ...(!options.token
+              ? { ownerId: options.owner?.trim() || existingClaim?.ownerId || "agent" }
+              : {}),
+            ...(options.status !== undefined ? { status: options.status } : {}),
+          });
+          const latestDisplayIds = readCardDisplayIds(dataDir);
+          const detail = toCardDetail(card, latestDisplayIds, registry, dataDir);
+          if (options.json) {
+            out.json("release", { card: detail });
+            return;
+          }
+          out.line(`Released ${detail.displayId ?? detail.shortId} (${detail.status})`);
+        });
+      },
+    );
+
+  program
+    .command("comment")
+    .argument("<id>", "card UUID, unique UUID prefix, card-N, or <feature>#<NN>")
+    .argument("<text...>", "comment body (several words are joined with spaces)")
+    .description("append a comment to a card (writes under ## Comments for .scratch/ tickets)")
+    .option("--author <name>", "author prefix to include in the comment")
+    .option("--json", "print one JSON object (kind: card)")
+    .addHelpText(
+      "after",
+      helpText({
+        reads: "the target card",
+        writes: "## Comments in .scratch/ issue file or metadata.comments in .taskfold/cards/",
+        examples: ['taskfold comment auth#01 "Verified edge case" --author claude --json'],
+      }),
+    )
+    .action(
+      async (id: string, textWords: string[], options: JsonFlag & { author?: string }) => {
+        const text = textWords.join(" ").trim();
+        if (!text) {
+          throw new TaskfoldCliError("INVALID_ARGUMENT", "comment text is required.");
+        }
+        const body = options.author?.trim() ? `${options.author.trim()}: ${text}` : text;
+        await withProject(run, async (store, displayIds, dataDir, registry) => {
+          const target = await resolveCard(store, id, displayIds);
+          const updated = await store.addComment(target.id, { body });
+          const latestDisplayIds = readCardDisplayIds(dataDir);
+          if (options.json) {
+            out.json("card", { card: toCardDetail(updated, latestDisplayIds, registry, dataDir) });
+            return;
+          }
+          printCardDetail(out, updated, latestDisplayIds, registry);
+        });
+      },
+    );
 }

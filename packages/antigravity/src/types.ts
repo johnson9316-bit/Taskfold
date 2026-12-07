@@ -105,8 +105,11 @@ export type AppChangesResponse = {
 };
 
 export type AntigravityDispatchPrepareResult = {
-  cardId: string;
+  mode?: "card" | "feature" | "frontier";
+  cardId?: string;
   displayId?: string;
+  featureSlug?: string;
+  skill?: string;
   projectKey: string;
   title: string;
   prompt: string;

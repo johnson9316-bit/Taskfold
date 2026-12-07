@@ -8,7 +8,7 @@ import type { TaskfoldCard, TaskfoldQuestion } from "@taskfold/core/contract/ind
 import type { TaskfoldStatusRegistry } from "@taskfold/core/status-registry.js";
 import { t } from "../../i18n/index.ts";
 import { statusLabel } from "../../lib/statuses.ts";
-import type { TaskfoldProjectViewController } from "./project-view.ts";
+import type { TaskfoldProjectViewController } from "./project-view-types.ts";
 
 export function renderQuestionBadge(card: TaskfoldCard) {
   const count = openQuestions(card).length;

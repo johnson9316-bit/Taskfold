@@ -60,6 +60,7 @@ import {
   isTaskfoldProjectDocumentDiscoveryPath,
   resolveTaskfoldProjectDocumentWorkspacePath,
 } from "./project-document-discovery.js";
+import { isScratchVirtualMilestoneId, scratchDeterministicUuid } from "./scratch-paths.js";
 
 const RESERVED_AUTOMATIC_DOCUMENT_KEY_PREFIXES = ["file.", "ai."] as const;
 
@@ -318,7 +319,63 @@ export class TaskfoldProjectStore extends TaskfoldNotificationStore {
     }
   }
 
+  private async readBoardDirect(boardId: string, now = Date.now()): Promise<TaskfoldBoardMetadata> {
+    const existing = await this.boardStore.lookup(boardId);
+    if (existing?.version === 1) {
+      return existing.board;
+    }
+    return normalizeBoardMetadata(
+      {
+        id: boardId,
+        ...(this.workspaceRoot
+          ? { defaultWorkspace: { kind: "dir", path: this.workspaceRoot } }
+          : {}),
+      },
+      undefined,
+      now,
+    );
+  }
+
+  private isReadOnlyUninitMode(): boolean {
+    return Boolean(this.isDataDirPresent && !this.isDataDirPresent());
+  }
+
+  private async syntheticDiscoveredDocumentsDirect(
+    board: TaskfoldBoardMetadata,
+  ): Promise<TaskfoldProjectDocument[]> {
+    const workspacePath = board.defaultWorkspace?.path ?? this.workspaceRoot;
+    if (!workspacePath) {
+      return [];
+    }
+    let workspaceRoot: string;
+    let candidates: Awaited<ReturnType<typeof discoverTaskfoldProjectDocuments>>;
+    try {
+      workspaceRoot = await resolveTaskfoldProjectDocumentWorkspacePath(workspacePath);
+      candidates = await discoverTaskfoldProjectDocuments(workspaceRoot);
+    } catch {
+      return [];
+    }
+    const now = Date.now();
+    return candidates.map((candidate, index) => ({
+      id: scratchDeterministicUuid(`taskfold:doc:${board.id}:${candidate.key}`),
+      boardId: board.id,
+      key: candidate.key,
+      section: candidate.section,
+      source: candidate.source,
+      type: "path",
+      title: candidate.title,
+      summary: candidate.summary,
+      target: candidate.target,
+      position: (index + 1) * POSITION_STEP,
+      createdAt: now,
+      updatedAt: now,
+    }));
+  }
+
   private async ensureProjectDirect(boardId: string, now = Date.now()): Promise<TaskfoldBoardMetadata> {
+    if (this.isReadOnlyUninitMode()) {
+      return await this.readBoardDirect(boardId, now);
+    }
     return await this.ensureBoardDirect(boardId, now);
   }
 
@@ -553,8 +610,12 @@ export class TaskfoldProjectStore extends TaskfoldNotificationStore {
   }
 
   async updateMilestone(id: string, input: TaskfoldMilestoneUpdateInput): Promise<TaskfoldMilestone> {
+    const trimmed = id.trim();
+    if (isScratchVirtualMilestoneId(trimmed)) {
+      throw new Error("Virtual .scratch feature milestones are read-only and managed by .scratch/ files.");
+    }
     return await this.enqueueMutation(async () => {
-      const existing = await this.milestoneStore.lookup(id.trim());
+      const existing = await this.milestoneStore.lookup(trimmed);
       if (!existing?.milestone) {
         throw new Error(`milestone not found: ${id}`);
       }
@@ -618,8 +679,12 @@ export class TaskfoldProjectStore extends TaskfoldNotificationStore {
   }
 
   async completeMilestone(id: string): Promise<TaskfoldMilestone> {
+    const trimmed = id.trim();
+    if (isScratchVirtualMilestoneId(trimmed)) {
+      throw new Error("Virtual .scratch feature milestones are read-only and managed by .scratch/ files.");
+    }
     return await this.enqueueMutation(async () => {
-      const entry = await this.milestoneStore.lookup(id.trim());
+      const entry = await this.milestoneStore.lookup(trimmed);
       if (!entry?.milestone) {
         throw new Error(`milestone not found: ${id}`);
       }
@@ -655,10 +720,16 @@ export class TaskfoldProjectStore extends TaskfoldNotificationStore {
   }
 
   async archiveMilestone(id: string): Promise<TaskfoldMilestone> {
+    if (isScratchVirtualMilestoneId(id.trim())) {
+      throw new Error("Virtual .scratch feature milestones are read-only and managed by .scratch/ files.");
+    }
     return await this.setMilestoneState(id, "archived");
   }
 
   async restoreMilestone(id: string): Promise<TaskfoldMilestone> {
+    if (isScratchVirtualMilestoneId(id.trim())) {
+      throw new Error("Virtual .scratch feature milestones are read-only and managed by .scratch/ files.");
+    }
     return await this.setMilestoneState(id, "active");
   }
 
@@ -831,8 +902,24 @@ export class TaskfoldProjectStore extends TaskfoldNotificationStore {
     const normalizedBoardId = normalizeBoardIdRequired(boardId);
     return await this.enqueueMutation(async () => {
       const board = await this.ensureProjectDirect(normalizedBoardId);
-      await this.removeLegacyGeneratedProjectDocumentsDirect(board);
-      await this.discoverProjectDocumentsDirect(board);
+      if (this.isReadOnlyUninitMode()) {
+        const docs = (await this.syntheticDiscoveredDocumentsDirect(board))
+          .map((document) => presentProjectDocument(document))
+          .filter((document) => options.includeHidden === true || !document.hiddenAt)
+          .toSorted(
+            (left, right) =>
+              left.section.localeCompare(right.section) ||
+              left.position - right.position ||
+              left.createdAt - right.createdAt,
+          );
+        return { documents: docs };
+      }
+      const hydratedBoard =
+        board.defaultWorkspace || !this.workspaceRoot
+          ? board
+          : { ...board, defaultWorkspace: { kind: "dir" as const, path: this.workspaceRoot } };
+      await this.removeLegacyGeneratedProjectDocumentsDirect(hydratedBoard);
+      await this.discoverProjectDocumentsDirect(hydratedBoard);
       const documents = (await this.documentStore.entries())
         .map((entry) => entry.value)
         .filter(
@@ -852,11 +939,24 @@ export class TaskfoldProjectStore extends TaskfoldNotificationStore {
   }
 
   async getProjectDocument(id: string): Promise<TaskfoldProjectDocument> {
-    const entry = await this.documentStore.lookup(id.trim());
-    if (!entry?.document) {
-      throw new Error(`project document not found: ${id}`);
+    const trimmed = id.trim();
+    const entry = await this.documentStore.lookup(trimmed);
+    if (entry?.document) {
+      return presentProjectDocument(entry.document);
     }
-    return presentProjectDocument(entry.document);
+    if (this.isReadOnlyUninitMode()) {
+      const boards = await this.listBoards();
+      const boardIds = boards.boards.length > 0 ? boards.boards.map((b) => b.id) : ["default"];
+      for (const boardId of boardIds) {
+        const board = await this.readBoardDirect(boardId);
+        const docs = await this.syntheticDiscoveredDocumentsDirect(board);
+        const match = docs.find((d) => d.id === trimmed);
+        if (match) {
+          return presentProjectDocument(match);
+        }
+      }
+    }
+    throw new Error(`project document not found: ${id}`);
   }
 
   async createProjectDocument(

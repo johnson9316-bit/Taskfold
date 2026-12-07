@@ -3,7 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { boardsInUse, defaultBoardFor, readCardDisplayIds, resolveCard } from "@taskfold/cli/cards.js";
 import { TaskfoldCliError } from "@taskfold/cli/errors.js";
-import { findTaskfoldDataDir, initTaskfoldProject } from "@taskfold/cli/project.js";
+import { findTaskfoldDataDir, initTaskfoldProject, resolveTaskfoldWorkspaceDirs } from "@taskfold/cli/project.js";
+import { resolveTaskfoldScratchRoot } from "@taskfold/core/scratch-paths.js";
 import { defaultTaskfoldBoardView, normalizeBoardView } from "@taskfold/core/board-view.js";
 import { redactClaimToken } from "@taskfold/core/card-redaction.js";
 import type {
@@ -119,10 +120,38 @@ function isDirectory(target: string): boolean {
   }
 }
 
+function hasBackingEntry(entry: {
+  dataDir: string;
+  workspacePath?: string;
+  standalone?: boolean;
+}): boolean {
+  if (isDirectory(entry.dataDir)) {
+    return true;
+  }
+  if (entry.standalone) {
+    return false;
+  }
+  const mainRoot = path.dirname(entry.dataDir);
+  return Boolean(
+    resolveTaskfoldScratchRoot({
+      workspacePath: entry.workspacePath ?? mainRoot,
+      mainCheckoutRoot: mainRoot,
+    }),
+  );
+}
+
 function safeRealpath(target: string): string {
   try {
     return fs.realpathSync(target);
   } catch {
+    const parent = path.dirname(target);
+    if (parent !== target) {
+      try {
+        return path.join(fs.realpathSync(parent), path.basename(target));
+      } catch {
+        // fall through
+      }
+    }
     return path.resolve(target);
   }
 }
@@ -523,15 +552,31 @@ export class AntigravityProjectRegistry {
 
   private async openRoot(
     dataDir: string,
-    options: { createIfMissing: boolean; entries?: readonly AntigravityRegistryProjectEntry[] },
+    options: {
+      createIfMissing: boolean;
+      workspacePath?: string;
+      entries?: readonly AntigravityRegistryProjectEntry[];
+    },
   ): Promise<ProjectRoot> {
     const canonical = safeRealpath(resolveTaskfoldMainCheckoutPath(path.resolve(dataDir)));
     let root = this.roots.get(canonical);
+    const workspacePath = options.workspacePath ?? options.entries?.[0]?.workspacePath;
     if (!root) {
-      if (!options.createIfMissing && !isDirectory(canonical)) {
+      const mainRoot = path.dirname(canonical);
+      const hasScratch = Boolean(
+        resolveTaskfoldScratchRoot({
+          workspacePath: workspacePath ?? mainRoot,
+          mainCheckoutRoot: mainRoot,
+        }),
+      );
+      if (!options.createIfMissing && !isDirectory(canonical) && !hasScratch) {
         throw new Error(`Taskfold data directory does not exist: ${canonical}`);
       }
-      const stores = createTaskfoldFileStores({ dataDir: canonical });
+      const stores = createTaskfoldFileStores({
+        dataDir: canonical,
+        ...(workspacePath ? { workspacePath } : {}),
+        lazyInit: !options.createIfMissing,
+      });
       const layout = resolveTaskfoldFileStoreLayout({ dataDir: canonical });
       const store = new TaskfoldDispatchStore(stores.cards, stores);
       const unsubscribeChanges = store.subscribeChanges(() => {
@@ -624,7 +669,7 @@ export class AntigravityProjectRegistry {
     const entries = await this.listEntries();
     const result: AntigravityProject[] = [];
     for (const entry of entries) {
-      if (isDirectory(entry.dataDir)) {
+      if (hasBackingEntry(entry)) {
         result.push(await this.toProject(entry, entries.filter((candidate) => candidate.dataDir === entry.dataDir)));
       }
     }
@@ -642,9 +687,10 @@ export class AntigravityProjectRegistry {
       const canonical = safeRealpath(entry.dataDir);
       let boards = boardsCache.get(canonical);
       if (!boards) {
-        if (isDirectory(canonical)) {
+        if (hasBackingEntry(entry)) {
           const root = await this.openRoot(canonical, {
             createIfMissing: false,
+            workspacePath: entry.workspacePath,
             entries: entries.filter((candidate) => safeRealpath(candidate.dataDir) === canonical),
           });
           boards = (await root.store.listBoards()).boards;
@@ -758,13 +804,16 @@ export class AntigravityProjectRegistry {
    * 绝不静默初始化，直接返回空数组。
    */
   async registerWorkspaceIfInitialized(workspacePath: string): Promise<AntigravityProject[]> {
-    const dataDir = findTaskfoldDataDir(workspacePath);
-    if (!dataDir) {
+    const resolved = resolveTaskfoldWorkspaceDirs(workspacePath);
+    if (!resolved) {
       return [];
     }
-    const canonicalDataDir = safeRealpath(dataDir);
-    const canonicalWorkspace = path.dirname(canonicalDataDir);
-    const root = await this.openRoot(canonicalDataDir, { createIfMissing: false });
+    const canonicalDataDir = safeRealpath(resolved.dataDir);
+    const canonicalWorkspace = safeRealpath(resolved.workspacePath);
+    const root = await this.openRoot(canonicalDataDir, {
+      createIfMissing: false,
+      workspacePath: canonicalWorkspace,
+    });
     const cards = await root.store.list();
     const boards = boardsInUse(cards);
     const defaultBoardId = defaultBoardFor(cards) ?? "default";
@@ -1354,8 +1403,11 @@ export class AntigravityProjectRegistry {
     // 若注册表中有尚未打开过的已有目录，静默打开以便多窗口/后台轮询覆盖全部已登记项目
     for (const entry of await this.listEntries()) {
       const canonical = safeRealpath(resolveTaskfoldMainCheckoutPath(entry.dataDir));
-      if (!this.roots.has(canonical) && isDirectory(canonical)) {
-        await this.openRoot(canonical, { createIfMissing: false });
+      if (!this.roots.has(canonical) && hasBackingEntry(entry)) {
+        await this.openRoot(canonical, {
+          createIfMissing: false,
+          workspacePath: entry.workspacePath,
+        });
       }
     }
     for (const root of this.roots.values()) {

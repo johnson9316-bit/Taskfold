@@ -17,7 +17,9 @@ import { z } from "zod";
 import "./components/modal-dialog.ts";
 import type {
   TaskfoldAgentBridge,
+  TaskfoldAgentDispatchOptions,
   TaskfoldAgentDispatchResult,
+  TaskfoldAgentDispatchTarget,
   TaskfoldCardSessionRecord,
   TaskfoldHost,
   TaskfoldHostCapabilities,
@@ -145,8 +147,13 @@ type ChangeCursor = {
 };
 
 type DispatchPrepareResponse = {
-  prompt: string;
+  mode?: "card" | "feature" | "frontier";
+  cardId?: string;
+  displayId?: string;
+  featureSlug?: string;
+  skill?: string;
   title?: string;
+  prompt: string;
   contextSummary?: string;
 };
 
@@ -544,13 +551,13 @@ export function createAntigravityTaskfoldHost(
   let changeCursor: ChangeCursor | undefined;
 
   const emit = (event: TaskfoldHostEvent) => {
-    for (const listener of [...listeners]) {
+    for (const listener of Array.from(listeners)) {
       listener(event);
     }
   };
 
   const emitRoute = () => {
-    for (const listener of [...routeListeners]) {
+    for (const listener of Array.from(routeListeners)) {
       listener();
     }
   };
@@ -688,7 +695,7 @@ export function createAntigravityTaskfoldHost(
           ? currentConflict.latestCard.revision
           : undefined;
       const retryParams: Record<string, unknown> = {
-        ...(params ?? {}),
+        ...params,
         ...(latestRevision !== undefined ? { expectedRevision: latestRevision } : {}),
       };
       const retry = await invokeAppRpcRaw(method, retryParams);
@@ -774,9 +781,10 @@ export function createAntigravityTaskfoldHost(
     const visible = typeof document === "undefined" || document.visibilityState === "visible";
     if (visible && app) {
       try {
-        const raw = await callServerTool("app_taskfold_changes", {
-          ...(changeCursor ? { cursor: changeCursor } : {}),
-        });
+        const raw = await callServerTool(
+          "app_taskfold_changes",
+          changeCursor ? { cursor: changeCursor } : {},
+        );
         if (generation !== pollGeneration || !connected || listeners.size === 0) {
           return;
         }
@@ -855,33 +863,30 @@ export function createAntigravityTaskfoldHost(
     },
   };
 
-  const agentBridge: TaskfoldAgentBridge = {
-    get canDispatchSession() {
-      return Boolean(hostCaps?.message);
-    },
-    get canUpdateContext() {
-      return Boolean(hostCaps?.updateModelContext);
-    },
-    async dispatchCard(cardId: string): Promise<TaskfoldAgentDispatchResult> {
-      const prepared = await invokeAppRpc<DispatchPrepareResponse>(
-        "taskfold.antigravity.dispatch.prepare",
-        { cardId },
-      );
-      if (hostCaps?.message && connected && app) {
-        try {
-          const res = await app.sendMessage({
-            role: "user",
-            content: [{ type: "text", text: prepared.prompt }],
-            _meta: { "com.google.antigravity/message": { target: "new" } },
-          });
-          if (!res?.isError) {
+  const sendPreparedPrompt = async (
+    prepared: DispatchPrepareResponse,
+    target: TaskfoldAgentDispatchTarget = "current",
+    fallbackCardId?: string,
+  ): Promise<TaskfoldAgentDispatchResult> => {
+    const resolvedCardId = prepared.cardId ?? fallbackCardId;
+    if (hostCaps?.message && connected && app) {
+      try {
+        const res = await app.sendMessage({
+          role: "user",
+          content: [{ type: "text", text: prepared.prompt }],
+          ...(target === "new"
+            ? { _meta: { "com.google.antigravity/message": { target: "new" } } }
+            : {}),
+        });
+        if (!res?.isError) {
+          if (target === "new") {
             const metaEntry = (
               res?._meta as Record<string, Record<string, unknown> | undefined> | undefined
             )?.["com.google.antigravity/message"];
             const conversationId = nonEmptyString(metaEntry?.conversationId);
-            if (conversationId) {
+            if (conversationId && resolvedCardId) {
               await invokeAppRpc("taskfold.antigravity.dispatch.record", {
-                cardId,
+                cardId: resolvedCardId,
                 conversationId,
                 surface,
                 ...(prepared.title ? { title: prepared.title } : {}),
@@ -893,18 +898,77 @@ export function createAntigravityTaskfoldHost(
               mode: "background_conversation",
               ...(conversationId ? { conversationId } : {}),
               prompt: prepared.prompt,
+              ...(resolvedCardId ? { cardId: resolvedCardId } : {}),
+              ...(prepared.title ? { title: prepared.title } : {}),
+              ...(prepared.skill ? { skill: prepared.skill } : {}),
             };
           }
-        } catch {
-          // 发送会话消息失败时降级到剪贴板复制
+          return {
+            mode: "current_conversation",
+            prompt: prepared.prompt,
+            ...(resolvedCardId ? { cardId: resolvedCardId } : {}),
+            ...(prepared.title ? { title: prepared.title } : {}),
+            ...(prepared.skill ? { skill: prepared.skill } : {}),
+          };
         }
+      } catch {
+        // 发送会话消息失败时降级到剪贴板复制
       }
+    }
 
-      await copyTextToClipboard(prepared.prompt);
-      return {
-        mode: "clipboard",
-        prompt: prepared.prompt,
-      };
+    await copyTextToClipboard(prepared.prompt);
+    return {
+      mode: "clipboard",
+      prompt: prepared.prompt,
+      ...(resolvedCardId ? { cardId: resolvedCardId } : {}),
+      ...(prepared.title ? { title: prepared.title } : {}),
+      ...(prepared.skill ? { skill: prepared.skill } : {}),
+    };
+  };
+
+  const agentBridge: TaskfoldAgentBridge = {
+    get canDispatchSession() {
+      return Boolean(hostCaps?.message);
+    },
+    get canUpdateContext() {
+      return Boolean(hostCaps?.updateModelContext);
+    },
+    async dispatchCard(
+      cardId: string,
+      options: TaskfoldAgentDispatchOptions = {},
+    ): Promise<TaskfoldAgentDispatchResult> {
+      const prepared = await invokeAppRpc<DispatchPrepareResponse>(
+        "taskfold.antigravity.dispatch.prepare",
+        {
+          cardId,
+          ...(options.skill ? { skill: options.skill } : {}),
+        },
+      );
+      return await sendPreparedPrompt(prepared, options.target ?? "current", cardId);
+    },
+    async dispatchFeature(input): Promise<TaskfoldAgentDispatchResult> {
+      const prepared = await invokeAppRpc<DispatchPrepareResponse>(
+        "taskfold.antigravity.dispatch.prepare",
+        {
+          mode: "feature",
+          projectKey: input.projectId,
+          ...(input.featureSlug ? { featureSlug: input.featureSlug } : {}),
+          ...(input.milestoneId ? { milestoneId: input.milestoneId } : {}),
+          skill: input.skill,
+        },
+      );
+      return await sendPreparedPrompt(prepared, input.target ?? "current");
+    },
+    async dispatchFrontier(input): Promise<TaskfoldAgentDispatchResult> {
+      const prepared = await invokeAppRpc<DispatchPrepareResponse>(
+        "taskfold.antigravity.dispatch.prepare",
+        {
+          mode: "frontier",
+          projectKey: input.projectId,
+          ...(input.featureSlug ? { featureSlug: input.featureSlug } : {}),
+        },
+      );
+      return await sendPreparedPrompt(prepared, input.target ?? "current");
     },
     async attachCardContext(cardId: string): Promise<void> {
       if (!connected || !app || !hostCaps?.updateModelContext) {

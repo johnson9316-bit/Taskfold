@@ -597,6 +597,17 @@ export type TaskfoldMetadata = {
   questions?: TaskfoldQuestion[];
 };
 
+/** `.scratch/<feature>/issues/*.md` 映射卡片上的只读派生来源元信息（不写回 `.taskfold/cards/`）。 */
+export type TaskfoldScratchCardMeta = {
+  source: "scratch";
+  feature: string;
+  issueNumber?: number;
+  relativePath: string;
+  scratchRoot: string;
+  blockedByRefs?: string[];
+  typeTag?: string;
+};
+
 export type TaskfoldCard = {
   id: string;
   title: string;
@@ -608,6 +619,8 @@ export type TaskfoldCard = {
    * 写入方传回它也不会被写回磁盘。占位 JSON 编解码器与手工构造的卡可能没有它。
    */
   displayId?: string;
+  /** 仅当卡片源自 `.scratch/` 原生 issue 文件时附带的只读来源标识（不持久化进 `.taskfold/cards/`）。 */
+  scratch?: TaskfoldScratchCardMeta;
   notes?: string;
   status: TaskfoldStatus;
   priority: TaskfoldPriority;

@@ -5,7 +5,7 @@ import { html, nothing } from "lit";
 import type { TaskfoldCard } from "@taskfold/core/contract/index.js";
 import type { TaskfoldDeliveryResult } from "@taskfold/core/delivery-verify.js";
 import { t } from "../../i18n/index.ts";
-import type { TaskfoldProjectViewController } from "./project-view.ts";
+import type { TaskfoldProjectViewController } from "./project-view-types.ts";
 
 function deliveryResult(controller: TaskfoldProjectViewController, card: TaskfoldCard) {
   const delivery = controller.state.delivery;

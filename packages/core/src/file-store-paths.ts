@@ -47,12 +47,15 @@ export type TaskfoldFileStoreLayout = {
   cardsDir: string;
   archiveCardsDir: string;
   milestonesDir: string;
+  scratchMetaDir: string;
   documentsDir: string;
   attachmentsDir: string;
   /** `<repo>/.taskfold/.locks`：跨进程锁文件（需求/18 §3.4），由 `<repo>/.taskfold/.gitignore` 忽略。 */
   locksDir: string;
   /** `<repo>/.taskfold/.runtime/cards`：卡片运行态文件（需求/18 §3.7），`.runtime/` 由 `<repo>/.taskfold/.gitignore` 忽略。 */
   runtimeCardsDir: string;
+  /** `<repo>/.taskfold/.runtime/scratch`：`.scratch/` 卡片运行态旁路目录，`.runtime/` 由 `.gitignore` 忽略。 */
+  runtimeScratchDir: string;
   /** `<repo>/.taskfold/.runtime/changes.log`：本项目的变更日志（需求/18 §3.8），所有写入进程共用，
    * 在本项目的全局锁内追加（file-store-change-cursor.ts）。 */
   changesLogPath: string;
@@ -86,10 +89,12 @@ export function resolveTaskfoldFileStoreLayout(options: {
     cardsDir: path.join(dataDir, "cards"),
     archiveCardsDir: path.join(dataDir, "archive", "cards"),
     milestonesDir: path.join(dataDir, "milestones"),
+    scratchMetaDir: path.join(dataDir, "scratch-meta"),
     documentsDir: path.join(dataDir, "documents"),
     attachmentsDir: path.join(dataDir, "attachments"),
     locksDir: path.join(dataDir, ".locks"),
     runtimeCardsDir: path.join(dataDir, ".runtime", "cards"),
+    runtimeScratchDir: path.join(dataDir, ".runtime", "scratch"),
     changesLogPath: path.join(dataDir, ".runtime", "changes.log"),
     configPath: path.join(dataDir, "config.yml"),
     ...(pluginDir === undefined
@@ -162,10 +167,12 @@ export function ensureTaskfoldDataDirectories(layout: TaskfoldFileStoreLayout): 
   // silently reuse an id. A missing directory is treated as empty there.
   ensureHardenedDir(layout.cardsDir);
   ensureHardenedDir(layout.milestonesDir);
+  ensureHardenedDir(layout.scratchMetaDir);
   ensureHardenedDir(layout.documentsDir);
   ensureHardenedDir(layout.attachmentsDir);
   ensureHardenedDir(layout.locksDir);
   ensureHardenedDir(layout.runtimeCardsDir);
+  ensureHardenedDir(layout.runtimeScratchDir);
   ensureRuntimeGitignored(layout.dataDir);
 }
 

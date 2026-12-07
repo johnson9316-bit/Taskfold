@@ -99,7 +99,7 @@ export function toCardSummary(
   return {
     id: card.id,
     shortId: card.id.slice(0, SHORT_ID_LENGTH),
-    displayId: displayIds.get(card.id) ?? null,
+    displayId: displayIds.get(card.id) ?? card.displayId ?? null,
     title: card.title,
     status: card.status,
     phase: cardPhase(card, registry),
@@ -212,7 +212,9 @@ export async function resolveCard(store: TaskfoldProjectStore, idOrPrefix: strin
   }
   const cards = await store.list();
   if (/^card-\d+$/i.test(query)) {
-    const matches = cards.filter((candidate) => displayIds.get(candidate.id) === query.toLowerCase());
+    const matches = cards.filter(
+      (candidate) => (displayIds.get(candidate.id) ?? candidate.displayId?.toLowerCase()) === query.toLowerCase(),
+    );
     if (matches.length === 1) return matches[0]!;
     if (matches.length > 1) {
       throw new TaskfoldCliError("AMBIGUOUS", `card number is ambiguous: ${query}`, { id: query, matches: matches.map((card) => card.id) });

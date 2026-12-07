@@ -21,7 +21,7 @@ import {
   taskfoldOnPath,
 } from "../hooks.js";
 import type { CliOutput } from "../output.js";
-import { findTaskfoldDataDir, gitTopLevel, openTaskfoldProject } from "../project.js";
+import { findTaskfoldDataDir, gitTopLevel, openTaskfoldProject, resolveTaskfoldWorkspaceDirs } from "../project.js";
 import { TASKFOLD_CLI_VERSION } from "../version.js";
 import { helpText, readAll, type JsonFlag, type RunCliOptions } from "./shared.js";
 
@@ -234,26 +234,34 @@ export function registerHooksCommands(program: Command, run: RunCliOptions, out:
     .option("--agent <id>", "agent id for the brief")
     .action(async (options: { agent?: string }) => {
       await runHook(async (input, cwd) => {
-        const dataDir = findTaskfoldDataDir(cwd);
-        if (!dataDir) {
+        const resolved = resolveTaskfoldWorkspaceDirs(cwd);
+        if (!resolved) {
           return;
         }
         // 同一会话 resume / compact / clear 会再次触发：保留最初的起点与「已提醒」标记。
+        // 仅存在 `.scratch/` 而未建 `.taskfold/` 时保持只读、不建 `.taskfold/`。
         const sessionId = typeof input.session_id === "string" ? input.session_id : "unknown";
-        if (!readSessionRecord(dataDir, sessionId)) {
-          startSession(dataDir, sessionId, cwd);
+        if (resolved.hasDataDir && !readSessionRecord(resolved.dataDir, sessionId)) {
+          startSession(resolved.dataDir, sessionId, cwd);
         }
         const cli = cliInvocation();
         const { store } = openTaskfoldProject(cwd);
         const registry = await store.statusRegistryFor(undefined);
         const brief = buildTaskfoldBrief(await store.list(), registry, { agentId: options.agent });
-        out.line(
-          `This repository tracks its tasks with Taskfold (.taskfold/). Read and write cards only through the CLI ` +
-            `(\`${cli}\`; \`${cli} instructions\` has the full guide). Direct edits of the files Taskfold manages ` +
-            "(cards, milestones, config.yml, the document registry) are blocked; document bodies under " +
-            ".taskfold/documents/ stay editable.",
-        );
-        for (const line of renderBriefLines(brief, readCardDisplayIds(dataDir))) {
+        if (resolved.hasDataDir) {
+          out.line(
+            `This repository tracks its tasks with Taskfold (.taskfold/). Read and write cards only through the CLI ` +
+              `(\`${cli}\`; \`${cli} instructions\` has the full guide). Direct edits of the files Taskfold manages ` +
+              "(cards, milestones, config.yml, the document registry) are blocked; document bodies under " +
+              ".taskfold/documents/ stay editable.",
+          );
+        } else {
+          out.line(
+            `This repository tracks features with mattpocock/skills (.scratch/) and Taskfold (\`${cli} frontier\`, \`${cli} brief\`). ` +
+              "Edit .scratch/ Markdown directly; .taskfold/ is initialized lazily only when claiming, asking questions, or storing board sidecars.",
+          );
+        }
+        for (const line of renderBriefLines(brief, readCardDisplayIds(resolved.dataDir))) {
           out.line(line);
         }
       });

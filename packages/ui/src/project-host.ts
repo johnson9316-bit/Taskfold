@@ -14,6 +14,9 @@ import type { TaskfoldStatusMigrationReport } from "@taskfold/core/status-migrat
 import type { TaskfoldDeliveryReport } from "@taskfold/core/delivery-verify.js";
 import {
   taskfoldHost,
+  type TaskfoldAgentDispatchOptions,
+  type TaskfoldAgentDispatchResult,
+  type TaskfoldAgentDispatchTarget,
   type TaskfoldCardWriteResult,
   type TaskfoldHostCapabilities,
   type TaskfoldHostEvent,
@@ -712,7 +715,11 @@ class TaskfoldProjectHost extends LitElement {
     }
   }
 
-  private async dispatchCardToAgent(cardId: string): Promise<void> {
+  private async runBridgeDispatch(
+    run: (
+      bridge: NonNullable<ReturnType<typeof taskfoldHost>["agentBridge"]>,
+    ) => Promise<TaskfoldAgentDispatchResult>,
+  ): Promise<void> {
     const bridge = taskfoldHost().agentBridge;
     if (!bridge || this.state.agentActionBusy) {
       return;
@@ -729,15 +736,17 @@ class TaskfoldProjectHost extends LitElement {
     this.state.agentActionError = null;
     this.requestUpdate();
     try {
-      const result = await bridge.dispatchCard(cardId);
-      if (result.conversationId) {
-        await this.loadCardSessions(cardId);
+      const result = await run(bridge);
+      if (result.cardId && result.conversationId) {
+        await this.loadCardSessions(result.cardId);
       }
       if (this.stopped || this.agentActionGeneration !== generation) {
         return;
       }
       if (result.mode === "clipboard") {
         this.state.agentActionFeedback = i18n.t("taskfoldProject.agentBridge.promptCopied");
+      } else if (result.mode === "current_conversation") {
+        this.state.agentActionFeedback = i18n.t("taskfoldProject.agentBridge.dispatchedCurrent");
       } else if (result.conversationId) {
         this.state.agentActionFeedback = i18n.t("taskfoldProject.agentBridge.dispatchedWithId", {
           id: shortConversationId(result.conversationId),
@@ -755,6 +764,46 @@ class TaskfoldProjectHost extends LitElement {
         this.requestUpdate();
       }
     }
+  }
+
+  private async dispatchCardToAgent(
+    cardId: string,
+    options?: TaskfoldAgentDispatchOptions,
+  ): Promise<void> {
+    await this.runBridgeDispatch((bridge) => bridge.dispatchCard(cardId, options));
+  }
+
+  private async dispatchFeatureToAgent(
+    milestoneId: string,
+    skill: string,
+    target: TaskfoldAgentDispatchTarget = "current",
+  ): Promise<void> {
+    const projectId = this.state.project?.board.id ?? this.state.selectedProjectId;
+    if (!projectId) return;
+    await this.runBridgeDispatch(async (bridge) => {
+      if (!bridge.dispatchFeature) {
+        throw new Error("Feature dispatch is unavailable on this host.");
+      }
+      return await bridge.dispatchFeature({ projectId, milestoneId, skill, target });
+    });
+  }
+
+  private async dispatchFrontierToAgent(
+    target: TaskfoldAgentDispatchTarget = "current",
+  ): Promise<void> {
+    const projectId = this.state.project?.board.id ?? this.state.selectedProjectId;
+    if (!projectId) return;
+    await this.runBridgeDispatch(async (bridge) => {
+      if (!bridge.dispatchFrontier) {
+        throw new Error("Frontier dispatch is unavailable on this host.");
+      }
+      return await bridge.dispatchFrontier({ projectId, target });
+    });
+  }
+
+  private openScratchFeatureDoc(documentId: string): void {
+    this.setScreen("documents");
+    void this.readDocument(documentId);
   }
 
   private async attachCardContext(cardId: string): Promise<void> {
@@ -1854,7 +1903,7 @@ class TaskfoldProjectHost extends LitElement {
   }
 
   private async deleteDocument(id: string) {
-    if (!(await taskfoldHost().confirm(i18n.t("common.delete")))) {
+    if (!(await taskfoldHost().confirm(i18n.t("taskfoldProject.common.delete")))) {
       return;
     }
     void this.mutate(async () => {
@@ -2391,7 +2440,11 @@ class TaskfoldProjectHost extends LitElement {
       deleteArtifact: (id, artifactId) => this.deleteArtifact(id, artifactId),
       answerQuestions: (id, answers) => this.answerQuestions(id, answers),
       withdrawQuestion: (id, questionId) => this.withdrawQuestion(id, questionId),
-      dispatchCardToAgent: (cardId) => void this.dispatchCardToAgent(cardId),
+      dispatchCardToAgent: (cardId, options) => void this.dispatchCardToAgent(cardId, options),
+      dispatchFeatureToAgent: (milestoneId, skill, target) =>
+        void this.dispatchFeatureToAgent(milestoneId, skill, target),
+      dispatchFrontierToAgent: (target) => void this.dispatchFrontierToAgent(target),
+      openScratchFeatureDoc: (documentId) => this.openScratchFeatureDoc(documentId),
       attachCardContext: (cardId) => void this.attachCardContext(cardId),
       copyConversationLink: (conversationId) => void this.copyConversationLink(conversationId),
     })}`;

@@ -73,18 +73,43 @@ export type TaskfoldCardSessionRecord = {
   title?: string;
 };
 
-/** 从卡片详情派发给 Antigravity 对话（或降级复制到剪贴板）的结果。 */
+export type TaskfoldAgentDispatchTarget = "current" | "new";
+
+export type TaskfoldAgentDispatchOptions = {
+  target?: TaskfoldAgentDispatchTarget;
+  skill?: string;
+};
+
+/** 从卡片或特性向 Antigravity 对话派发（或降级复制到剪贴板）的结果。 */
 export type TaskfoldAgentDispatchResult = {
-  mode: "background_conversation" | "clipboard";
+  mode: "current_conversation" | "background_conversation" | "clipboard";
   conversationId?: string;
   prompt: string;
+  cardId?: string;
+  title?: string;
+  skill?: string;
 };
 
 /** 宿主可选提供的对话派发与上下文附着桥接（Antigravity MCP App 实现）。 */
 export interface TaskfoldAgentBridge {
   readonly canDispatchSession: boolean;
   readonly canUpdateContext: boolean;
-  dispatchCard(cardId: string): Promise<TaskfoldAgentDispatchResult>;
+  dispatchCard(
+    cardId: string,
+    options?: TaskfoldAgentDispatchOptions,
+  ): Promise<TaskfoldAgentDispatchResult>;
+  dispatchFeature?(input: {
+    projectId: string;
+    featureSlug?: string;
+    milestoneId?: string;
+    skill: string;
+    target?: TaskfoldAgentDispatchTarget;
+  }): Promise<TaskfoldAgentDispatchResult>;
+  dispatchFrontier?(input: {
+    projectId: string;
+    featureSlug?: string;
+    target?: TaskfoldAgentDispatchTarget;
+  }): Promise<TaskfoldAgentDispatchResult>;
   attachCardContext(cardId: string): Promise<void>;
   listCardSessions(cardId: string): Promise<TaskfoldCardSessionRecord[]>;
 }

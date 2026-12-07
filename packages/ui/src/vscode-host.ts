@@ -46,7 +46,7 @@ export function createVsCodeTaskfoldHost(
       return;
     }
     if (message.type === "changes") {
-      for (const listener of [...listeners]) {
+      for (const listener of Array.from(listeners)) {
         listener({ type: "changes" });
       }
       return;

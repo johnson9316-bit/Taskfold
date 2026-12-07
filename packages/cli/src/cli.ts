@@ -13,6 +13,7 @@ import { registerSourceCommands } from "./commands/sources.js";
 import { registerDocsCommands } from "./commands/docs.js";
 import { registerStatusCommands } from "./commands/statuses.js";
 import { registerHooksCommands } from "./commands/hooks.js";
+import { registerSkillsCommands } from "./commands/skills.js";
 
 export type { RunCliOptions } from "./commands/shared.js";
 
@@ -64,6 +65,7 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
   registerDocsCommands(program, run, out);
   registerStatusCommands(program, run, out);
   registerHooksCommands(program, run, out);
+  registerSkillsCommands(program, run, out);
 
   return program;
 }

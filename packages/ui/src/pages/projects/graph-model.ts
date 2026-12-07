@@ -4,7 +4,9 @@ import type {
   TaskfoldProjectView,
   TaskfoldStatus,
 } from "@taskfold/core/contract/index.js";
+import { computeTaskfoldFrontier } from "@taskfold/core/board-frontier.js";
 import { activeTaskfoldBoardView } from "@taskfold/core/board-view.js";
+import { statusRegistryOf } from "../../lib/statuses.ts";
 
 export type GraphMode = "mindmap" | "flow";
 export type GraphRelation = "contains" | "parent" | "blocks" | "relates_to";
@@ -18,6 +20,7 @@ export type GraphNode = {
   status?: TaskfoldStatus;
   statusLabel?: string;
   priority?: string;
+  isFrontier?: boolean;
   childCount: number;
 };
 export type GraphEdge = {
@@ -97,6 +100,9 @@ export function buildGraphModel(
   );
   const cards = visible.slice(0, MAX_CARDS);
   const byId = new Map(cards.map((card) => [card.id, card]));
+  const frontierIds = new Set(
+    computeTaskfoldFrontier(project.cards, statusRegistryOf(project)).map((entry) => entry.card.id),
+  );
   const parentByChild = new Map(cards.map((card) => [card.id, requirementId(card)]));
   const related = new Set<string>();
   if (filter.focusCardId && byId.has(filter.focusCardId)) {
@@ -149,6 +155,7 @@ export function buildGraphModel(
       status: card.status,
       statusLabel: labels.status(card.status),
       priority: card.priority,
+      ...(frontierIds.has(card.id) ? { isFrontier: true } : {}),
       childCount: focused.filter((child) => parentByChild.get(child.id) === card.id).length,
     });
   }

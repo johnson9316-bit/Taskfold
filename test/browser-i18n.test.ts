@@ -16,6 +16,8 @@ import {
   type TaskfoldLocale,
   type TaskfoldLocalePreference,
 } from "../packages/ui/src/i18n/lib/translate.ts";
+import { en } from "../packages/ui/src/i18n/locales/en.ts";
+import { zh_CN } from "../packages/ui/src/i18n/locales/zh-CN.ts";
 import { createOpenClawLocalePreference } from "../packages/ui/src/openclaw-host.ts";
 
 type TestI18nManager = {
@@ -196,8 +198,8 @@ describe("Taskfold i18n manager translate()", () => {
     await expect(manager.setLocale("zh-CN", { persist: false })).resolves.toBe(true);
 
     expect(manager.t("onlyInChinese")).toBe("仅此一个");
-    // common.ok 不在上面注册的 zh-CN 表里，应回退到构造函数里预置的真实英文包。
-    expect(manager.t("common.ok")).toBe("OK");
+    // taskfoldProject.common.cancel 不在上面注册的 zh-CN 表里，应回退到构造函数里预置的真实英文包。
+    expect(manager.t("taskfoldProject.common.cancel")).toBe("Cancel");
   });
 
   it("returns the raw key when it is missing from every locale", () => {
@@ -205,5 +207,66 @@ describe("Taskfold i18n manager translate()", () => {
     expect(manager.t("taskfoldProject.thisKeyDoesNotExist")).toBe(
       "taskfoldProject.thisKeyDoesNotExist",
     );
+  });
+});
+
+function flattenLocaleLeaves(
+  value: TranslationMap | string | undefined,
+  prefix = "",
+): Map<string, string> {
+  const leaves = new Map<string, string>();
+  if (typeof value === "string") {
+    leaves.set(prefix, value);
+    return leaves;
+  }
+  if (!value || typeof value !== "object") {
+    throw new Error(`Invalid locale node at ${prefix || "<root>"}`);
+  }
+  const entries = Object.entries(value);
+  if (entries.length === 0) {
+    throw new Error(`Empty locale group at ${prefix || "<root>"}`);
+  }
+  for (const [key, child] of entries) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    for (const [leafPath, leafValue] of flattenLocaleLeaves(child, path)) {
+      leaves.set(leafPath, leafValue);
+    }
+  }
+  return leaves;
+}
+
+function extractPlaceholders(value: string): string[] {
+  return [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).toSorted();
+}
+
+describe("Taskfold locale bundles", () => {
+  it("keeps only the taskfoldProject namespace at the top level", () => {
+    expect(Object.keys(en)).toEqual(["taskfoldProject"]);
+    expect(Object.keys(zh_CN)).toEqual(["taskfoldProject"]);
+  });
+
+  it("maintains 100% leaf key, placeholder, and non-empty parity between en and zh-CN", () => {
+    expect(typeof en.taskfoldProject).toBe("object");
+    expect(en.taskfoldProject).not.toBeNull();
+    expect(typeof zh_CN.taskfoldProject).toBe("object");
+    expect(zh_CN.taskfoldProject).not.toBeNull();
+
+    const enLeaves = flattenLocaleLeaves(en.taskfoldProject);
+    const zhLeaves = flattenLocaleLeaves(zh_CN.taskfoldProject);
+
+    expect(enLeaves.size).toBeGreaterThan(0);
+    expect([...zhLeaves.keys()].toSorted()).toEqual([...enLeaves.keys()].toSorted());
+
+    for (const [path, enValue] of enLeaves) {
+      expect(typeof enValue, `en ${path}`).toBe("string");
+      expect(enValue.trim(), `en ${path}`).not.toBe("");
+
+      const zhValue = zhLeaves.get(path);
+      expect(typeof zhValue, `zh-CN ${path}`).toBe("string");
+      expect(zhValue!.trim(), `zh-CN ${path}`).not.toBe("");
+      expect(extractPlaceholders(zhValue!), `placeholders ${path}`).toEqual(
+        extractPlaceholders(enValue),
+      );
+    }
   });
 });

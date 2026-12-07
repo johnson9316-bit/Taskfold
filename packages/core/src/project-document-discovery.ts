@@ -36,6 +36,11 @@ const EXTRA_DOCUMENT_PATHS = [
   ".claude/skills/deploy-test/SKILL.md",
   ".claude/skills/deploy-prod/SKILL.md",
 ] as const;
+const MATTPOCOCK_DOC_DIRECTORIES = [
+  "docs/adr",
+  "docs/agents",
+  ".out-of-scope",
+] as const;
 
 function isPathInside(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
@@ -56,6 +61,7 @@ function sourceForDocument(relativePath: string): TaskfoldProjectDocumentSource 
     normalized === ".github/copilot-instructions.md" ||
     normalized === ".claude/skills/deploy-test/skill.md" ||
     normalized === ".claude/skills/deploy-prod/skill.md" ||
+    /^docs\/agents\/[^/]+\.(?:md|markdown)$/.test(normalized) ||
     /^(?:[^/]+\/)?(?:agents|claude)\.md$/.test(normalized)
   ) {
     return "ai_system";
@@ -85,6 +91,11 @@ function candidateKey(relativePath: string, source: TaskfoldProjectDocumentSourc
 }
 
 function candidateTitle(relativePath: string): string {
+  const normalized = relativePath.split(path.sep).join("/");
+  const scratchMatch = /^\.scratch\/([^/]+)\/(spec|map)\.(?:md|markdown)$/i.exec(normalized);
+  if (scratchMatch) {
+    return `${scratchMatch[1]} · ${scratchMatch[2]}`;
+  }
   return path.basename(relativePath).replace(/\.(?:md|markdown)$/i, "");
 }
 
@@ -236,7 +247,40 @@ export function isTaskfoldProjectDocumentDiscoveryPath(
   ) {
     return true;
   }
+  if (
+    segments.length === 3 &&
+    segments[0] === "docs" &&
+    (segments[1] === "adr" || segments[1] === "agents")
+  ) {
+    return true;
+  }
+  if (segments.length === 2 && segments[0] === ".out-of-scope") {
+    return true;
+  }
+  if (
+    segments.length === 3 &&
+    segments[0] === ".scratch" &&
+    !segments[1]!.startsWith(".") &&
+    (segments[2]!.toLocaleLowerCase() === "spec.md" || segments[2]!.toLocaleLowerCase() === "map.md")
+  ) {
+    return true;
+  }
   return EXTRA_DOCUMENT_PATHS.includes(relativePath as (typeof EXTRA_DOCUMENT_PATHS)[number]);
+}
+
+async function addScratchFeatureDocuments(params: {
+  root: string;
+  results: TaskfoldProjectDocumentCandidate[];
+  targets: Set<string>;
+}): Promise<void> {
+  const scratchDir = path.join(params.root, ".scratch");
+  const entries = await directoryEntries(scratchDir);
+  for (const entry of entries
+    .filter((item) => item.isDirectory() && !item.name.startsWith(".") && item.name !== "node_modules")
+    .toSorted((left, right) => left.name.localeCompare(right.name))) {
+    await addCandidate({ ...params, relativePath: path.join(".scratch", entry.name, "spec.md") });
+    await addCandidate({ ...params, relativePath: path.join(".scratch", entry.name, "map.md") });
+  }
 }
 
 export async function discoverTaskfoldProjectDocuments(
@@ -249,6 +293,10 @@ export async function discoverTaskfoldProjectDocuments(
 
   await addDirectoryMarkdownFiles({ ...params, relativeDirectory: "" });
   await addTopLevelModuleAiInstructions(params);
+  for (const relativeDirectory of MATTPOCOCK_DOC_DIRECTORIES) {
+    await addDirectoryMarkdownFiles({ ...params, relativeDirectory });
+  }
+  await addScratchFeatureDocuments(params);
   for (const relativePath of EXTRA_DOCUMENT_PATHS) {
     await addCandidate({ ...params, relativePath });
   }

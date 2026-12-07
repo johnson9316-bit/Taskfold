@@ -520,11 +520,33 @@ describe("createAntigravityTaskfoldHost", () => {
       expect.anything(),
     );
 
-    // dispatchCard -> sendMessage(target:"new") + dispatch.record
-    const dispatchRes = await auxHost.agentBridge!.dispatchCard("card-1");
+    // dispatchCard default -> sends directly to current running conversation (no _meta, no dispatch.record)
+    const currentDispatch = await auxHost.agentBridge!.dispatchCard("card-1");
+    expect(currentDispatch).toEqual({
+      mode: "current_conversation",
+      cardId: "card-1",
+      title: "Test Card",
+      prompt: "Work on Taskfold card-1",
+    });
+    expect(auxSendMessage).toHaveBeenCalledWith({
+      role: "user",
+      content: [{ type: "text", text: "Work on Taskfold card-1" }],
+    });
+    expect(
+      auxApp.toolCalls.some(
+        (call) =>
+          call.name === "app_taskfold_rpc" &&
+          call.arguments?.method === "taskfold.antigravity.dispatch.record",
+      ),
+    ).toBe(false);
+
+    // dispatchCard({ target: "new" }) -> sendMessage(target:"new") + dispatch.record
+    const dispatchRes = await auxHost.agentBridge!.dispatchCard("card-1", { target: "new" });
     expect(dispatchRes).toEqual({
       mode: "background_conversation",
       conversationId: "conv-aux-99",
+      cardId: "card-1",
+      title: "Test Card",
       prompt: "Work on Taskfold card-1",
     });
     expect(auxSendMessage).toHaveBeenCalledWith({
@@ -592,6 +614,8 @@ describe("createAntigravityTaskfoldHost", () => {
     const fallbackRes = await globalHost.agentBridge!.dispatchCard("card-2");
     expect(fallbackRes).toEqual({
       mode: "clipboard",
+      cardId: "card-2",
+      title: "Global Card",
       prompt: "Fallback clipboard prompt",
     });
     expect(writeTextMock).toHaveBeenCalledWith("Fallback clipboard prompt");

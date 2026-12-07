@@ -197,9 +197,14 @@ export function createTaskfoldFileChangeSource(options: {
   locksDir: string;
   dataVersion?: () => number;
   canWrite?: () => boolean;
+  /** 可选惰性初始化开关：当 `.taskfold/` 尚未落盘时只读轮询，不在磁盘建 `.locks/` / `changes.log`。 */
+  canWriteLog?: () => boolean;
 }): TaskfoldChangeSource {
   const { changesLogPath, locksDir, dataVersion } = options;
   const canWrite = options.canWrite ?? (() => true);
+  const canWriteLog = options.canWriteLog ?? canWrite;
+  const memoryEpoch = randomUUID();
+  let memoryRevision = 0;
   let seen = readFileChangeHead(changesLogPath);
   let externalDataVersion = dataVersion?.();
   let recordPending = false;
@@ -220,7 +225,7 @@ export function createTaskfoldFileChangeSource(options: {
 
   /** 同步、只试一次：poll 与 announce 用。 */
   function recordOnce(): TaskfoldChange | undefined {
-    if (!canWrite()) {
+    if (!canWriteLog()) {
       return undefined;
     }
     try {
@@ -237,10 +242,13 @@ export function createTaskfoldFileChangeSource(options: {
         seen = head;
         return head;
       }
+      if (!canWriteLog()) {
+        return { epoch: memoryEpoch, revision: Math.max(1, memoryRevision) };
+      }
       return recordOnce();
     },
     async record() {
-      if (!canWrite()) {
+      if (!canWriteLog()) {
         return undefined;
       }
       try {
@@ -254,6 +262,10 @@ export function createTaskfoldFileChangeSource(options: {
         const current = dataVersion();
         if (current !== externalDataVersion) {
           externalDataVersion = current;
+          if (!canWriteLog()) {
+            memoryRevision += 1;
+            return { epoch: memoryEpoch, revision: memoryRevision };
+          }
           recordPending = true;
         }
       }

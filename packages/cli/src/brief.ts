@@ -48,7 +48,7 @@ export function toBriefView(
 }
 
 function itemLine(item: TaskfoldBriefItem, displayIds: CardDisplayIds): string {
-  const ref = displayIds.get(item.card.id) ?? item.card.id.slice(0, SHORT_ID_LENGTH);
+  const ref = displayIds.get(item.card.id) ?? item.card.displayId ?? item.card.id.slice(0, SHORT_ID_LENGTH);
   const priority = item.card.priority === "normal" ? "" : `[${item.card.priority}] `;
   const review = item.phase === "review" ? "  (in review)" : "";
   const detail = item.detail ? `  -- ${item.detail}` : "";

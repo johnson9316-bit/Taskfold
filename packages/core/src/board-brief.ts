@@ -5,6 +5,7 @@ import { cardPhase, type TaskfoldCardPhase } from "./card-phase.js";
 import { openQuestions } from "./card-questions.js";
 import type { TaskfoldCard, TaskfoldPriority } from "./contract/index.js";
 import type { TaskfoldStatusRegistry } from "./status-registry.js";
+import { cardBlockedByLinkIds } from "./board-frontier.js";
 import { cardBoardId, cardParentIds, isRequirementCard } from "./store-card-helpers.js";
 
 /** 段的输出顺序；归段的优先级见 {@link buildTaskfoldBrief}。 */
@@ -61,6 +62,22 @@ export function isCardStartableNow(
     return false;
   }
   if (openQuestions(card).length > 0) {
+    return false;
+  }
+  const labels = card.labels ?? [];
+  if (labels.includes("needs-info") || labels.includes("ready-for-human")) {
+    return false;
+  }
+  const blockedLinks = cardBlockedByLinkIds(card);
+  if ((card.scratch?.blockedByRefs?.length ?? 0) > blockedLinks.length) {
+    return false;
+  }
+  if (
+    blockedLinks.some((blockerId) => {
+      const blocker = byId.get(blockerId);
+      return blocker === undefined || !registry.isTerminal(blocker.status);
+    })
+  ) {
     return false;
   }
   return cardParentIds(card).every((parentId) => {

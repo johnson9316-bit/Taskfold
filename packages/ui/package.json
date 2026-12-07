@@ -12,7 +12,6 @@
     "node": ">=24.16.0"
   },
   "dependencies": {
-    "@antv/g6": "^5.1.1",
     "@milkdown/kit": "^7.22.3",
     "@modelcontextprotocol/client": "^2.0.0",
     "@modelcontextprotocol/core": "^2.0.0",

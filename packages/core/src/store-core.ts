@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import path from "node:path";
 import type {
   TaskfoldBoardMetadata,
   TaskfoldChange,
@@ -207,6 +208,8 @@ export class TaskfoldCoreStore {
   protected readonly cardImageStore: TaskfoldCardImageStore | undefined;
   /** 项目的状态定义；没有（内存 store 等）时所有项目用过渡默认集。 */
   protected readonly statusConfig: TaskfoldStatusConfigPort | undefined;
+  protected readonly workspaceRoot: string | undefined;
+  protected readonly isDataDirPresent: (() => boolean) | undefined;
   private readonly statusContext: StatusServiceContext;
   private readonly linkContext: LinkServiceContext;
 
@@ -220,6 +223,9 @@ export class TaskfoldCoreStore {
       attachments?: TaskfoldKeyedStore<PersistedTaskfoldAttachment>;
       cardImages?: TaskfoldCardImageStore;
       statusConfig?: TaskfoldStatusConfigPort;
+      dataDir?: string;
+      workspaceRoot?: string;
+      isDataDirPresent?: () => boolean;
       dataVersion?: () => number;
       changeEpoch?: string;
       reserveChangeRevisions?: (count: number) => number;
@@ -253,6 +259,14 @@ export class TaskfoldCoreStore {
       stores.attachments ?? (store as unknown as TaskfoldKeyedStore<PersistedTaskfoldAttachment>);
     this.cardImageStore = stores.cardImages;
     this.statusConfig = stores.statusConfig;
+    this.isDataDirPresent = stores.isDataDirPresent;
+    this.workspaceRoot =
+      stores.workspaceRoot ??
+      (stores.dataDir
+        ? path.basename(stores.dataDir) === ".taskfold"
+          ? path.dirname(stores.dataDir)
+          : stores.dataDir
+        : undefined);
     this.statusContext = {
       statusConfig: this.statusConfig,
       list: async (options) => await this.list(options),
