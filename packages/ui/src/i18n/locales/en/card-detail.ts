@@ -15,8 +15,6 @@ export const cardDetail = {
   noActiveMilestones: "This project has no active milestones.",
   moveUp: "Move up",
   moveDown: "Move down",
-  moveProjectConfirm:
-    "Move this card to {project}? Its status and execution history will be retained.",
   comments: "Comments",
   history: "History",
   commentPlaceholder:
@@ -63,7 +61,6 @@ export const cardDetail = {
     stale: "Marked stale",
     other: "Updated",
   },
-  details: "Card details",
   execution: "Execution",
   requirementExecutionDisabled:
     "Requirement cards organize work. Start execution from a child task.",
@@ -89,10 +86,8 @@ export const cardDetail = {
   executionWorktreePath: "Worktree path",
   executionSession: "Session",
   executionRun: "Run",
-  executionTask: "Task",
   executionPromptPreview: "Prompt preview",
   executionSessionPreview: "Session preview",
-  executionTaskState: "Task state",
   openNativeChat: "Open in Chat",
   stopExecution: "Stop execution",
   stopExecutionConfirm:
@@ -180,9 +175,7 @@ export const cardDetail = {
   claimExpiresAt: "expires {time}",
   createdAt: "Created",
   edit: "Edit",
-  doneEditing: "Done",
   editDelivery: "Edit delivery facts",
-  openLink: "Open",
   commentLengthLimit: "{count} / {max}",
   commentTooLong: "Comment exceeds the {max}-character limit ({count}).",
   commentImageSummary: "[image]",

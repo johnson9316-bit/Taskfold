@@ -31,6 +31,7 @@ import type {
 import {
   resolveInitialTaskfoldLocale,
   resolveTaskfoldLocale,
+  tLocale,
   type TaskfoldLocale,
 } from "./i18n/index.ts";
 
@@ -322,44 +323,6 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   return copied;
 }
 
-type ModalText = {
-  confirmTitle: string;
-  confirmOk: string;
-  cancel: string;
-  conflictTitle: string;
-  conflictMessage: (title: string, latestRev: number | string, expectedRev: number | string) => string;
-  conflictDetail: string;
-  reload: string;
-  overwrite: string;
-};
-
-const MODAL_STRINGS: Record<TaskfoldLocale, ModalText> = {
-  en: {
-    confirmTitle: "Confirm action",
-    confirmOk: "Confirm",
-    cancel: "Cancel",
-    conflictTitle: "Write conflict",
-    conflictMessage: (title, latestRev, expectedRev) =>
-      `"${title}" was changed by someone else (latest revision v${latestRev}, your revision v${expectedRev}).`,
-    conflictDetail:
-      "Reload discards your unsaved edits and loads the latest card. Overwrite applies your edits on top of the latest version. Cancel keeps your local draft.",
-    reload: "Reload",
-    overwrite: "Overwrite",
-  },
-  "zh-CN": {
-    confirmTitle: "确认操作",
-    confirmOk: "确认",
-    cancel: "取消",
-    conflictTitle: "写入冲突",
-    conflictMessage: (title, latestRev, expectedRev) =>
-      `「${title}」在你打开之后已被其他人修改（最新版本 v${latestRev}，你的基准 v${expectedRev}）。`,
-    conflictDetail:
-      "重新加载：放弃本地未保存的修改并读取最新卡片；覆盖：以最新版本为基准重新写入你的修改；取消：保留当前编辑内容，稍后再提交。",
-    reload: "重新加载",
-    overwrite: "覆盖",
-  },
-};
-
 function modalMountRoot(): Element | null {
   if (typeof document === "undefined") {
     return null;
@@ -372,7 +335,6 @@ function showDomConfirmModal(message: string, locale: TaskfoldLocale): Promise<b
   if (!mountRoot) {
     return Promise.resolve(false);
   }
-  const strings = MODAL_STRINGS[locale];
   return new Promise<boolean>((resolve) => {
     const dialog = document.createElement("openclaw-modal-dialog");
     dialog.setAttribute("data-antigravity-modal", "confirm");
@@ -383,7 +345,7 @@ function showDomConfirmModal(message: string, locale: TaskfoldLocale): Promise<b
 
     const title = document.createElement("h3");
     title.className = "taskfold-antigravity-dialog__title";
-    title.textContent = strings.confirmTitle;
+    title.textContent = tLocale(locale, "taskfoldProject.hostModal.confirmTitle");
 
     const body = document.createElement("p");
     body.className = "taskfold-antigravity-dialog__message";
@@ -396,13 +358,13 @@ function showDomConfirmModal(message: string, locale: TaskfoldLocale): Promise<b
     cancelBtn.type = "button";
     cancelBtn.className = "tf-btn";
     cancelBtn.setAttribute("data-confirm-action", "cancel");
-    cancelBtn.textContent = strings.cancel;
+    cancelBtn.textContent = tLocale(locale, "taskfoldProject.common.cancel");
 
     const okBtn = document.createElement("button");
     okBtn.type = "button";
     okBtn.className = "tf-btn tf-btn--primary";
     okBtn.setAttribute("data-confirm-action", "confirm");
-    okBtn.textContent = strings.confirmOk;
+    okBtn.textContent = tLocale(locale, "taskfoldProject.hostModal.confirmOk");
 
     actions.append(cancelBtn, okBtn);
     panel.append(title, body, actions);
@@ -444,12 +406,12 @@ function showDomConflictModal(
   if (!mountRoot) {
     return Promise.resolve("cancel");
   }
-  const strings = MODAL_STRINGS[locale];
   const cardTitle = conflict.latestCard?.title ?? conflict.cardId;
   const latestRev =
     typeof conflict.latestCard?.revision === "number" ? conflict.latestCard.revision : "?";
   const expectedRev =
     typeof conflict.expectedRevision === "number" ? conflict.expectedRevision : "?";
+  const conflictDetailText = tLocale(locale, "taskfoldProject.hostModal.conflictDetail");
 
   return new Promise<"reload" | "overwrite" | "cancel">((resolve) => {
     const dialog = document.createElement("openclaw-modal-dialog");
@@ -461,17 +423,21 @@ function showDomConflictModal(
 
     const title = document.createElement("h3");
     title.className = "taskfold-antigravity-dialog__title";
-    title.textContent = strings.conflictTitle;
+    title.textContent = tLocale(locale, "taskfoldProject.hostModal.conflictTitle");
 
     const body = document.createElement("p");
     body.className = "taskfold-antigravity-dialog__message";
-    body.textContent = strings.conflictMessage(cardTitle, latestRev, expectedRev);
+    body.textContent = tLocale(locale, "taskfoldProject.hostModal.conflictMessage", {
+      title: cardTitle,
+      latestRev: String(latestRev),
+      expectedRev: String(expectedRev),
+    });
 
     const detail = document.createElement("p");
     detail.className = "taskfold-antigravity-dialog__detail";
     detail.textContent = conflict.reason
-      ? `${strings.conflictDetail} (${conflict.reason})`
-      : strings.conflictDetail;
+      ? `${conflictDetailText} (${conflict.reason})`
+      : conflictDetailText;
 
     const actions = document.createElement("footer");
     actions.className = "taskfold-antigravity-dialog__actions";
@@ -480,19 +446,19 @@ function showDomConflictModal(
     cancelBtn.type = "button";
     cancelBtn.className = "tf-btn";
     cancelBtn.setAttribute("data-conflict-action", "cancel");
-    cancelBtn.textContent = strings.cancel;
+    cancelBtn.textContent = tLocale(locale, "taskfoldProject.common.cancel");
 
     const reloadBtn = document.createElement("button");
     reloadBtn.type = "button";
     reloadBtn.className = "tf-btn";
     reloadBtn.setAttribute("data-conflict-action", "reload");
-    reloadBtn.textContent = strings.reload;
+    reloadBtn.textContent = tLocale(locale, "taskfoldProject.hostModal.reload");
 
     const overwriteBtn = document.createElement("button");
     overwriteBtn.type = "button";
     overwriteBtn.className = "tf-btn tf-btn--primary";
     overwriteBtn.setAttribute("data-conflict-action", "overwrite");
-    overwriteBtn.textContent = strings.overwrite;
+    overwriteBtn.textContent = tLocale(locale, "taskfoldProject.hostModal.overwrite");
 
     actions.append(cancelBtn, reloadBtn, overwriteBtn);
     panel.append(title, body, detail, actions);

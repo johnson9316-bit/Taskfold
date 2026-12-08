@@ -137,7 +137,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
-  font-size: 13px;
+  font-size: var(--tf-text-body, 13px);
   line-height: 1.5;
   margin: 0;
   padding: 0;
@@ -230,14 +230,14 @@ openclaw-modal-dialog[data-antigravity-modal] .taskfold-antigravity-dialog {
 
 openclaw-modal-dialog[data-antigravity-modal] .taskfold-antigravity-dialog__title {
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--tf-text-title, 15px);
   font-weight: 600;
   margin: 0;
 }
 
 openclaw-modal-dialog[data-antigravity-modal] .taskfold-antigravity-dialog__message {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--tf-text-body, 13px);
   line-height: 1.5;
   margin: 0;
   white-space: pre-wrap;
@@ -246,7 +246,7 @@ openclaw-modal-dialog[data-antigravity-modal] .taskfold-antigravity-dialog__mess
 
 openclaw-modal-dialog[data-antigravity-modal] .taskfold-antigravity-dialog__detail {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--tf-text-meta, 11px);
   line-height: 1.45;
   margin: 0;
 }

@@ -8,6 +8,17 @@ export const shell = {
     delete: "Delete",
     save: "Save",
   },
+  hostModal: {
+    confirmTitle: "Confirm action",
+    confirmOk: "Confirm",
+    conflictTitle: "Write conflict",
+    conflictMessage:
+      '"{title}" was changed by someone else (latest revision v{latestRev}, your revision v{expectedRev}).',
+    conflictDetail:
+      "Reload discards your unsaved edits and loads the latest card. Overwrite applies your edits on top of the latest version. Cancel keeps your local draft.",
+    reload: "Reload",
+    overwrite: "Overwrite",
+  },
   languages: {
     en: "English",
     zhCN: "简体中文 (Simplified Chinese)",
@@ -47,7 +58,6 @@ export const shell = {
   archiveProjectConfirm:
     "Archive this project? Running work will continue, but no new work can start.",
   more: "More",
-  close: "Close",
   save: "Save",
   viewProject: "Open project",
   currentObjective: "Current objective",
@@ -81,7 +91,6 @@ export const shell = {
   refresh: "Refresh",
   loading: "Loading projects...",
   connectionRequired: "Connecting to host...",
-  error: "Could not update Taskfold.",
   searchProjects: "Search projects",
   includeArchived: "Include archived",
 } as const satisfies TranslationMap;

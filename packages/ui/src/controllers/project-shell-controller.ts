@@ -759,7 +759,8 @@ export class ProjectShellController {
   }
 
   async copyConversationLink(conversationId: string): Promise<void> {
-    const link = `[对话](conversation://${conversationId})`;
+    const label = i18n.t("taskfoldProject.agentBridge.conversationLinkLabel");
+    const link = `[${label}](conversation://${conversationId})`;
     const generation = ++this.agentActionGeneration;
     const copied = await copyTextToClipboard(link);
     if (this.deps.isStopped() || this.agentActionGeneration !== generation) {

@@ -436,11 +436,6 @@ taskfold-graph-mind-canvas,
   user-select: none;
 }
 
-.taskfold-project__mind-card__input {
-  -webkit-user-select: text;
-  user-select: text;
-}
-
 .taskfold-project__graph-workspace.tf-mind-mode {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -614,11 +609,13 @@ taskfold-graph-mind-canvas,
 }
 
 .taskfold-project__mind-card__input {
+  -webkit-user-select: text;
   background: transparent;
   border: 0;
   color: var(--text);
   font: inherit;
   outline: 0;
+  user-select: text;
   width: 100%;
 }
 

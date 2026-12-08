@@ -849,7 +849,11 @@ export class TaskfoldGraphMindCanvas extends LitElement {
           <span class="${CARD}__dot ${catClass}"></span>
           <span class="${CARD}__id">${node.displayId ?? ""}</span>
           ${node.priority && node.priority !== "normal"
-            ? html`<span class="${CARD}__priority">${node.priority}</span>`
+            ? (() => {
+                const key = `taskfoldProject.priorityValue.${node.priority}`;
+                const label = t(key);
+                return html`<span class="${CARD}__priority">${label === key ? node.priority : label}</span>`;
+              })()
             : nothing}
         </div>
         <div class="${CARD}__title">

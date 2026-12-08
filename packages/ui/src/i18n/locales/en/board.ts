@@ -40,8 +40,6 @@ export const board = {
   archiveMilestone: "Archive milestone",
   restoreMilestone: "Restore milestone",
   completeMilestone: "Complete milestone",
-  completeMilestoneHelp:
-    "All non-archived cards must be Resolved before completion.",
   completeMilestoneConfirm: "Complete this milestone? You can restore it later.",
   archiveMilestoneConfirm: "Archive this milestone? You can restore it later.",
   status: "Status",
@@ -111,7 +109,6 @@ export const board = {
   trashActions: "Actions",
   deleteForever: "Delete permanently",
   editMilestone: "Edit milestone",
-  cardMoved: "Card moved.",
   graphMode: "Graph mode",
   mindMap: "Mind map",
   flowChart: "Flow chart",
@@ -120,7 +117,6 @@ export const board = {
   fitGraph: "Fit graph",
   graphLimitReached:
     "Showing the first 200 active cards. Filter or archive cards to reduce the graph.",
-  noGraphRelations: "No card relationships to display.",
   graphRequirements: "Requirements",
   graphNoRelations:
     "No prerequisite, blocker, or related links yet. Select a card to add a relation in the inspector.",

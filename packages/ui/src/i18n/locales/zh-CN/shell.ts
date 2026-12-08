@@ -9,6 +9,17 @@ export const shell = {
     delete: "删除",
     save: "保存",
   },
+  hostModal: {
+    confirmTitle: "确认操作",
+    confirmOk: "确认",
+    conflictTitle: "写入冲突",
+    conflictMessage:
+      "「{title}」在你打开之后已被其他人修改（最新版本 v{latestRev}，你的基准 v{expectedRev}）。",
+    conflictDetail:
+      "重新加载：放弃本地未保存的修改并读取最新卡片；覆盖：以最新版本为基准重新写入你的修改；取消：保留当前编辑内容，稍后再提交。",
+    reload: "重新加载",
+    overwrite: "覆盖",
+  },
   languages: {
     en: "英语",
     zhCN: "简体中文 (简体中文)",
@@ -46,7 +57,6 @@ export const shell = {
   archiveProjectConfirm:
     "确定归档此项目吗？运行中的工作不会中断，但不能启动新工作。",
   more: "更多",
-  close: "关闭",
   save: "保存",
   viewProject: "打开项目",
   currentObjective: "当前目标",
@@ -79,7 +89,6 @@ export const shell = {
   refresh: "刷新",
   loading: "正在加载项目...",
   connectionRequired: "正在连接宿主...",
-  error: "无法更新 Taskfold。",
   searchProjects: "搜索项目",
   includeArchived: "包含已归档",
 } as const satisfies LocaleShape<typeof enShell> & TranslationMap;

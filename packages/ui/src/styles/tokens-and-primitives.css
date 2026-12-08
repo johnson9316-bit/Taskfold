@@ -185,9 +185,9 @@
   width: 100%;
 }
 
-.tf-input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+:where(.tf-input:not([type="checkbox"], [type="radio"], [type="color"])),
 .tf-select,
-:where(.taskfold-project) input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+:where(.taskfold-project input:not([type="checkbox"], [type="radio"], [type="color"])),
 :where(.taskfold-project) select {
   height: var(--tf-control-height);
 }

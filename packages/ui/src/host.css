@@ -16,7 +16,7 @@ taskfold-app {
   --info: color-mix(in srgb, deepskyblue 58%, lightskyblue);
   --success: var(--ok, mediumseagreen);
   --duration-fast: 140ms;
-  --ease-out: ease-out;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --tf-radius-xs: 4px;
   --tf-radius-tag: 5px;
   --tf-radius-control: 6px;
@@ -118,7 +118,7 @@ taskfold-app {
   border-radius: var(--tf-radius-control, 6px);
   color: var(--text);
   display: inline-flex;
-  font-size: 12.5px;
+  font-size: var(--tf-text-body, 13px);
   gap: 6px;
   justify-content: center;
   line-height: 1.2;

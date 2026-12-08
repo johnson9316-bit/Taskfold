@@ -274,22 +274,6 @@ export function applyRequirementFocus(
   return cards.filter((card) => keep.has(card.id));
 }
 
-/**
- * Determine whether a requirement card is a top-level column root inside the currently rendered
- * card scope (either no parent, or its parent is active in `tree` but excluded by focus/filter).
- */
-export function isRequirementScopeRoot(
-  card: TaskfoldCard,
-  tree: TaskfoldRequirementTreeIndex,
-  renderedIds: ReadonlySet<string>,
-): boolean {
-  if (!isRequirementCard(card)) {
-    return false;
-  }
-  const parentId = cardRequirementParentId(card);
-  return !parentId || (tree.cardsById.has(parentId) && !renderedIds.has(parentId));
-}
-
 function matchesSearchQuery(card: TaskfoldCard, needle: string): boolean {
   if (!needle) {
     return true;

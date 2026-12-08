@@ -3,7 +3,6 @@ import type { workflow as enWorkflow } from "../en/workflow.ts";
 
 export const workflow = {
   agentBridge: {
-    title: "Antigravity 对话协作",
     runNextFrontier: "运行下一项 Frontier",
     runWithSkill: "运行 ({skill})",
     dispatchToCurrentChat: "发送到当前对话运行",
@@ -20,6 +19,7 @@ export const workflow = {
     sessionsTitle: "历史派发会话",
     noSessions: "暂无已派发会话。",
     copyLink: "复制链接",
+    conversationLinkLabel: "对话",
     linkCopied: "已复制会话链接：{link}",
     linkCopyFailed: "无法自动复制，请手动复制：{link}",
   },
@@ -33,7 +33,6 @@ export const workflow = {
     refresh: "重新自检",
     loadError: "环境自检失败：{message}",
     envCheckTitle: "环境与初始化自检",
-    envSummary: "环境自检 {ready} / {total} 已就绪",
     envReadyCount: "{ready} / {total} 已就绪",
     setupShortcut: "去运行 /setup-matt-pocock-skills",
     askMattShortcut: "拿不准？问 /ask-matt →",
@@ -50,8 +49,6 @@ export const workflow = {
     repoChecks: "当前仓库自检状态",
     promptLabel: "发送给当前 Agent 的指令",
     targetCurrentHint: "发往当前运行对话",
-    runInCurrentChat: "发送到当前对话运行",
-    runInNewChat: "在新后台对话运行",
     copyPrompt: "复制命令 Prompt",
     copyPromptFailed:
       "无法自动复制命令 Prompt，请从上方文本框手动复制。",
@@ -62,16 +59,6 @@ export const workflow = {
     statusPending: "待执行",
     inspectNode: "查看 {cmd} 详情",
     closeInspector: "关闭节点详情",
-    pulse: {
-      title: "当前项目看板实时脉搏",
-      milestoneSuffix: " · {count} 个活跃里程碑",
-      cardsSuffix: " · {done}/{total} 完成",
-      frontier: "可领单 Frontier",
-      started: "进行中 Started",
-      review: "待审核 Review",
-      questions: "待回答 Questions",
-      blocked: "被阻塞 Blocked",
-    },
     routes: {
       init: "仓库初始化",
       clear_goal: "目标明确清晰",
@@ -98,7 +85,7 @@ export const workflow = {
         tagline:
           "持续 interview 追问以打磨方案，同步沉淀 GLOSSARY.md 与 ADRs",
         phase: "1 · Main Flow 起点",
-        desc: "A relentless interview to sharpen a plan or design, which also creates docs (ADRs and glossary) as we go。内部联合调用 /grilling 与 /domain-modeling；在工作目录内规划需求时优先使用它（无工作目录才用无状态的 /grill-me）。",
+        desc: "通过持续追问打磨方案或设计，并在过程中同步沉淀文档（ADR 与术语表）。内部联合调用 /grilling 与 /domain-modeling；在工作目录内规划需求时优先使用它（无工作目录才用无状态的 /grill-me）。",
         when: "目标比较清晰、可在 1 个上下文窗口内对齐细节与术语的新需求",
         contextAdvice:
           "保持同一连续上下文窗口不清空，继续往后走 /to-spec 与 /to-tickets",
@@ -112,7 +99,7 @@ export const workflow = {
       wayfinder: {
         tagline: "为超大/模糊项目绘制 shared map 与 decision tickets",
         phase: "1 · 探索地图起点",
-        desc: "Plan a huge chunk of work (more than one agent session can hold) as a shared map of decision tickets on your issue tracker，逐张拍板消雾直到目的地清晰。产物是决策而非代码，收口后汇入 /to-spec。",
+        desc: "将单个 Agent 会话装不下的大型工作规划为 issue tracker 上的 shared map 与 decision tickets，逐张拍板消雾直到路线清晰。产物是决策而非交付代码，收口后汇入 /to-spec。",
         when: "绿地冷启动或目标大而模糊、单个 agent 会话装不下的工程",
         contextAdvice:
           "map.md 持久化全局路线；每张 decision ticket 可单独开窗口解决",
@@ -168,7 +155,7 @@ export const workflow = {
         tagline:
           "派后台 agent 查证 primary sources，输出带引用的 Markdown",
         phase: "可选支撑（探索与需求前期）",
-        desc: "Investigate a question against high-trust primary sources (official docs, source code, specs, first-party APIs) and capture findings as a cited Markdown file in the repo（由新上下文后台 subagent 执行，不阻塞主对话）。",
+        desc: "基于高可信的一手来源（官方文档、源码、规范与第一方 API）调研问题，并将结论整理为带引用的仓库内 Markdown 文档（由新上下文后台 subagent 执行，不阻塞主对话）。",
         when: "需要核实一手文档、API 限制或历史实现细节时",
         contextAdvice: "后台 subagent 独立运行，不占用主对话上下文窗口",
         files: "仓库内 cited Markdown 调研笔记",
@@ -181,7 +168,7 @@ export const workflow = {
       grilling: {
         tagline: "沿 design tree frontier 逐轮追问（interview）的底层原语",
         phase: "底层原语（被 /grill-with-docs 等调用）",
-        desc: "Interview the user relentlessly about a plan, decision, or idea：把方案拆成 design tree 沿 frontier 逐轮推进，事实由 agent 自查、待拍板决策交由用户确认，直到 frontier 清空。",
+        desc: "围绕计划、决策或想法持续追问用户：把方案拆成 design tree 沿 frontier 逐轮推进，事实由 agent 自查、待拍板决策交由用户确认，直到 frontier 清空。",
         when: "只需纯结构化追问、无需 /grill-with-docs 文档包装时",
         contextAdvice: "当前对话直接执行",
         files: "纯对话收敛决策（由上层流程落盘）",
@@ -194,7 +181,7 @@ export const workflow = {
       "to-spec": {
         tagline: "综合当前对话生成 spec 与测试 seams（不二次 interview）",
         phase: "2 · Spec 化",
-        desc: "Turn the current conversation into a spec and publish it to the project issue tracker: no interview, just synthesis of what you've already discussed。梳理 User Stories、Implementation Decisions 与最少测试接缝（seams）。",
+        desc: "将当前已对齐的对话直接合成为 spec 并发布到项目 issue tracker（不再二次追问）。梳理 User Stories、Implementation Decisions 与最少测试接缝（seams）。",
         when: "方案已聊清、且需要跨多个会话分步实施时",
         contextAdvice: "必须与第 1 步在同一个连续上下文窗口内完成",
         files: ".scratch/<feature>/spec.md 或 issue tracker",
@@ -302,7 +289,7 @@ export const workflow = {
       "ask-matt": {
         tagline:
           "技能路由器：不确定该走哪条流或如何切换上下文边界时问它",
-        phase: "Router",
+        phase: "路由参谋",
         desc: "描述你当前手头的局面，它会对照 main flow、on-ramps、standalone 技能、底层词汇以及阶段边界策略（Continue / /clear / /handoff / Subagent / /compact）给出明确建议。",
         when: "任何不确定下一步该用哪个 skill 或是否清上下文的时候",
         contextAdvice: "当前对话直接提问",
@@ -315,7 +302,7 @@ export const workflow = {
       },
       "domain-modeling": {
         tagline: "主动打磨领域模型，维护 GLOSSARY.md 与架构决策 ADR",
-        phase: "Vocabulary underneath",
+        phase: "底层领域词汇",
         desc: "主动构建并打磨领域模型：对照 GLOSSARY.md 识别术语冲突、澄清模糊或过载概念、用具体边缘场景压测关系边界，并在决策确立时更新 GLOSSARY.md 与 docs/adr/NNNN-*.md。",
         when: "讨论业务领域术语、编写或修订 GLOSSARY.md 或记录 ADR 时",
         contextAdvice: "随 /grill-with-docs 自动联合触发，也可随时单独调用",
@@ -328,7 +315,7 @@ export const workflow = {
       },
       "codebase-design": {
         tagline: "深模块（deep modules）与测试 seams 的共享设计词汇",
-        phase: "Vocabulary underneath",
+        phase: "底层架构词汇",
         desc: "统一深模块设计词汇（大量行为收敛在小接口之后并落在干净 seam 处）：严格使用 module、interface、implementation、depth、seam、adapter、leverage、locality 评估模块设计与可测试性。",
         when: "设计或改进模块 interface、决定测试 seam 位置或评估深浅度时",
         contextAdvice: "贯穿 /tdd 与 /improve-codebase-architecture 底层共用",
@@ -342,7 +329,7 @@ export const workflow = {
       "improve-arch": {
         tagline:
           "扫描代码库寻找 deepening opportunities（可视化 HTML 报告）",
-        phase: "Codebase health",
+        phase: "架构健康巡检",
         desc: "结合 git 提交热区、GLOSSARY.md 与 /codebase-design 词汇扫描代码库，识别可整合加深的浅模块候选（deepening opportunities），输出带前后对照图的 HTML 报告，挑中候选后进入追问改造。",
         when: "技术债治理、日常架构巡检或重构分散浅模块前",
         contextAdvice: "独立会话扫描；选中候选后可直接送入 /grill-with-docs",
@@ -367,7 +354,7 @@ export const workflow = {
         stages: {
           stage0: { group: "0. 初始化（当前必做）" },
           stage1: { group: "1. 之后按需要选 1 个入口" },
-          stage2: { group: "2. Spec & Tickets" },
+          stage2: { group: "2. 产出 Spec 与拆票" },
           stage3: { group: "3. Taskfold 执行与收尾" },
         },
       },
@@ -391,7 +378,7 @@ export const workflow = {
             milestone: "目标明确",
           },
           stage2: { group: "3. Taskfold 看板 & 开发" },
-          stage3: { group: "4. Review & Retro" },
+          stage3: { group: "4. 审查与复盘" },
         },
       },
       foggy_goal: {
@@ -412,7 +399,7 @@ export const workflow = {
             milestone: "目标明确",
           },
           stage3: { group: "3. Taskfold 看板 & 执行" },
-          stage4: { group: "4. Review & Retro" },
+          stage4: { group: "4. 审查与复盘" },
         },
       },
       bug_triage: {
@@ -433,7 +420,7 @@ export const workflow = {
       },
     },
     trackerKind: {
-      local: "Local .scratch/",
+      local: "本地 .scratch/",
       github: "GitHub Issues",
       gitlab: "GitLab Issues",
       custom: "自定义 tracker",

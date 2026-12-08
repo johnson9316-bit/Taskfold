@@ -2,7 +2,6 @@ import type { TranslationMap } from "../../lib/types.ts";
 
 export const documents = {
   saveDocument: "Save document",
-  documentLibrary: "Document library",
   addDocument: "Add document",
   editDocument: "Edit document",
   editDocumentContent: "Edit",
@@ -35,7 +34,6 @@ export const documents = {
   restoreDocument: "Restore",
   deleteDocument: "Delete",
   showHidden: "Show hidden",
-  hideHidden: "Hide hidden",
   noDocuments: "No documents in this section.",
   sectionProject: "Project",
   sectionCodebase: "Codebase",

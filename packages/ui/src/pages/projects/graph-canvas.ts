@@ -34,9 +34,16 @@ const EMPTY_LAYOUT: FlowLayoutResult = {
 
 let nextCanvasId = 0;
 
+function formatPriority(priority: string | undefined): string {
+  if (!priority) return "";
+  const key = `taskfoldProject.priorityValue.${priority}`;
+  const label = t(key);
+  return label === key ? priority : label;
+}
+
 function nodeMeta(node: GraphNode): string {
   if (!node.status) return "";
-  return [node.statusLabel ?? node.status, node.priority].filter(Boolean).join(" · ");
+  return [node.statusLabel ?? node.status, formatPriority(node.priority)].filter(Boolean).join(" · ");
 }
 
 export class TaskfoldGraphCanvas extends LitElement {

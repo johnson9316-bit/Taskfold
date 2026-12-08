@@ -41,7 +41,6 @@ export const board = {
   archiveMilestone: "归档里程碑",
   restoreMilestone: "恢复里程碑",
   completeMilestone: "完成里程碑",
-  completeMilestoneHelp: "仅当所有未归档卡片均为已完成时才能完成。",
   completeMilestoneConfirm: "确定完成此里程碑吗？之后可以恢复。",
   archiveMilestoneConfirm: "确定归档此里程碑吗？之后可以恢复。",
   status: "状态",
@@ -111,7 +110,6 @@ export const board = {
   trashActions: "操作",
   deleteForever: "彻底删除",
   editMilestone: "编辑里程碑",
-  cardMoved: "卡片已移动。",
   graphMode: "图谱模式",
   mindMap: "思维导图",
   flowChart: "流程图",
@@ -120,7 +118,6 @@ export const board = {
   fitGraph: "适配图谱",
   graphLimitReached:
     "当前仅显示前 200 张未归档卡片，请筛选或归档部分卡片后查看。",
-  noGraphRelations: "暂无可显示的卡片关系。",
   graphRequirements: "需求",
   graphNoRelations:
     "当前没有前置、阻塞或关联关系。选择卡片后可在右侧添加关系。",

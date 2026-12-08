@@ -17,7 +17,6 @@
 .taskfold-project__modal-panel > footer,
 .taskfold-project__detail-panel > header,
 .taskfold-project__detail-panel > footer,
-.taskfold-project__overview-item-top,
 .taskfold-project__heading-actions,
 .taskfold-project__topbar-actions {
   align-items: center;
@@ -251,7 +250,7 @@
   color: var(--muted);
   cursor: pointer;
   display: inline-flex;
-  font-size: 16px;
+  font-size: var(--tf-text-title);
   height: var(--tf-control-height);
   justify-content: center;
   line-height: 1;
@@ -283,7 +282,7 @@
 }
 
 .taskfold-project__order-button {
-  font-size: 14px;
+  font-size: var(--tf-text-body);
   height: 24px;
   width: 24px;
 }

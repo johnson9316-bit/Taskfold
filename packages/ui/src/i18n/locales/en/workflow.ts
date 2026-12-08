@@ -2,7 +2,6 @@ import type { TranslationMap } from "../../lib/types.ts";
 
 export const workflow = {
   agentBridge: {
-    title: "Antigravity collaboration",
     runNextFrontier: "Run next Frontier",
     runWithSkill: "Run ({skill})",
     dispatchToCurrentChat: "Run in current chat",
@@ -20,6 +19,7 @@ export const workflow = {
     sessionsTitle: "Dispatched conversations",
     noSessions: "No dispatched conversations yet.",
     copyLink: "Copy link",
+    conversationLinkLabel: "Conversation",
     linkCopied: "Copied conversation link: {link}",
     linkCopyFailed: "Could not copy automatically. Link: {link}",
   },
@@ -33,7 +33,6 @@ export const workflow = {
     refresh: "Refresh checks",
     loadError: "Workflow environment check failed: {message}",
     envCheckTitle: "Environment & initialization check",
-    envSummary: "Checks {ready}/{total} ready",
     envReadyCount: "{ready} / {total} ready",
     setupShortcut: "Run /setup-matt-pocock-skills",
     askMattShortcut: "Unsure? Ask /ask-matt →",
@@ -52,8 +51,6 @@ export const workflow = {
     repoChecks: "Repository checks",
     promptLabel: "Prompt to dispatch",
     targetCurrentHint: "To current chat",
-    runInCurrentChat: "Run in current chat",
-    runInNewChat: "New background chat",
     copyPrompt: "Copy command prompt",
     copyPromptFailed:
       "Could not copy command prompt. Please copy it from the box above.",
@@ -64,16 +61,6 @@ export const workflow = {
     statusPending: "Pending",
     inspectNode: "Inspect {cmd}",
     closeInspector: "Close node details",
-    pulse: {
-      title: "Live Board Pulse",
-      milestoneSuffix: " · {count} milestone(s)",
-      cardsSuffix: " · {done}/{total} done",
-      frontier: "Frontier ready",
-      started: "Started",
-      review: "In review",
-      questions: "Questions",
-      blocked: "Blocked",
-    },
     routes: {
       init: "Repository setup",
       clear_goal: "Clear goal",

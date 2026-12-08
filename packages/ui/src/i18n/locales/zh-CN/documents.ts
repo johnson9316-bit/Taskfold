@@ -3,7 +3,6 @@ import type { documents as enDocuments } from "../en/documents.ts";
 
 export const documents = {
   saveDocument: "保存资料",
-  documentLibrary: "资料库",
   addDocument: "新增资料",
   editDocument: "编辑资料",
   editDocumentContent: "编辑",
@@ -36,7 +35,6 @@ export const documents = {
   restoreDocument: "恢复",
   deleteDocument: "删除",
   showHidden: "显示隐藏项",
-  hideHidden: "隐藏隐藏项",
   noDocuments: "该分区没有资料。",
   sectionProject: "项目",
   sectionCodebase: "代码库",
