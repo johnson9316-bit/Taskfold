@@ -10,6 +10,11 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { TaskfoldCard } from "@taskfold/core/contract/index.js";
 import { buildRequirementTreeIndex } from "../packages/ui/src/pages/projects/requirement-tree.ts";
+import {
+  resetCardDetailUiState,
+  resetProjectUiViewState,
+  resetWorkflowPanelUiState,
+} from "../packages/ui/src/pages/projects/project-view-types.ts";
 
 let createTaskfoldProjectUiState: typeof import("../packages/ui/src/pages/projects/project-view.ts")["createTaskfoldProjectUiState"];
 let reorderVisibleItemIds: typeof import("../packages/ui/src/pages/projects/project-view.ts")["reorderVisibleItemIds"];
@@ -54,7 +59,58 @@ describe("createTaskfoldProjectUiState", () => {
       documentSourceFilter: "all",
       executionPreparation: null,
       executionInspection: null,
+      detailSectionUi: {
+        cardId: null,
+        activeTab: "overview",
+        editingTitleCardId: null,
+        titleDraft: "",
+      },
+      workflowPanelUi: {
+        narrowInspectorOpen: false,
+      },
     });
+  });
+
+  it("resets detailSectionUi, workflowPanelUi, and project-scoped state cleanly", () => {
+    const state = createTaskfoldProjectUiState();
+    state.focusRequirementId = "req-1";
+    state.collapsedCardIds.add("req-1");
+    state.questionFilter = true;
+    state.frontierFilter = true;
+    state.detailSectionUi = {
+      cardId: "card-1",
+      activeTab: "execution",
+      editingTitleCardId: "card-1",
+      titleDraft: "Edited",
+    };
+    state.cardCommentDraft = "draft";
+    state.workflowPanelUi = {
+      envExpanded: true,
+      supportingExpanded: true,
+      narrowInspectorOpen: true,
+    };
+
+    resetCardDetailUiState(state);
+    expect(state.detailSectionUi).toEqual({
+      cardId: null,
+      activeTab: "overview",
+      editingTitleCardId: null,
+      titleDraft: "",
+    });
+    expect(state.cardCommentDraft).toBe("");
+
+    resetWorkflowPanelUiState(state);
+    expect(state.workflowPanelUi).toEqual({ narrowInspectorOpen: false });
+
+    state.detailSectionUi.activeTab = "activity";
+    state.workflowPanelUi.narrowInspectorOpen = true;
+    resetProjectUiViewState(state);
+    expect(state.focusRequirementId).toBeNull();
+    expect(state.collapsedCardIds.size).toBe(0);
+    expect(state.questionFilter).toBe(false);
+    expect(state.frontierFilter).toBe(false);
+    expect(state.detailSectionUi.activeTab).toBe("overview");
+    expect(state.workflowPanelUi.narrowInspectorOpen).toBe(false);
   });
 });
 

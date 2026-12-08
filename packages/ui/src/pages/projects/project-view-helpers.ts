@@ -2,7 +2,6 @@ import { html } from "lit";
 import type {
   TaskfoldBoardMetadata,
   TaskfoldBoardSummary,
-  TaskfoldBoardView,
   TaskfoldBoardViewSettings,
   TaskfoldCard,
   TaskfoldMilestone,
@@ -11,16 +10,19 @@ import type {
 } from "@taskfold/core/contract/index.js";
 import type { TaskfoldStatusRegistry } from "@taskfold/core/status-registry.js";
 import { t, type TaskfoldLocale } from "../../i18n/index.ts";
+import { renderIcon } from "../../lib/icons.ts";
 import { statusLabel, type TaskfoldCardMark } from "../../lib/statuses.ts";
+import {
+  isArchivedCard,
+  sortBoardCards,
+  visibleRequirementTree,
+  type VisibleRequirementTree,
+} from "./board-projection.ts";
 import { projectBoardViewSettings } from "./board-views.ts";
 import type {
   TaskfoldCardExecutionInspection,
   TaskfoldProjectUiState,
 } from "./project-view-types.ts";
-import {
-  buildRequirementTreeIndex,
-  type TaskfoldRequirementTreeIndex,
-} from "./requirement-tree.ts";
 
 export const PRIORITIES: readonly TaskfoldPriority[] = ["low", "normal", "high", "urgent"];
 export const MAX_COMMENT_LENGTH = 2000;
@@ -35,146 +37,15 @@ export function boardView(board: TaskfoldBoardMetadata): TaskfoldBoardViewSettin
   return projectBoardViewSettings(board);
 }
 
-export function sortBoardCards(
-  cards: readonly TaskfoldCard[],
-  view: TaskfoldBoardView,
-): TaskfoldCard[] {
-  const multiplier = view.sortDirection === "asc" ? 1 : -1;
-  const priorityRank = new Map<TaskfoldPriority, number>([
-    ["urgent", 0],
-    ["high", 1],
-    ["normal", 2],
-    ["low", 3],
-  ]);
-  return [...cards].toSorted((left, right) => {
-    if (view.sortBy === "manual") {
-      return left.position - right.position || left.createdAt - right.createdAt;
-    }
-    if (view.sortBy === "priority") {
-      return (
-        multiplier * ((priorityRank.get(left.priority) ?? 99) - (priorityRank.get(right.priority) ?? 99)) ||
-        left.createdAt - right.createdAt
-      );
-    }
-    const leftValue = view.sortBy === "createdAt" ? left.createdAt : left.updatedAt;
-    const rightValue = view.sortBy === "createdAt" ? right.createdAt : right.updatedAt;
-    return multiplier * (leftValue - rightValue) || left.title.localeCompare(right.title);
-  });
-}
+export {
+  isArchivedCard,
+  sortBoardCards,
+  visibleRequirementTree,
+  type VisibleRequirementTree,
+};
 
 export function boardId(card: TaskfoldCard): string {
   return card.metadata?.automation?.boardId ?? "default";
-}
-
-export function isArchivedCard(card: TaskfoldCard): boolean {
-  return Boolean(card.metadata?.archivedAt);
-}
-
-type CardTreeGuard = {
-  card: TaskfoldCard;
-  id: string;
-  archived: boolean;
-  kind: TaskfoldCard["kind"];
-  parentId: string | undefined;
-  containsCount: number;
-};
-
-export type VisibleRequirementTree = {
-  visible: readonly TaskfoldCard[];
-  tree: TaskfoldRequirementTreeIndex;
-};
-
-type CachedVisibleRequirementTree = {
-  length: number;
-  guards: CardTreeGuard[];
-  result: VisibleRequirementTree;
-};
-
-const visibleRequirementTreeCache = new WeakMap<
-  readonly TaskfoldCard[],
-  CachedVisibleRequirementTree
->();
-
-function readCardTreeShape(card: TaskfoldCard): {
-  parentId: string | undefined;
-  containsCount: number;
-} {
-  let parentId: string | undefined;
-  let containsCount = 0;
-  const links = card.metadata?.links;
-  if (links) {
-    for (const link of links) {
-      if (!link.targetCardId) {
-        continue;
-      }
-      if (parentId === undefined && link.type === "contained_by") {
-        parentId = link.targetCardId;
-      } else if (link.type === "contains") {
-        containsCount += 1;
-      }
-    }
-  }
-  return { parentId, containsCount };
-}
-
-function cardMatchesTreeGuard(card: TaskfoldCard, guard: CardTreeGuard): boolean {
-  if (
-    guard.card !== card ||
-    guard.id !== card.id ||
-    guard.archived !== isArchivedCard(card) ||
-    guard.kind !== card.kind
-  ) {
-    return false;
-  }
-  const { parentId, containsCount } = readCardTreeShape(card);
-  return parentId === guard.parentId && containsCount === guard.containsCount;
-}
-
-/**
- * 缓存未归档卡片集合及需求树索引：按 `cards` 引用 + 结构守卫（长度、每卡引用/id/归档态/kind/父链接与 contains 计数）
- * 校验，无结构变化时跳过过滤与重建索引，单测原地修改也能立即失效重建。
- */
-export function visibleRequirementTree(cards: readonly TaskfoldCard[]): VisibleRequirementTree {
-  const cached = visibleRequirementTreeCache.get(cards);
-  if (cached && cached.length === cards.length) {
-    let valid = true;
-    for (let i = 0; i < cards.length; i += 1) {
-      if (!cardMatchesTreeGuard(cards[i]!, cached.guards[i]!)) {
-        valid = false;
-        break;
-      }
-    }
-    if (valid) {
-      return cached.result;
-    }
-  }
-  const visible: TaskfoldCard[] = [];
-  const guards: CardTreeGuard[] = [];
-  for (const card of cards) {
-    const archived = isArchivedCard(card);
-    if (!archived) {
-      visible.push(card);
-    }
-    const { parentId, containsCount } = readCardTreeShape(card);
-    guards.push({
-      card,
-      id: card.id,
-      archived,
-      kind: card.kind,
-      parentId,
-      containsCount,
-    });
-  }
-  const result: VisibleRequirementTree = {
-    visible,
-    tree: buildRequirementTreeIndex(visible),
-  };
-  visibleRequirementTreeCache.set(cards, {
-    length: cards.length,
-    guards,
-    result,
-  });
-  return result;
 }
 
 /** 状态的 `color` 会写进内联样式：只收 #hex 与 CSS 命名色（与后端校验一致）。 */
@@ -368,7 +239,7 @@ export function renderOrderControls(params: {
         aria-label=${t("taskfoldProject.moveUp")}
         ?disabled=${!params.canMoveUp}
         @click=${params.onMoveUp}
-      >&#8593;</button>
+      >${renderIcon("arrow-up", { size: 12 })}</button>
       <button
         class="taskfold-project__icon-button taskfold-project__order-button"
         type="button"
@@ -376,7 +247,7 @@ export function renderOrderControls(params: {
         aria-label=${t("taskfoldProject.moveDown")}
         ?disabled=${!params.canMoveDown}
         @click=${params.onMoveDown}
-      >&#8595;</button>
+      >${renderIcon("arrow-down", { size: 12 })}</button>
     </div>
   `;
 }

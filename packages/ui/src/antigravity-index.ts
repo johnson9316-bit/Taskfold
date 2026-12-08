@@ -10,12 +10,11 @@ import {
   type AntigravityTaskfoldHostOptions,
 } from "./antigravity-host.ts";
 import { bindTaskfoldHost } from "./host.ts";
+// 样式导入顺序：host.css 与主题映射排在组件与视图样式之前。
+import "./host.css";
+import "./antigravity-theme.css";
 // 副作用导入：注册 <taskfold-app>（见 project-host.ts 末尾）。
 import "./project-host.ts";
-// 样式导入顺序：基础样式在前，antigravity-theme.css 放在最后以覆盖主题与弹窗样式。
-import "./host.css";
-import "./styles/taskfold-project.css";
-import "./antigravity-theme.css";
 
 function installExternalLinkInterceptor(
   container: HTMLElement,

@@ -40,8 +40,8 @@ export function renderQuestionFilter(controller: TaskfoldProjectViewController, 
   `;
 }
 
-function questionMeta(question: TaskfoldQuestion, locale: string): string {
-  const time = new Date(question.askedAt).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" });
+function questionMeta(question: TaskfoldQuestion, locale?: string): string {
+  const time = new Date(question.askedAt).toLocaleString(locale || undefined, { dateStyle: "short", timeStyle: "short" });
   return question.askedBy ? `${t("taskfoldProject.questions.askedBy", { name: question.askedBy })} · ${time}` : time;
 }
 

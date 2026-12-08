@@ -1,8 +1,14 @@
-import { html, nothing, svg, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 import "../../styles/taskfold-workflow.css";
-import { t } from "../../i18n/index.ts";
+import { t, tLocale } from "../../i18n/index.ts";
+import { copyTextToClipboardDetailed } from "../../lib/clipboard.ts";
+import { renderIcon, renderWorkflowRouteIcon } from "../../lib/icons.ts";
 import { statusRegistryOf } from "../../lib/statuses.ts";
-import type { TaskfoldProjectViewController } from "./project-view-types.ts";
+import {
+  createTaskfoldWorkflowPanelUiState,
+  type TaskfoldProjectViewController,
+  type TaskfoldWorkflowPanelUiState,
+} from "./project-view-types.ts";
 import {
   SUPPORTING_WORKFLOW_NODE_IDS,
   WORKFLOW_NODES,
@@ -18,16 +24,13 @@ import {
   isWorkflowEnvHealthy,
   isWorkflowRouteId,
   pickLocalizedText,
-  recommendWorkflowNextStep,
   resolveWorkflowLocale,
   resolveWorkflowNodeId,
   routeContainsNode,
   summarizeEnvCheckItems,
-  type WorkflowBoardPulse,
   type WorkflowEnvReport,
   type WorkflowLocale,
   type WorkflowLocalizedAction,
-  type WorkflowNextStepAction,
   type WorkflowNodeBadge,
   type WorkflowNodeId,
   type WorkflowNodeState,
@@ -35,21 +38,15 @@ import {
   type WorkflowRouteStage,
 } from "./workflow-catalog.ts";
 
-type WorkflowUiPanelState = {
-  envExpanded?: boolean;
-  supportingExpanded?: boolean;
-  narrowInspectorOpen: boolean;
-};
-
-const panelStateByUiState = new WeakMap<object, WorkflowUiPanelState>();
-
-function getPanelState(controller: TaskfoldProjectViewController): WorkflowUiPanelState {
-  let state = panelStateByUiState.get(controller.state);
-  if (!state) {
-    state = { narrowInspectorOpen: false };
-    panelStateByUiState.set(controller.state, state);
+function getPanelState(controller: TaskfoldProjectViewController): TaskfoldWorkflowPanelUiState {
+  if (controller.state.workflowPanelUi) {
+    return controller.state.workflowPanelUi;
   }
-  return state;
+  const fallback = createTaskfoldWorkflowPanelUiState();
+  if (Object.isExtensible(controller.state)) {
+    controller.state.workflowPanelUi = fallback;
+  }
+  return fallback;
 }
 
 function isEnvSectionExpanded(
@@ -134,137 +131,27 @@ function pickEnvNode(controller: TaskfoldProjectViewController, nodeId: Workflow
   pickNode(controller, nodeId);
 }
 
-function jumpToBoardWithFilter(
-  controller: TaskfoldProjectViewController,
-  filter: "frontier" | "questions" | "none",
-): void {
-  setNarrowInspectorOpen(controller, false);
-  controller.state.frontierFilter = filter === "frontier";
-  controller.state.questionFilter = filter === "questions";
-  controller.setScreen("board");
-}
-
-function executeNextStepAction(
-  controller: TaskfoldProjectViewController,
-  action: WorkflowNextStepAction,
-): void {
-  switch (action.kind) {
-    case "open_board_questions":
-      jumpToBoardWithFilter(controller, "questions");
-      return;
-    case "open_board":
-      jumpToBoardWithFilter(controller, "none");
-      return;
-    case "select_node": {
-      if (controller.state.workflowRoute !== action.routeId) {
-        if (controller.selectWorkflowRoute) {
-          controller.selectWorkflowRoute(action.routeId);
-        } else {
-          controller.state.workflowRoute = action.routeId;
-          controller.state.workflowRouteAutoPicked = true;
-        }
-      }
-      pickNode(controller, action.nodeId);
-      return;
-    }
-  }
-}
-
 async function copyPromptToClipboard(
   controller: TaskfoldProjectViewController,
   prompt: string,
 ): Promise<void> {
-  try {
-    const clipboard = globalThis.navigator?.clipboard;
-    if (clipboard && typeof clipboard.writeText === "function") {
-      await clipboard.writeText(prompt);
-    } else if (
-      typeof document !== "undefined" &&
-      document.body &&
-      typeof document.execCommand === "function"
-    ) {
-      const textarea = document.createElement("textarea");
-      textarea.className = "taskfold-project__clipboard-fallback";
-      textarea.value = prompt;
-      textarea.setAttribute("readonly", "");
-      document.body.append(textarea);
-      textarea.select();
-      let copied = false;
-      try {
-        copied = document.execCommand("copy");
-      } finally {
-        textarea.remove();
-      }
-      if (!copied) {
-        throw new Error(t("taskfoldProject.workflowView.copyPromptFailed"));
-      }
-    } else {
-      throw new Error(t("taskfoldProject.workflowView.copyPromptFailed"));
-    }
+  const result = await copyTextToClipboardDetailed(prompt);
+  if (result.copied) {
     controller.state.agentActionFeedback = t("taskfoldProject.agentBridge.promptCopied");
     controller.state.agentActionError = null;
-  } catch (error) {
+  } else {
     controller.state.agentActionFeedback = null;
     controller.state.agentActionError =
-      error instanceof Error && error.message
-        ? error.message
+      result.error instanceof Error && result.error.message
+        ? result.error.message
         : t("taskfoldProject.workflowView.copyPromptFailed");
-  } finally {
-    controller.requestUpdate();
   }
+  controller.requestUpdate();
 }
 
 function findNodePromptBySkill(skill: string, locale: WorkflowLocale): string | undefined {
   const match = Object.values(WORKFLOW_NODES).find((node) => node.skillName === skill);
   return match ? getWorkflowNodeCopy(match.id, locale).defaultPrompt : undefined;
-}
-
-function renderRouteIcon(routeId: WorkflowRouteId): TemplateResult {
-  switch (routeId) {
-    case "init":
-      return svg`
-        <svg class="taskfold-workflow__route-icon" width="68" height="36" viewBox="0 0 68 36" fill="none" aria-hidden="true">
-          <rect x="4" y="10" width="20" height="16" rx="4" class="tf-stroke-warn" stroke="var(--warn)" stroke-width="1.5" stroke-dasharray="3 2" />
-          <path d="M27 18 H40" class="tf-stroke-warn" stroke="var(--warn)" stroke-width="1.5" />
-          <path d="M37 14 L42 18 L37 22" class="tf-stroke-warn" stroke="var(--warn)" stroke-width="1.5" fill="none" />
-          <circle cx="54" cy="18" r="8" class="tf-stroke-success" stroke="var(--success)" stroke-width="1.5" />
-          <path d="M50.5 18 L53 20.5 L57.5 15.5" class="tf-stroke-success" stroke="var(--success)" stroke-width="1.5" fill="none" />
-        </svg>
-      `;
-    case "clear_goal":
-      return svg`
-        <svg class="taskfold-workflow__route-icon" width="68" height="36" viewBox="0 0 68 36" fill="none" aria-hidden="true">
-          <rect x="3" y="12" width="16" height="12" rx="6" class="tf-stroke-accent" stroke="var(--accent)" stroke-width="1.5" />
-          <path d="M19 18 C25 18, 25 8, 31 8 M19 18 H31 M19 18 C25 18, 25 28, 31 28" class="tf-stroke-accent" stroke="var(--accent)" stroke-width="1.2" />
-          <rect x="31" y="4" width="14" height="7" rx="2" class="tf-stroke-accent" stroke="var(--accent)" stroke-width="1.2" />
-          <rect x="31" y="14.5" width="14" height="7" rx="2" class="tf-stroke-accent" stroke="var(--accent)" stroke-width="1.2" />
-          <rect x="31" y="25" width="14" height="7" rx="2" class="tf-stroke-accent" stroke="var(--accent)" stroke-width="1.2" />
-          <path d="M45 8 C50 8, 50 18, 54 18 M45 18 H54 M45 28 C50 28, 50 18, 54 18" class="tf-stroke-accent" stroke="var(--accent)" stroke-width="1.2" />
-          <circle cx="60" cy="18" r="6" class="tf-stroke-success" stroke="var(--success)" stroke-width="1.5" />
-        </svg>
-      `;
-    case "foggy_goal":
-      return svg`
-        <svg class="taskfold-workflow__route-icon" width="68" height="36" viewBox="0 0 68 36" fill="none" aria-hidden="true">
-          <rect x="3" y="12" width="16" height="12" rx="6" class="tf-stroke-warn" stroke="var(--warn)" stroke-width="1.5" stroke-dasharray="3 2" />
-          <path d="M19 18 C25 18, 25 8, 32 8 M19 18 H32 M19 18 C25 18, 25 28, 32 28" class="tf-stroke-warn" stroke="var(--warn)" stroke-width="1.2" />
-          <circle cx="38" cy="8" r="5" class="tf-stroke-warn" stroke="var(--warn)" stroke-width="1.2" />
-          <circle cx="38" cy="18" r="5" class="tf-stroke-warn" stroke="var(--warn)" stroke-width="1.2" />
-          <circle cx="38" cy="28" r="5" class="tf-stroke-warn" stroke="var(--warn)" stroke-width="1.2" />
-          <path d="M43 8 C49 8, 49 18, 54 18 M43 18 H54 M43 28 C49 28, 49 18, 54 18" class="tf-stroke-muted" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="2 2" />
-          <circle cx="60" cy="18" r="6" class="tf-stroke-accent" stroke="var(--accent)" stroke-width="1.5" />
-        </svg>
-      `;
-    case "bug_triage":
-      return svg`
-        <svg class="taskfold-workflow__route-icon" width="68" height="36" viewBox="0 0 68 36" fill="none" aria-hidden="true">
-          <circle cx="14" cy="18" r="8" class="tf-stroke-danger" stroke="var(--danger)" stroke-width="1.5" />
-          <path d="M22 18 H42" class="tf-stroke-accent" stroke="var(--accent)" stroke-width="1.5" />
-          <path d="M39 14 L44 18 L39 22" class="tf-stroke-accent" stroke="var(--accent)" stroke-width="1.5" fill="none" />
-          <rect x="46" y="10" width="18" height="16" rx="4" class="tf-stroke-success" stroke="var(--success)" stroke-width="1.5" />
-        </svg>
-      `;
-  }
 }
 
 function statusBadgeInfo(nodeState: WorkflowNodeState): { className: string; label: string } {
@@ -524,133 +411,7 @@ export function renderWorkflowOverviewBanner(
   `;
 }
 
-type PulseMetricItem = {
-  readonly id: "frontier" | "started" | "review" | "questions" | "blocked";
-  readonly count: number;
-  readonly label: string;
-  readonly tone: "success" | "accent" | "info" | "warn" | "danger";
-  readonly onClick: () => void;
-};
-
-function renderLiveBoardPulse(
-  controller: TaskfoldProjectViewController,
-  pulse: WorkflowBoardPulse,
-  nextStep: WorkflowNextStepAction,
-  locale: WorkflowLocale,
-): TemplateResult {
-  const metrics: PulseMetricItem[] = [
-    {
-      id: "frontier",
-      count: pulse.frontierCount,
-      label: pickLocalizedText({ "zh-CN": "可领单 Frontier", en: "Frontier ready" }, locale),
-      tone: "success",
-      onClick: () => jumpToBoardWithFilter(controller, "frontier"),
-    },
-    {
-      id: "started",
-      count: pulse.startedCount,
-      label: pickLocalizedText({ "zh-CN": "进行中 Started", en: "Started" }, locale),
-      tone: "accent",
-      onClick: () => pickEnvNode(controller, "implement"),
-    },
-    {
-      id: "review",
-      count: pulse.reviewCount,
-      label: pickLocalizedText({ "zh-CN": "待审核 Review", en: "In review" }, locale),
-      tone: "info",
-      onClick: () => pickEnvNode(controller, "code-review"),
-    },
-    {
-      id: "questions",
-      count: pulse.questionCount,
-      label: pickLocalizedText({ "zh-CN": "待回答 Questions", en: "Questions" }, locale),
-      tone: "warn",
-      onClick: () => jumpToBoardWithFilter(controller, "questions"),
-    },
-    {
-      id: "blocked",
-      count: pulse.blockedCount,
-      label: pickLocalizedText({ "zh-CN": "被阻塞 Blocked", en: "Blocked" }, locale),
-      tone: "danger",
-      onClick: () => jumpToBoardWithFilter(controller, "none"),
-    },
-  ];
-
-  const milestoneSuffix =
-    pulse.activeMilestoneCount > 0
-      ? pickLocalizedText(
-          {
-            "zh-CN": ` · ${pulse.activeMilestoneCount} 个活跃里程碑`,
-            en: ` · ${pulse.activeMilestoneCount} milestone(s)`,
-          },
-          locale,
-        )
-      : "";
-  const cardsSuffix =
-    pulse.activeCardCount > 0
-      ? pickLocalizedText(
-          {
-            "zh-CN": ` · ${pulse.completedCount}/${pulse.activeCardCount} 完成`,
-            en: ` · ${pulse.completedCount}/${pulse.activeCardCount} done`,
-          },
-          locale,
-        )
-      : "";
-
-  return html`
-    <section
-      class="taskfold-workflow__pulse"
-      aria-label=${pickLocalizedText({ "zh-CN": "当前项目看板实时脉搏", en: "Live Board Pulse" }, locale)}
-    >
-      <div class="taskfold-workflow__pulse-head">
-        <div class="taskfold-workflow__pulse-title-group">
-          <h2 class="taskfold-workflow__pulse-title">
-            ${pickLocalizedText({ "zh-CN": "当前项目看板实时脉搏", en: "Live Board Pulse" }, locale)}
-          </h2>
-          <span class="taskfold-workflow__pulse-project" title="${pulse.projectName}${milestoneSuffix}${cardsSuffix}">
-            ${pulse.projectName}${milestoneSuffix}${cardsSuffix}
-          </span>
-        </div>
-        <button
-          type="button"
-          class="tf-btn tf-btn--primary taskfold-workflow__pulse-cta"
-          data-workflow-action="recommended-next"
-          @click=${() => executeNextStepAction(controller, nextStep)}
-        >${nextStep.label}</button>
-      </div>
-
-      <div class="taskfold-workflow__pulse-stats">
-        ${metrics.map((metric) =>
-          metric.count > 0
-            ? html`
-                <button
-                  type="button"
-                  class="taskfold-workflow__pulse-stat tf-is-hot tf-tone-${metric.tone}"
-                  data-workflow-pulse-metric=${metric.id}
-                  @click=${metric.onClick}
-                >
-                  <span class="taskfold-workflow__pulse-count">${metric.count}</span>
-                  <span class="taskfold-workflow__pulse-label">${metric.label}</span>
-                </button>
-              `
-            : html`
-                <div
-                  class="taskfold-workflow__pulse-stat tf-is-zero"
-                  data-workflow-pulse-metric=${metric.id}
-                >
-                  <span class="taskfold-workflow__pulse-count">0</span>
-                  <span class="taskfold-workflow__pulse-label">${metric.label}</span>
-                </div>
-              `,
-        )}
-      </div>
-
-      <p class="taskfold-workflow__pulse-hint">${nextStep.hint}</p>
-    </section>
-  `;
-}
-
-/** 渲染 Taskfold 情景流程向导主视图（左列脉搏/情景/流程图与折叠自检，右列/窄屏抽屉节点检查器）。 */
+/** 渲染 Taskfold 情景流程向导主视图（左列情景/流程图与折叠自检，右列/窄屏抽屉节点检查器）。 */
 export function renderWorkflow(controller: TaskfoldProjectViewController): TemplateResult {
   const { state } = controller;
   const locale = resolveWorkflowLocale(controller.locale);
@@ -663,7 +424,6 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
   const pulse = state.project
     ? computeWorkflowBoardPulse(state.project, statusRegistryOf(state.project))
     : null;
-  const nextStep = pulse ? recommendWorkflowNextStep(pulse, env, routeId, locale) : null;
   const nodeStates = computeWorkflowNodeStates(env, pulse);
   const nodeBadges = computeWorkflowNodeBadges(pulse, locale);
   const envItems = buildEnvCheckItems(env, locale);
@@ -684,8 +444,6 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
       aria-label=${t("taskfoldProject.workflow")}
     >
       <div class="taskfold-workflow__main">
-        ${pulse && nextStep ? renderLiveBoardPulse(controller, pulse, nextStep, locale) : nothing}
-
         <!-- 1. 情景路由卡片 -->
         <section class="taskfold-workflow__section">
           <div class="taskfold-workflow__section-head">
@@ -722,7 +480,7 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
                       <span class="taskfold-workflow__route-title">${pickLocalizedText(item.title, locale)}</span>
                       <span class="taskfold-workflow__route-desc">${pickLocalizedText(item.shortDesc, locale)}</span>
                     </div>
-                    ${renderRouteIcon(id)}
+                    ${renderWorkflowRouteIcon(id)}
                   </div>
                 </button>
               `;
@@ -769,10 +527,9 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
                   controller.requestUpdate();
                 }}
               >
-                ${pickLocalizedText(
-                  { "zh-CN": `查看 ${selectedCopy.cmd} 详情`, en: `Inspect ${selectedCopy.cmd}` },
-                  locale,
-                )}
+                ${tLocale(locale, "taskfoldProject.workflowView.inspectNode", {
+                  cmd: selectedCopy.cmd,
+                })}
               </button>
             </div>
           </div>
@@ -798,7 +555,7 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
                     ${envSummary.text}
                   </span>
                 </span>
-                <span class="taskfold-workflow__chevron" aria-hidden="true">&#9662;</span>
+                ${renderIcon("chevron-down", { size: 12, className: "taskfold-workflow__chevron" })}
               </button>
             </h3>
             <div class="taskfold-workflow__env-actions">
@@ -841,7 +598,7 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
                     @click=${() => pickEnvNode(controller, item.node)}
                   >
                     <span class="taskfold-workflow__env-icon ${item.ok ? "tf-is-ok" : "tf-is-warn"}" aria-hidden="true">
-                      ${item.ok ? "✓" : "!"}
+                      ${item.ok ? renderIcon("check", { size: 11, strokeWidth: 2 }) : "!"}
                     </span>
                     <span class="taskfold-workflow__env-copy">
                       <span class="taskfold-workflow__env-title">${item.title}</span>
@@ -869,7 +626,7 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
                 ${t("taskfoldProject.workflowView.supportingTitle")}
               </span>
               <span class="taskfold-workflow__count-chip">(${SUPPORTING_WORKFLOW_NODE_IDS.length})</span>
-              <span class="taskfold-workflow__chevron" aria-hidden="true">&#9662;</span>
+              ${renderIcon("chevron-down", { size: 12, className: "taskfold-workflow__chevron" })}
             </button>
           </h3>
 
@@ -936,12 +693,12 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
                 type="button"
                 class="taskfold-workflow__inspector-close"
                 data-workflow-action="close-inspector"
-                aria-label=${pickLocalizedText({ "zh-CN": "关闭节点详情", en: "Close node details" }, locale)}
+                aria-label=${tLocale(locale, "taskfoldProject.workflowView.closeInspector")}
                 @click=${() => {
                   setNarrowInspectorOpen(controller, false);
                   controller.requestUpdate();
                 }}
-              >&times;</button>
+              >${renderIcon("close", { size: 14 })}</button>
             </div>
           </div>
           <h2 class="taskfold-workflow__inspector-cmd">${selectedCopy.cmd}</h2>

@@ -7,6 +7,7 @@ import type {
   TaskfoldProjectDocumentType,
 } from "@taskfold/core/contract/index.js";
 import { t } from "../../i18n/index.ts";
+import { renderIcon } from "../../lib/icons.ts";
 import { hydrateMarkdownImages, renderTaskfoldMarkdown } from "../../lib/markdown.ts";
 import {
   renderOrderControls,
@@ -454,7 +455,7 @@ function renderDocumentPreview(controller: TaskfoldProjectViewController) {
             aria-label=${t("taskfoldProject.editDocument")}
             ?disabled=${state.busy}
             @click=${() => controller.openModal({ kind: "document", document })}
-          >...</button>
+          >${renderIcon("edit", { size: 14 })}</button>
           ${renderOrderControls({
             canMoveUp: Boolean(moveUp),
             canMoveDown: Boolean(moveDown),
@@ -468,7 +469,7 @@ function renderDocumentPreview(controller: TaskfoldProjectViewController) {
             aria-label=${document.hiddenAt ? t("taskfoldProject.restoreDocument") : t("taskfoldProject.hideDocument")}
             ?disabled=${state.busy}
             @click=${() => controller.hideDocument(document.id, !document.hiddenAt)}
-          >${document.hiddenAt ? "Restore" : "-"}</button>
+          >${renderIcon(document.hiddenAt ? "restore" : "eye-off", { size: 14 })}</button>
           ${!document.system
             ? html`
                 <button
@@ -478,7 +479,7 @@ function renderDocumentPreview(controller: TaskfoldProjectViewController) {
                   aria-label=${t("taskfoldProject.deleteDocument")}
                   ?disabled=${state.busy}
                   @click=${() => controller.deleteDocument(document.id)}
-                >x</button>
+                >${renderIcon("trash", { size: 14 })}</button>
               `
             : nothing}
           <button
@@ -488,7 +489,7 @@ function renderDocumentPreview(controller: TaskfoldProjectViewController) {
             aria-label=${t("taskfoldProject.refreshDocument")}
             ?disabled=${state.documentPreviewLoading || state.documentDraft !== null}
             @click=${controller.refreshDocument}
-          >&#8635;</button>
+          >${renderIcon("refresh", { size: 14 })}</button>
         </div>
       </header>
       ${state.documentPreviewLoading

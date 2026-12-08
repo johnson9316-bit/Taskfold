@@ -1,6 +1,7 @@
 import { html, nothing } from "lit";
 import type { TaskfoldStatus } from "@taskfold/core/contract/index.js";
 import { t } from "../../i18n/index.ts";
+import { renderIcon } from "../../lib/icons.ts";
 import { displayStatusId, statusLabel, statusRegistryOf } from "../../lib/statuses.ts";
 import type { TaskfoldGraphCanvas } from "./graph-canvas.ts";
 import { resolveMindCreate } from "./graph-mind-tree.ts";
@@ -61,7 +62,7 @@ export function renderGraph(controller: TaskfoldProjectViewController) {
     else controller.updateCardStatus(event.detail.source, action.status);
   };
   return html`
-    <section class="taskfold-project__graph">
+    <section class="taskfold-project__graph" aria-label=${t("taskfoldProject.graphCanvasLabel")}>
       <div class="taskfold-project__graph-controls">
         <div class="taskfold-project__graph-filters">
           <input type="search" aria-label=${t("taskfoldProject.graphSearch")} placeholder=${t("taskfoldProject.graphSearch")}
@@ -109,11 +110,11 @@ export function renderGraph(controller: TaskfoldProjectViewController) {
                   @click=${() => { state.graphLevel = level as number; controller.requestUpdate(); }}>${label}</button>`)}
             </div>` : nothing}
           <button class="taskfold-project__icon-button" type="button" title=${t("taskfoldProject.zoomOut")} aria-label=${t("taskfoldProject.zoomOut")}
-            @click=${(event: Event) => canvas(event)?.zoomBy(0.8)}>−</button>
+            @click=${(event: Event) => canvas(event)?.zoomBy(0.8)}>${renderIcon("minus", { size: 14 })}</button>
           <button class="taskfold-project__icon-button" type="button" title=${t("taskfoldProject.fitGraph")} aria-label=${t("taskfoldProject.fitGraph")}
-            @click=${(event: Event) => canvas(event)?.fit()}>□</button>
+            @click=${(event: Event) => canvas(event)?.fit()}>${renderIcon("fit", { size: 14 })}</button>
           <button class="taskfold-project__icon-button" type="button" title=${t("taskfoldProject.zoomIn")} aria-label=${t("taskfoldProject.zoomIn")}
-            @click=${(event: Event) => canvas(event)?.zoomBy(1.25)}>+</button>
+            @click=${(event: Event) => canvas(event)?.zoomBy(1.25)}>${renderIcon("plus", { size: 14 })}</button>
         </div>
       </div>
       ${model.truncated ? html`<div class="tf-callout">${t("taskfoldProject.graphLimitReached")}</div>` : nothing}
@@ -143,7 +144,7 @@ export function renderGraph(controller: TaskfoldProjectViewController) {
         ${state.graphMode === "mindmap" ? nothing : html`
         <aside class="taskfold-project__graph-inspector">
           <strong>${selected?.title ?? t("taskfoldProject.graphSelectNode")}</strong>
-          ${selectedCard ? html`<small>${statusLabel(displayStatusId(selectedCard, statusRegistryOf(project)), statusRegistryOf(project), t)} · ${selectedCard.priority} · ${selected?.childCount ?? 0}</small>` : nothing}
+          ${selectedCard ? html`<small>${statusLabel(displayStatusId(selectedCard, statusRegistryOf(project)), statusRegistryOf(project), t)} · ${t(`taskfoldProject.priorityValue.${selectedCard.priority}`)} · ${selected?.childCount ?? 0}</small>` : nothing}
           <div class="taskfold-project__graph-inspector-actions">
             ${selectedCard ? html`<button type="button" @click=${() => controller.openModal({ kind: "card-detail", cardId: selectedCard.id })}>${t("taskfoldProject.graphOpenCard")}</button>` : nothing}
             <button type="button" ?disabled=${!controller.connected || Boolean(project.board.archivedAt)} @click=${createAtSelection}>${t("taskfoldProject.newCard")}</button>

@@ -1,5 +1,6 @@
 // Control UI i18n module implements translate behavior.
 import { en } from "../locales/en.ts";
+import { zh_CN } from "../locales/zh-CN.ts";
 import {
   DEFAULT_LOCALE,
   SUPPORTED_LOCALES,
@@ -8,6 +9,43 @@ import {
   resolveNavigatorLocale,
 } from "./registry.ts";
 import type { Locale, TranslationMap } from "./types.ts";
+
+const STATIC_LOCALE_BUNDLES: Readonly<Record<TaskfoldLocale, TranslationMap>> = {
+  en,
+  "zh-CN": zh_CN,
+};
+
+function lookupTranslationValue(
+  bundle: TranslationMap | undefined,
+  key: string,
+): string | undefined {
+  const keys = key.split(".");
+  let value: unknown = bundle;
+  for (const k of keys) {
+    if (value && typeof value === "object") {
+      value = (value as Record<string, unknown>)[k];
+    } else {
+      return undefined;
+    }
+  }
+  return typeof value === "string" ? value : undefined;
+}
+
+function formatTranslation(
+  value: string,
+  params?: Record<string, string | number>,
+): string {
+  if (!params) {
+    return value;
+  }
+  return value.replace(/\{(\w+)\}/g, (_, k: string) => {
+    const param = params[k];
+    if (typeof param === "number") {
+      return Number.isFinite(param) ? String(param) : `{${k}}`;
+    }
+    return param ? param : `{${k}}`;
+  });
+}
 
 type Subscriber = (locale: Locale) => void;
 type LocaleLoadRecovery = {
@@ -187,46 +225,50 @@ class I18nManager {
     this.subscribers.forEach((sub) => sub(this.locale));
   }
 
-  public t(key: string, params?: Record<string, string>): string {
-    const keys = key.split(".");
-    let value: unknown = this.translations[this.locale] || this.translations[DEFAULT_LOCALE];
+  public t(key: string, params?: Record<string, string | number>): string {
+    const primary = lookupTranslationValue(
+      this.translations[this.locale] || this.translations[DEFAULT_LOCALE],
+      key,
+    );
+    const value =
+      primary ??
+      (this.locale !== DEFAULT_LOCALE
+        ? lookupTranslationValue(this.translations[DEFAULT_LOCALE], key)
+        : undefined);
 
-    for (const k of keys) {
-      if (value && typeof value === "object") {
-        value = (value as Record<string, unknown>)[k];
-      } else {
-        value = undefined;
-        break;
-      }
-    }
-
-    // Fallback to English.
-    if (value === undefined && this.locale !== DEFAULT_LOCALE) {
-      value = this.translations[DEFAULT_LOCALE];
-      for (const k of keys) {
-        if (value && typeof value === "object") {
-          value = (value as Record<string, unknown>)[k];
-        } else {
-          value = undefined;
-          break;
-        }
-      }
-    }
-
-    if (typeof value !== "string") {
+    if (value === undefined) {
       return key;
     }
 
-    if (params) {
-      return value.replace(/\{(\w+)\}/g, (_, k) => params[k] || `{${k}}`);
-    }
-
-    return value;
+    return formatTranslation(value, params);
   }
 }
 
 export const i18n = new I18nManager();
-export const t = (key: string, params?: Record<string, string>) => i18n.t(key, params);
+export const t = (key: string, params?: Record<string, string | number>) => i18n.t(key, params);
+
+/**
+ * Synchronously translate `key` for an explicit locale (`en` / `zh-CN` / BCP-47 tag) without
+ * mutating or depending on the global `i18n` singleton's active locale. When `locale` is
+ * `undefined`, uses the active `i18n.getLocale()`.
+ */
+export function tLocale(
+  locale: string | undefined,
+  key: string,
+  params?: Record<string, string | number>,
+): string {
+  const targetLocale: TaskfoldLocale =
+    locale !== undefined ? resolveTaskfoldLocale(locale) : i18n.getLocale();
+  const value =
+    lookupTranslationValue(STATIC_LOCALE_BUNDLES[targetLocale], key) ??
+    (targetLocale !== DEFAULT_LOCALE
+      ? lookupTranslationValue(STATIC_LOCALE_BUNDLES[DEFAULT_LOCALE], key)
+      : undefined);
+  if (value === undefined) {
+    return key;
+  }
+  return formatTranslation(value, params);
+}
 
 if (typeof process !== "undefined" && (process.env?.VITEST || process.env?.NODE_ENV === "test")) {
   (globalThis as Record<PropertyKey, unknown>)[Symbol.for("openclaw.i18nManagerTestApi")] = {

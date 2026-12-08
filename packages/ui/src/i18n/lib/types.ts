@@ -13,3 +13,7 @@
 export type TranslationMap = { [key: string]: string | TranslationMap };
 
 export type Locale = "en" | "zh-CN";
+
+export type LocaleShape<T> = {
+  readonly [K in keyof T]: T[K] extends string ? string : LocaleShape<T[K]>;
+};

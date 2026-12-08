@@ -1,10 +1,9 @@
 /*
  * VS Code Webview 的主题映射（需求/18 §5）：把看板样式用到的共享变量映射到 VS Code 注入的
- * `--vscode-*` 主题变量，随编辑器主题（含高对比度）切换。OpenClaw 里这些变量由宿主外壳在
- * 自己的 :root 上定义（见 host.css 头注释），Webview 是独立文档，这里补上。
+ * `--vscode-*` 主题变量，随编辑器主题（含高对比度）切换。
  *
- * `--warn` / `--info` / `--success` 等 Taskfold 自己的变量在 host.css 的 `taskfold-app` 上定义，
- * 这里用 `body taskfold-app` 提高优先级覆盖。
+ * `--warn` / `--info` / `--success` 与阴影令牌通过 `body taskfold-app` 提高特异性覆盖 host.css，
+ * 全部采用 `--vscode-*` 与 `color-mix(in srgb, ...)`，零 #hex / rgb() / rgba() / hsl()。
  */
 
 :root {
@@ -14,13 +13,22 @@
   --bg-elevated: var(--vscode-input-background);
   --text: var(--vscode-foreground);
   --muted: var(--vscode-descriptionForeground);
-  --border: var(--vscode-widget-border, var(--vscode-panel-border, rgb(128 128 128 / 35%)));
-  --border-strong: var(--vscode-contrastBorder, var(--vscode-input-border, var(--vscode-widget-border, rgb(128 128 128 / 55%))));
+  --border: var(--vscode-widget-border, var(--vscode-panel-border, color-mix(in srgb, gray 35%, transparent)));
+  --border-strong: var(--vscode-contrastBorder, var(--vscode-input-border, var(--vscode-widget-border, color-mix(in srgb, gray 55%, transparent))));
   --accent: var(--vscode-button-background);
   --accent-foreground: var(--vscode-button-foreground);
   --danger: var(--vscode-errorForeground);
   --font-body: var(--vscode-font-family);
   --font-mono: var(--vscode-editor-font-family);
+  --tf-focus-ring-color: var(--vscode-focusBorder, var(--accent));
+  --tf-shadow-sm: 0 1px 2px color-mix(in srgb, var(--vscode-widget-shadow, black) 65%, transparent);
+  --tf-shadow-md: 0 4px 12px color-mix(in srgb, var(--vscode-widget-shadow, black) 80%, transparent);
+  --tf-shadow-lg: 0 18px 48px color-mix(in srgb, var(--vscode-widget-shadow, black) 92%, transparent);
+  --tf-shadow-card: var(--tf-shadow-sm);
+  --tf-shadow-card-hover: var(--tf-shadow-md);
+  --tf-shadow-popover: var(--tf-shadow-md);
+  --tf-shadow-modal: var(--tf-shadow-lg);
+  --tf-backdrop: color-mix(in srgb, var(--vscode-editor-background, black) 48%, color-mix(in srgb, black 62%, transparent));
 }
 
 body {
@@ -36,28 +44,72 @@ body taskfold-app {
   --warn: var(--vscode-editorWarning-foreground);
   --info: var(--vscode-editorInfo-foreground);
   --success: var(--vscode-testing-iconPassed, var(--vscode-charts-green));
+  --tf-focus-ring-color: var(--vscode-focusBorder, var(--accent));
 }
 
 body.vscode-light taskfold-app {
   color-scheme: light;
+  --tf-shadow-sm: 0 1px 2px color-mix(in srgb, var(--vscode-widget-shadow, black) 45%, transparent);
+  --tf-shadow-md: 0 4px 12px color-mix(in srgb, var(--vscode-widget-shadow, black) 60%, transparent);
+  --tf-shadow-lg: 0 18px 48px color-mix(in srgb, var(--vscode-widget-shadow, black) 78%, transparent);
+  --tf-shadow-card: var(--tf-shadow-sm);
+  --tf-shadow-card-hover: var(--tf-shadow-md);
+  --tf-shadow-popover: var(--tf-shadow-md);
+  --tf-shadow-modal: var(--tf-shadow-lg);
+  --tf-backdrop: color-mix(in srgb, var(--vscode-foreground, black) 32%, transparent);
 }
 
-body.vscode-dark taskfold-app,
+body.vscode-dark taskfold-app {
+  color-scheme: dark;
+  --tf-shadow-sm: 0 1px 2px color-mix(in srgb, var(--vscode-widget-shadow, black) 68%, transparent);
+  --tf-shadow-md: 0 4px 12px color-mix(in srgb, var(--vscode-widget-shadow, black) 82%, transparent);
+  --tf-shadow-lg: 0 18px 52px color-mix(in srgb, var(--vscode-widget-shadow, black) 92%, transparent);
+  --tf-shadow-card: var(--tf-shadow-sm);
+  --tf-shadow-card-hover: var(--tf-shadow-md);
+  --tf-shadow-popover: var(--tf-shadow-md);
+  --tf-shadow-modal: var(--tf-shadow-lg);
+  --tf-backdrop: color-mix(in srgb, var(--vscode-editor-background, black) 48%, color-mix(in srgb, black 64%, transparent));
+}
+
 body.vscode-high-contrast taskfold-app {
   color-scheme: dark;
+  --tf-shadow-sm: 0 0 0 1px var(--vscode-contrastBorder, var(--border-strong));
+  --tf-shadow-md:
+    0 0 0 1px var(--vscode-contrastBorder, var(--border-strong)),
+    0 4px 12px color-mix(in srgb, var(--vscode-widget-shadow, black) 70%, transparent);
+  --tf-shadow-lg:
+    0 0 0 1px var(--vscode-contrastBorder, var(--border-strong)),
+    0 18px 52px color-mix(in srgb, var(--vscode-widget-shadow, black) 85%, transparent);
+  --tf-shadow-card: var(--tf-shadow-sm);
+  --tf-shadow-card-hover: var(--tf-shadow-md);
+  --tf-shadow-popover: var(--tf-shadow-md);
+  --tf-shadow-modal: var(--tf-shadow-lg);
+  --tf-backdrop: color-mix(in srgb, var(--vscode-editor-background, black) 60%, color-mix(in srgb, black 80%, transparent));
 }
 
 body.vscode-high-contrast-light taskfold-app {
   color-scheme: light;
+  --tf-shadow-sm: 0 0 0 1px var(--vscode-contrastBorder, var(--border-strong));
+  --tf-shadow-md:
+    0 0 0 1px var(--vscode-contrastBorder, var(--border-strong)),
+    0 4px 12px color-mix(in srgb, var(--vscode-widget-shadow, black) 35%, transparent);
+  --tf-shadow-lg:
+    0 0 0 1px var(--vscode-contrastBorder, var(--border-strong)),
+    0 18px 48px color-mix(in srgb, var(--vscode-widget-shadow, black) 50%, transparent);
+  --tf-shadow-card: var(--tf-shadow-sm);
+  --tf-shadow-card-hover: var(--tf-shadow-md);
+  --tf-shadow-popover: var(--tf-shadow-md);
+  --tf-shadow-modal: var(--tf-shadow-lg);
+  --tf-backdrop: color-mix(in srgb, var(--vscode-foreground, black) 40%, transparent);
 }
 
-/* 输入框的底色、边框由 taskfold-project.css 用 --bg-elevated / --border 画，上面已映射。 */
+/* 输入框底色与边框由 tokens-and-primitives.css 使用 --bg-elevated / --border 绘制，聚焦框对齐 --vscode-focusBorder。 */
 body taskfold-app button:focus-visible {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: -1px;
 }
 
-/* OpenClaw 的主按钮文字取 var(--bg)（host.css）；VS Code 里按钮前景与背景是按 button.* 配对的，覆盖回去。 */
+/* OpenClaw 主按钮文字取 var(--bg)（host.css）；VS Code 按钮前景与背景按 button.* 配对，覆盖回去。 */
 body taskfold-app .tf-btn--primary {
   color: var(--accent-foreground);
 }

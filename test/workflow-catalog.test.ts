@@ -152,8 +152,10 @@ describe("workflow-catalog structure", () => {
         }
       }
 
-      for (const locale of ["zh-CN", "en"] as const satisfies readonly WorkflowLocale[]) {
-        const copy = getWorkflowNodeCopy(id, locale);
+      const [zhLocale, enLocale]: readonly [WorkflowLocale, WorkflowLocale] = ["zh-CN", "en"];
+      const zhCopy = getWorkflowNodeCopy(id, zhLocale);
+      const enCopy = getWorkflowNodeCopy(id, enLocale);
+      for (const copy of [zhCopy, enCopy]) {
         expect(copy.cmd.length).toBeGreaterThan(0);
         expect(copy.tagline.length).toBeGreaterThan(0);
         expect(copy.phase.length).toBeGreaterThan(0);
@@ -164,7 +166,30 @@ describe("workflow-catalog structure", () => {
         expect(copy.defaultPrompt.length).toBeGreaterThan(0);
         expect(copy.primaryLabel.length).toBeGreaterThan(0);
         expect(copy.secondaryAction.label.length).toBeGreaterThan(0);
+        expect(copy.tertiaryAction?.label.length ?? 0).toBeGreaterThan(0);
+
+        for (const value of [
+          copy.tagline,
+          copy.phase,
+          copy.desc,
+          copy.when,
+          copy.contextAdvice,
+          copy.files,
+          copy.defaultPrompt,
+          copy.primaryLabel,
+          copy.secondaryAction.label,
+          copy.tertiaryAction?.label ?? "",
+        ]) {
+          expect(value.startsWith("taskfoldProject.")).toBe(false);
+        }
       }
+      expect(zhCopy.tagline).not.toBe(enCopy.tagline);
+      expect(zhCopy.desc).not.toBe(enCopy.desc);
+      expect(zhCopy.when).not.toBe(enCopy.when);
+      expect(zhCopy.contextAdvice).not.toBe(enCopy.contextAdvice);
+      expect(zhCopy.primaryLabel).not.toBe(enCopy.primaryLabel);
+      expect(zhCopy.secondaryAction.label).not.toBe(enCopy.secondaryAction.label);
+      expect(zhCopy.tertiaryAction?.label).not.toBe(enCopy.tertiaryAction?.label);
     }
   });
 
@@ -181,12 +206,44 @@ describe("workflow-catalog structure", () => {
       expect(route.id).toBe(routeId);
       expect(isWorkflowNodeId(route.firstNode)).toBe(true);
       expect(route.stages.length).toBeGreaterThan(0);
-      expect(pickLocalizedText(route.title, "zh-CN").length).toBeGreaterThan(0);
-      expect(pickLocalizedText(route.title, "en").length).toBeGreaterThan(0);
-      expect(pickLocalizedText(route.contextRule, "zh-CN").length).toBeGreaterThan(0);
-      expect(pickLocalizedText(route.contextRule, "en").length).toBeGreaterThan(0);
+      for (const text of [
+        route.badge,
+        route.title,
+        route.shortDesc,
+        route.flowTitle,
+        route.flowDesc,
+        route.contextRule,
+      ]) {
+        const zh = pickLocalizedText(text, "zh-CN");
+        const en = pickLocalizedText(text, "en");
+        expect(zh.length).toBeGreaterThan(0);
+        expect(en.length).toBeGreaterThan(0);
+        expect(zh.startsWith("taskfoldProject.")).toBe(false);
+        expect(en.startsWith("taskfoldProject.")).toBe(false);
+        expect(zh).not.toBe(en);
+      }
 
       for (const stage of route.stages) {
+        const zhGroup = pickLocalizedText(stage.group, "zh-CN");
+        const enGroup = pickLocalizedText(stage.group, "en");
+        expect(zhGroup.length).toBeGreaterThan(0);
+        expect(enGroup.length).toBeGreaterThan(0);
+        expect(zhGroup.startsWith("taskfoldProject.")).toBe(false);
+        expect(enGroup.startsWith("taskfoldProject.")).toBe(false);
+        if (stage.milestone) {
+          const zhMilestone = pickLocalizedText(stage.milestone, "zh-CN");
+          const enMilestone = pickLocalizedText(stage.milestone, "en");
+          expect(zhMilestone.startsWith("taskfoldProject.")).toBe(false);
+          expect(enMilestone.startsWith("taskfoldProject.")).toBe(false);
+          expect(zhMilestone).not.toBe(enMilestone);
+        }
+        if (stage.side) {
+          const zhSide = pickLocalizedText(stage.side.label, "zh-CN");
+          const enSide = pickLocalizedText(stage.side.label, "en");
+          expect(zhSide.startsWith("taskfoldProject.")).toBe(false);
+          expect(enSide.startsWith("taskfoldProject.")).toBe(false);
+          expect(zhSide).not.toBe(enSide);
+        }
         expect(Boolean(stage.items?.length || stage.stack?.length)).toBe(true);
         for (const id of stage.items ?? []) {
           expect(isWorkflowNodeId(id)).toBe(true);
@@ -239,6 +296,8 @@ describe("workflow-catalog structure", () => {
     expect(resolveWorkflowLocale("zh-CN")).toBe("zh-CN");
     expect(resolveWorkflowLocale("en")).toBe("en");
     expect(resolveWorkflowLocale(undefined)).toBe("en");
+    expect(pickLocalizedText({ "zh-CN": "中文", en: "English" }, "zh-CN")).toBe("中文");
+    expect(pickLocalizedText({ "zh-CN": "中文", en: "English" }, "en")).toBe("English");
   });
 
   it("detects route containment and resolves primary routes for workflow nodes", () => {
@@ -566,6 +625,9 @@ describe("taskfold-workflow.css token hygiene", () => {
 
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(css).not.toMatch(/\brgba?\s*\(/i);
+    expect(css).not.toMatch(/\bhsl\s*\(/i);
+    expect(css).not.toMatch(/:root\b/);
+    expect(css).not.toMatch(/transition\s*:\s*all\b/i);
 
     for (const token of [
       "--bg",
@@ -590,7 +652,7 @@ describe("taskfold-workflow.css token hygiene", () => {
     expect(css).toContain("minmax(0, 1fr) clamp(320px, 31%, 390px)");
     expect(css).toContain("1024px");
     expect(css).toContain(".taskfold-workflow__inspector-backdrop");
-    expect(css).toContain(".taskfold-workflow__pulse");
+    expect(css).not.toContain(".taskfold-workflow__pulse");
     expect(css).toContain("border: 2px dashed");
     expect(css).toContain(".tf-is-mainline");
     expect(css).toContain(".tf-is-optional");

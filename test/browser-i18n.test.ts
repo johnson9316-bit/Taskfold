@@ -11,13 +11,25 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { TranslationMap } from "../packages/ui/src/i18n/lib/types.ts";
 import {
+  i18n,
   resolveInitialTaskfoldLocale,
   resolveTaskfoldLocale,
+  tLocale,
   type TaskfoldLocale,
   type TaskfoldLocalePreference,
 } from "../packages/ui/src/i18n/lib/translate.ts";
 import { en } from "../packages/ui/src/i18n/locales/en.ts";
+import { board as enBoard } from "../packages/ui/src/i18n/locales/en/board.ts";
+import { cardDetail as enCardDetail } from "../packages/ui/src/i18n/locales/en/card-detail.ts";
+import { documents as enDocuments } from "../packages/ui/src/i18n/locales/en/documents.ts";
+import { shell as enShell } from "../packages/ui/src/i18n/locales/en/shell.ts";
+import { workflow as enWorkflow } from "../packages/ui/src/i18n/locales/en/workflow.ts";
 import { zh_CN } from "../packages/ui/src/i18n/locales/zh-CN.ts";
+import { board as zhBoard } from "../packages/ui/src/i18n/locales/zh-CN/board.ts";
+import { cardDetail as zhCardDetail } from "../packages/ui/src/i18n/locales/zh-CN/card-detail.ts";
+import { documents as zhDocuments } from "../packages/ui/src/i18n/locales/zh-CN/documents.ts";
+import { shell as zhShell } from "../packages/ui/src/i18n/locales/zh-CN/shell.ts";
+import { workflow as zhWorkflow } from "../packages/ui/src/i18n/locales/zh-CN/workflow.ts";
 import { createOpenClawLocalePreference } from "../packages/ui/src/openclaw-host.ts";
 
 type TestI18nManager = {
@@ -268,5 +280,47 @@ describe("Taskfold locale bundles", () => {
         extractPlaceholders(enValue),
       );
     }
+  });
+
+  it("keeps domain sub-modules disjoint without key collisions", () => {
+    const enParts = [enShell, enBoard, enCardDetail, enDocuments, enWorkflow];
+    const zhParts = [zhShell, zhBoard, zhCardDetail, zhDocuments, zhWorkflow];
+    const enKeys = enParts.flatMap((part) => Object.keys(part));
+    const zhKeys = zhParts.flatMap((part) => Object.keys(part));
+
+    expect(new Set(enKeys).size).toBe(enKeys.length);
+    expect(new Set(zhKeys).size).toBe(zhKeys.length);
+    expect(Object.keys(en.taskfoldProject as TranslationMap).length).toBe(enKeys.length);
+    expect(Object.keys(zh_CN.taskfoldProject as TranslationMap).length).toBe(zhKeys.length);
+  });
+});
+
+describe("tLocale synchronous translation", () => {
+  it("translates deterministically by requested locale regardless of singleton state and handles numeric 0", async () => {
+    await i18n.setLocale("en", { persist: false });
+    expect(tLocale("zh-CN", "taskfoldProject.common.cancel")).toBe("取消");
+    expect(tLocale("zh-TW", "taskfoldProject.common.cancel")).toBe("取消");
+    expect(tLocale("en", "taskfoldProject.common.cancel")).toBe("Cancel");
+    expect(tLocale("ja-JP", "taskfoldProject.common.cancel")).toBe("Cancel");
+
+    // Numeric 0 must interpolate as "0", not stay as "{count}".
+    expect(tLocale("en", "taskfoldProject.cards", { count: 0 })).toBe("0 cards");
+    expect(tLocale("zh-CN", "taskfoldProject.cards", { count: 0 })).toBe("0 张卡片");
+    expect(tLocale("en", "taskfoldProject.workflowCatalog.nodes.setup.tagline")).toContain(
+      "issue tracker",
+    );
+    expect(tLocale("zh-CN", "taskfoldProject.workflowCatalog.routes.foggy_goal.flowTitle")).toContain(
+      "[探索工具]",
+    );
+    expect(tLocale("en", "taskfoldProject.workflowCatalog.routes.foggy_goal.flowTitle")).toContain(
+      "[Tools]",
+    );
+
+    // undefined falls back to active i18n singleton locale.
+    await i18n.setLocale("zh-CN", { persist: false });
+    expect(tLocale(undefined, "taskfoldProject.common.cancel")).toBe("取消");
+    expect(tLocale("en", "taskfoldProject.common.cancel")).toBe("Cancel");
+    expect(tLocale("en", "taskfoldProject.missing.key")).toBe("taskfoldProject.missing.key");
+    await i18n.setLocale("en", { persist: false });
   });
 });

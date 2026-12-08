@@ -66,10 +66,6 @@ class OpenClawModalDialog extends HTMLElement {
     const candidates = this.focusables();
     const target =
       candidates.find((element) => element.hasAttribute("autofocus")) ?? candidates[0] ?? this;
-    if (target === this) {
-      // 自身的聚焦环会铺满整个遮罩，没有意义。
-      this.style.outline = "none";
-    }
     target.focus();
   }
 

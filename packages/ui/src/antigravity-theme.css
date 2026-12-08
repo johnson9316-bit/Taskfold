@@ -1,25 +1,26 @@
 /*
  * Antigravity MCP App 主题映射：将 Taskfold 样式使用的共享 CSS 变量映射到
- * `applyHostStyleVariables()` 注入的 MCP Apps 标准宿主变量，并提供 light / dark 兜底。
+ * `applyHostStyleVariables()` 注入的 MCP Apps 标准宿主变量（--color-* / --shadow-*），
+ * 并用 Canvas / CanvasText 与 color-mix(in srgb, ...) 提供 light / dark 兜底（零 #hex/rgb()/hsl()）。
  * 同时为宿主级确认/冲突 <openclaw-modal-dialog> 提供简洁样式，避免任何内联 style= 属性。
  */
 
 :root {
   color-scheme: light dark;
-  --bg: var(--color-background-primary, #f7f8fa);
-  --panel: var(--color-background-secondary, #ffffff);
-  --panel-strong: var(--color-background-tertiary, #eef1f5);
-  --bg-elevated: var(--color-background-secondary, #ffffff);
-  --text: var(--color-text-primary, #171a1f);
-  --muted: var(--color-text-secondary, #4f5866);
-  --border: var(--color-border-secondary, var(--color-border-primary, #d5dbe3));
-  --border-strong: var(--color-border-primary, #b8c1ce);
-  --accent: var(--color-text-info, #1358c7);
-  --accent-foreground: var(--color-text-inverse, #ffffff);
-  --danger: var(--color-text-danger, #b42318);
-  --warn: var(--color-text-warning, #a65c00);
-  --info: var(--color-text-info, #1358c7);
-  --success: var(--color-text-success, #16794a);
+  --bg: var(--color-background-primary, Canvas);
+  --panel: var(--color-background-secondary, color-mix(in srgb, Canvas 96%, CanvasText));
+  --panel-strong: var(--color-background-tertiary, color-mix(in srgb, Canvas 90%, CanvasText));
+  --bg-elevated: var(--color-background-secondary, Canvas);
+  --text: var(--color-text-primary, CanvasText);
+  --muted: var(--color-text-secondary, color-mix(in srgb, CanvasText 66%, Canvas));
+  --border: var(--color-border-secondary, var(--color-border-primary, color-mix(in srgb, CanvasText 16%, Canvas)));
+  --border-strong: var(--color-border-primary, color-mix(in srgb, CanvasText 28%, Canvas));
+  --accent: var(--color-text-info, royalblue);
+  --accent-foreground: var(--color-text-inverse, white);
+  --danger: var(--color-text-danger, firebrick);
+  --warn: var(--color-text-warning, color-mix(in srgb, darkorange 72%, black));
+  --info: var(--color-text-info, royalblue);
+  --success: var(--color-text-success, seagreen);
   --font-body: var(
     --font-sans,
     -apple-system,
@@ -30,83 +31,104 @@
     sans-serif
   );
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --tf-shadow-card: 0 1px 2px rgb(0 0 0 / 6%);
-  --tf-shadow-card-hover: 0 4px 12px rgb(0 0 0 / 10%);
-  --tf-shadow-popover: 0 8px 24px rgb(0 0 0 / 14%);
-  --tf-shadow-modal: 0 20px 56px rgb(0 0 0 / 22%);
-  --tf-backdrop: rgb(15 23 42 / 46%);
+  --tf-focus-ring-color: color-mix(in srgb, var(--color-ring-primary, var(--accent)) 70%, transparent);
+  --tf-shadow-sm: var(--shadow-sm, 0 1px 2px color-mix(in srgb, black 6%, transparent));
+  --tf-shadow-md: var(--shadow-md, 0 4px 12px color-mix(in srgb, black 10%, transparent));
+  --tf-shadow-lg: var(--shadow-lg, 0 20px 56px color-mix(in srgb, black 22%, transparent));
+  --tf-shadow-card: var(--tf-shadow-sm);
+  --tf-shadow-card-hover: var(--tf-shadow-md);
+  --tf-shadow-popover: 0 8px 24px color-mix(in srgb, black 14%, transparent);
+  --tf-shadow-modal: var(--tf-shadow-lg);
+  --tf-backdrop: color-mix(in srgb, var(--color-text-primary, black) 40%, transparent);
 }
 
 :root[data-theme-resolved="light"],
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: var(--color-background-primary, #f7f8fa);
-  --panel: var(--color-background-secondary, #ffffff);
-  --panel-strong: var(--color-background-tertiary, #eef1f5);
-  --bg-elevated: var(--color-background-secondary, #ffffff);
-  --text: var(--color-text-primary, #171a1f);
-  --muted: var(--color-text-secondary, #4f5866);
-  --border: var(--color-border-secondary, var(--color-border-primary, #d5dbe3));
-  --border-strong: var(--color-border-primary, #b8c1ce);
-  --accent: var(--color-text-info, #1358c7);
-  --accent-foreground: var(--color-text-inverse, #ffffff);
-  --danger: var(--color-text-danger, #b42318);
-  --warn: var(--color-text-warning, #a65c00);
-  --info: var(--color-text-info, #1358c7);
-  --success: var(--color-text-success, #16794a);
-  --tf-shadow-card: 0 1px 2px rgb(0 0 0 / 6%);
-  --tf-shadow-card-hover: 0 4px 12px rgb(0 0 0 / 10%);
-  --tf-shadow-popover: 0 8px 24px rgb(0 0 0 / 14%);
-  --tf-shadow-modal: 0 20px 56px rgb(0 0 0 / 22%);
-  --tf-backdrop: rgb(15 23 42 / 46%);
+  --bg: var(--color-background-primary, Canvas);
+  --panel: var(--color-background-secondary, color-mix(in srgb, Canvas 97%, CanvasText));
+  --panel-strong: var(--color-background-tertiary, color-mix(in srgb, Canvas 91%, CanvasText));
+  --bg-elevated: var(--color-background-secondary, Canvas);
+  --text: var(--color-text-primary, CanvasText);
+  --muted: var(--color-text-secondary, color-mix(in srgb, CanvasText 64%, Canvas));
+  --border: var(--color-border-secondary, var(--color-border-primary, color-mix(in srgb, CanvasText 15%, Canvas)));
+  --border-strong: var(--color-border-primary, color-mix(in srgb, CanvasText 26%, Canvas));
+  --accent: var(--color-text-info, royalblue);
+  --accent-foreground: var(--color-text-inverse, white);
+  --danger: var(--color-text-danger, firebrick);
+  --warn: var(--color-text-warning, color-mix(in srgb, darkorange 72%, black));
+  --info: var(--color-text-info, royalblue);
+  --success: var(--color-text-success, seagreen);
+  --tf-shadow-sm: var(--shadow-sm, 0 1px 2px color-mix(in srgb, black 6%, transparent));
+  --tf-shadow-md: var(--shadow-md, 0 4px 12px color-mix(in srgb, black 10%, transparent));
+  --tf-shadow-lg: var(--shadow-lg, 0 20px 56px color-mix(in srgb, black 22%, transparent));
+  --tf-shadow-card: var(--tf-shadow-sm);
+  --tf-shadow-card-hover: var(--tf-shadow-md);
+  --tf-shadow-popover: 0 8px 24px color-mix(in srgb, black 14%, transparent);
+  --tf-shadow-modal: var(--tf-shadow-lg);
+  --tf-backdrop: color-mix(in srgb, var(--color-text-primary, black) 40%, transparent);
 }
 
 :root[data-theme-resolved="dark"],
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: var(--color-background-primary, #111318);
-  --panel: var(--color-background-secondary, #191d24);
-  --panel-strong: var(--color-background-tertiary, #222731);
-  --bg-elevated: color-mix(in srgb, var(--color-background-secondary, #191d24) 38%, var(--color-background-tertiary, #242a35));
-  --text: var(--color-text-primary, #eef1f6);
-  --muted: var(--color-text-secondary, #b2bccb);
-  --border: var(--color-border-secondary, var(--color-border-primary, #242a35));
-  --border-strong: var(--color-border-primary, #3a4252);
-  --accent: var(--color-text-info, #7db4ff);
-  --accent-foreground: var(--color-text-inverse, #111318);
-  --danger: var(--color-text-danger, #fc8181);
-  --warn: var(--color-text-warning, #f6ad55);
-  --info: var(--color-text-info, #7db4ff);
-  --success: var(--color-text-success, #68d391);
-  --tf-shadow-card: 0 1px 2px rgb(0 0 0 / 24%);
-  --tf-shadow-card-hover: 0 4px 12px rgb(0 0 0 / 36%);
-  --tf-shadow-popover: 0 10px 28px rgb(0 0 0 / 48%);
-  --tf-shadow-modal: 0 20px 60px rgb(0 0 0 / 55%);
-  --tf-backdrop: rgb(3 6 10 / 72%);
+  --bg: var(--color-background-primary, Canvas);
+  --panel: var(--color-background-secondary, color-mix(in srgb, Canvas 94%, CanvasText));
+  --panel-strong: var(--color-background-tertiary, color-mix(in srgb, Canvas 88%, CanvasText));
+  --bg-elevated: color-mix(
+    in srgb,
+    var(--color-background-secondary, color-mix(in srgb, Canvas 94%, CanvasText)) 38%,
+    var(--color-background-tertiary, color-mix(in srgb, Canvas 86%, CanvasText))
+  );
+  --text: var(--color-text-primary, CanvasText);
+  --muted: var(--color-text-secondary, color-mix(in srgb, CanvasText 70%, Canvas));
+  --border: var(--color-border-secondary, var(--color-border-primary, color-mix(in srgb, CanvasText 16%, Canvas)));
+  --border-strong: var(--color-border-primary, color-mix(in srgb, CanvasText 28%, Canvas));
+  --accent: var(--color-text-info, lightskyblue);
+  --accent-foreground: var(--color-text-inverse, black);
+  --danger: var(--color-text-danger, lightcoral);
+  --warn: var(--color-text-warning, sandybrown);
+  --info: var(--color-text-info, lightskyblue);
+  --success: var(--color-text-success, mediumseagreen);
+  --tf-shadow-sm: var(--shadow-sm, 0 1px 2px color-mix(in srgb, black 24%, transparent));
+  --tf-shadow-md: var(--shadow-md, 0 4px 12px color-mix(in srgb, black 36%, transparent));
+  --tf-shadow-lg: var(--shadow-lg, 0 20px 60px color-mix(in srgb, black 55%, transparent));
+  --tf-shadow-card: var(--tf-shadow-sm);
+  --tf-shadow-card-hover: var(--tf-shadow-md);
+  --tf-shadow-popover: 0 10px 28px color-mix(in srgb, black 48%, transparent);
+  --tf-shadow-modal: var(--tf-shadow-lg);
+  --tf-backdrop: color-mix(in srgb, black 72%, transparent);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme-resolved="light"]):not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: var(--color-background-primary, #111318);
-    --panel: var(--color-background-secondary, #191d24);
-    --panel-strong: var(--color-background-tertiary, #222731);
-    --bg-elevated: color-mix(in srgb, var(--color-background-secondary, #191d24) 38%, var(--color-background-tertiary, #242a35));
-    --text: var(--color-text-primary, #eef1f6);
-    --muted: var(--color-text-secondary, #b2bccb);
-    --border: var(--color-border-secondary, var(--color-border-primary, #242a35));
-    --border-strong: var(--color-border-primary, #3a4252);
-    --accent: var(--color-text-info, #7db4ff);
-    --accent-foreground: var(--color-text-inverse, #111318);
-    --danger: var(--color-text-danger, #fc8181);
-    --warn: var(--color-text-warning, #f6ad55);
-    --info: var(--color-text-info, #7db4ff);
-    --success: var(--color-text-success, #68d391);
-    --tf-shadow-card: 0 1px 2px rgb(0 0 0 / 24%);
-    --tf-shadow-card-hover: 0 4px 12px rgb(0 0 0 / 36%);
-    --tf-shadow-popover: 0 10px 28px rgb(0 0 0 / 48%);
-    --tf-shadow-modal: 0 20px 60px rgb(0 0 0 / 55%);
-    --tf-backdrop: rgb(3 6 10 / 72%);
+    --bg: var(--color-background-primary, Canvas);
+    --panel: var(--color-background-secondary, color-mix(in srgb, Canvas 94%, CanvasText));
+    --panel-strong: var(--color-background-tertiary, color-mix(in srgb, Canvas 88%, CanvasText));
+    --bg-elevated: color-mix(
+      in srgb,
+      var(--color-background-secondary, color-mix(in srgb, Canvas 94%, CanvasText)) 38%,
+      var(--color-background-tertiary, color-mix(in srgb, Canvas 86%, CanvasText))
+    );
+    --text: var(--color-text-primary, CanvasText);
+    --muted: var(--color-text-secondary, color-mix(in srgb, CanvasText 70%, Canvas));
+    --border: var(--color-border-secondary, var(--color-border-primary, color-mix(in srgb, CanvasText 16%, Canvas)));
+    --border-strong: var(--color-border-primary, color-mix(in srgb, CanvasText 28%, Canvas));
+    --accent: var(--color-text-info, lightskyblue);
+    --accent-foreground: var(--color-text-inverse, black);
+    --danger: var(--color-text-danger, lightcoral);
+    --warn: var(--color-text-warning, sandybrown);
+    --info: var(--color-text-info, lightskyblue);
+    --success: var(--color-text-success, mediumseagreen);
+    --tf-shadow-sm: var(--shadow-sm, 0 1px 2px color-mix(in srgb, black 24%, transparent));
+    --tf-shadow-md: var(--shadow-md, 0 4px 12px color-mix(in srgb, black 36%, transparent));
+    --tf-shadow-lg: var(--shadow-lg, 0 20px 60px color-mix(in srgb, black 55%, transparent));
+    --tf-shadow-card: var(--tf-shadow-sm);
+    --tf-shadow-card-hover: var(--tf-shadow-md);
+    --tf-shadow-popover: 0 10px 28px color-mix(in srgb, black 48%, transparent);
+    --tf-shadow-modal: var(--tf-shadow-lg);
+    --tf-backdrop: color-mix(in srgb, black 72%, transparent);
   }
 }
 
@@ -121,35 +143,36 @@ body {
   padding: 0;
 }
 
-/* 覆盖 host.css 中固定色值的 --warn / --info / --success（优先级高于 :root[data-theme-resolved] taskfold-app） */
+/* 覆盖 host.css 中固定色值的 --warn / --info / --success（优先级高于 [data-theme-resolved] :where(taskfold-app)） */
 body taskfold-app {
-  --warn: var(--color-text-warning, #a65c00);
-  --info: var(--color-text-info, #1358c7);
-  --success: var(--color-text-success, #16794a);
+  --warn: var(--color-text-warning, color-mix(in srgb, darkorange 72%, black));
+  --info: var(--color-text-info, royalblue);
+  --success: var(--color-text-success, seagreen);
+  --tf-focus-ring-color: color-mix(in srgb, var(--color-ring-primary, var(--accent)) 70%, transparent);
 }
 
 :root[data-theme-resolved="light"] body taskfold-app,
 :root[data-theme="light"] body taskfold-app {
   color-scheme: light;
-  --warn: var(--color-text-warning, #a65c00);
-  --info: var(--color-text-info, #1358c7);
-  --success: var(--color-text-success, #16794a);
+  --warn: var(--color-text-warning, color-mix(in srgb, darkorange 72%, black));
+  --info: var(--color-text-info, royalblue);
+  --success: var(--color-text-success, seagreen);
 }
 
 :root[data-theme-resolved="dark"] body taskfold-app,
 :root[data-theme="dark"] body taskfold-app {
   color-scheme: dark;
-  --warn: var(--color-text-warning, #f6ad55);
-  --info: var(--color-text-info, #7db4ff);
-  --success: var(--color-text-success, #68d391);
+  --warn: var(--color-text-warning, sandybrown);
+  --info: var(--color-text-info, lightskyblue);
+  --success: var(--color-text-success, mediumseagreen);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme-resolved="light"]):not([data-theme="light"]) body taskfold-app {
     color-scheme: dark;
-    --warn: var(--color-text-warning, #f6ad55);
-    --info: var(--color-text-info, #7db4ff);
-    --success: var(--color-text-success, #68d391);
+    --warn: var(--color-text-warning, sandybrown);
+    --info: var(--color-text-info, lightskyblue);
+    --success: var(--color-text-success, mediumseagreen);
   }
 }
 
@@ -174,7 +197,7 @@ body taskfold-app a:focus-visible {
 /* 宿主级确认 / 冲突 <openclaw-modal-dialog>：高于详情弹窗，并在退回挂载到 body 时仍具备完整遮罩与按钮样式 */
 openclaw-modal-dialog[data-antigravity-modal] {
   align-items: center;
-  background: var(--tf-backdrop, rgb(3 6 10 / 72%));
+  background: var(--tf-backdrop, color-mix(in srgb, black 72%, transparent));
   display: flex;
   inset: 0;
   justify-content: center;
@@ -183,15 +206,20 @@ openclaw-modal-dialog[data-antigravity-modal] {
   z-index: 30;
 }
 
-openclaw-modal-dialog[data-antigravity-modal]:focus {
+openclaw-modal-dialog[data-antigravity-modal]:focus:not(:focus-visible) {
   outline: none;
+}
+
+openclaw-modal-dialog[data-antigravity-modal]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-ring-primary, var(--accent)) 70%, transparent);
+  outline-offset: -2px;
 }
 
 openclaw-modal-dialog[data-antigravity-modal] .taskfold-antigravity-dialog {
   background: var(--panel);
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  box-shadow: var(--tf-shadow-modal, 0 20px 60px rgb(0 0 0 / 45%));
+  border-radius: var(--tf-radius-panel, 10px);
+  box-shadow: var(--tf-shadow-modal, var(--tf-shadow-lg));
   color: var(--text);
   display: grid;
   gap: 12px;
@@ -233,18 +261,18 @@ openclaw-modal-dialog[data-antigravity-modal] .taskfold-antigravity-dialog__acti
   padding-top: 12px;
 }
 
-openclaw-modal-dialog[data-antigravity-modal] .tf-btn {
+:where(openclaw-modal-dialog[data-antigravity-modal]) .tf-btn {
   align-items: center;
   background: var(--panel-strong);
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--tf-radius-control, 6px);
   color: var(--text);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
   gap: 6px;
   justify-content: center;
-  min-height: 32px;
+  min-height: var(--tf-control-height, 32px);
   padding: 6px 12px;
   transition:
     border-color 140ms ease-out,
@@ -252,17 +280,17 @@ openclaw-modal-dialog[data-antigravity-modal] .tf-btn {
     color 140ms ease-out;
 }
 
-openclaw-modal-dialog[data-antigravity-modal] .tf-btn:hover:not(:disabled) {
+:where(openclaw-modal-dialog[data-antigravity-modal]) .tf-btn:hover:not(:disabled) {
   border-color: var(--accent);
 }
 
-openclaw-modal-dialog[data-antigravity-modal] .tf-btn--primary {
+:where(openclaw-modal-dialog[data-antigravity-modal]) .tf-btn--primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-foreground);
 }
 
-openclaw-modal-dialog[data-antigravity-modal] .tf-btn--danger {
+:where(openclaw-modal-dialog[data-antigravity-modal]) .tf-btn--danger {
   border-color: var(--danger);
   color: var(--danger);
 }

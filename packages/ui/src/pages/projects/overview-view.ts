@@ -1,5 +1,7 @@
 import { html, nothing } from "lit";
 import { t } from "../../i18n/index.ts";
+import { renderIcon } from "../../lib/icons.ts";
+import { popoverDismiss } from "../../lib/popover.ts";
 import {
   displayStatusId,
   statusLabel,
@@ -15,7 +17,78 @@ import {
   reorderVisibleItemIds,
 } from "./project-view-helpers.ts";
 import type { TaskfoldProjectViewController } from "./project-view-types.ts";
-import { renderWorkflowOverviewBanner } from "./workflow-view.ts";
+import {
+  buildEnvCheckItems,
+  resolveWorkflowLocale,
+  summarizeEnvCheckItems,
+} from "./workflow-catalog.ts";
+
+/** 总览页顶部 36px 紧凑流程向导条：保持单行紧凑高度，直接路由至流程向导标签页。 */
+function renderWorkflowOverviewBar(controller: TaskfoldProjectViewController) {
+  const { state } = controller;
+  const locale = resolveWorkflowLocale(controller.locale);
+  const env = state.workflowEnv;
+  const envSummary = env
+    ? summarizeEnvCheckItems(buildEnvCheckItems(env, locale), env, locale)
+    : null;
+  const visibleProjects = state.projects.filter(
+    (project) => state.showArchivedProjects || !project.archivedAt,
+  );
+  const showQuickSetup = !env?.repo.hasDocsAgentsTracker || visibleProjects.length === 0;
+  return html`
+    <section
+      class="taskfold-overview__workflow-bar"
+      aria-label=${t("taskfoldProject.workflowView.overviewTitle")}
+      title=${t("taskfoldProject.workflowView.overviewDescription")}
+    >
+      <div class="taskfold-overview__workflow-bar-copy">
+        <span class="taskfold-overview__workflow-bar-title">
+          ${t("taskfoldProject.workflowView.overviewTitle")}
+        </span>
+        ${envSummary
+          ? html`
+              <span class="taskfold-overview__workflow-bar-meta taskfold-workflow__ratio-badge tf-tone-${envSummary.tone}">
+                ${t("taskfoldProject.workflowView.envReadyCount", {
+                  ready: String(envSummary.readyCount),
+                  total: String(envSummary.totalCount),
+                })}
+              </span>
+            `
+          : nothing}
+      </div>
+      <div class="taskfold-overview__workflow-bar-actions">
+        ${showQuickSetup
+          ? html`
+              <button
+                type="button"
+                class="tf-btn tf-btn--sm"
+                data-workflow-action="quick-setup"
+                @click=${() => {
+                  if (controller.selectWorkflowRoute) {
+                    controller.selectWorkflowRoute("init");
+                  } else {
+                    state.workflowRoute = "init";
+                    state.workflowRouteAutoPicked = true;
+                    state.workflowSelectedNode = "setup";
+                  }
+                  controller.setScreen("workflow");
+                }}
+              >${t("taskfoldProject.workflowView.setupShortcut")}</button>
+            `
+          : nothing}
+        <button
+          type="button"
+          class="tf-btn tf-btn--primary tf-btn--sm"
+          data-workflow-action="open-workflow"
+          @click=${() => controller.setScreen("workflow")}
+        >
+          <span>${t("taskfoldProject.workflowView.openGuide")}</span>
+          ${renderIcon("arrow-right", { size: 12 })}
+        </button>
+      </div>
+    </section>
+  `;
+}
 
 /** 顶栏左侧「项目」下拉：展示当前项目或全部项目总数，支持搜索、切换项目、返回总览、新建项目与排序。 */
 export function renderProjectSwitcher(controller: TaskfoldProjectViewController) {
@@ -38,16 +111,7 @@ export function renderProjectSwitcher(controller: TaskfoldProjectViewController)
   return html`
     <div
       class="taskfold-project__switcher"
-      @focusout=${(event: FocusEvent) => {
-        if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) {
-          close();
-        }
-      }}
-      @keydown=${(event: KeyboardEvent) => {
-        if (event.key === "Escape") {
-          close();
-        }
-      }}
+      ${popoverDismiss(open, close)}
     >
       <button
         class="taskfold-project__switcher-trigger ${activeProject ? "tf-is-project" : ""} ${state.screen === "overview" ? "tf-is-active" : ""}"
@@ -78,7 +142,9 @@ export function renderProjectSwitcher(controller: TaskfoldProjectViewController)
               <span>${t("taskfoldProject.allProjects")}</span>
               <strong>${state.projects.length}</strong>
             `}
-        <span class="taskfold-project__switcher-caret" aria-hidden="true">&#9662;</span>
+        <span class="taskfold-project__switcher-caret" aria-hidden="true">
+          ${renderIcon("chevron-down", { size: 12 })}
+        </span>
       </button>
       ${open
         ? html`
@@ -164,7 +230,7 @@ export function renderProjectSwitcher(controller: TaskfoldProjectViewController)
                           close();
                           controller.openModal({ kind: "project" });
                         }}
-                      >+ ${t("taskfoldProject.newProject")}</button>
+                      >${renderIcon("plus", { size: 12 })}<span>${t("taskfoldProject.newProject")}</span></button>
                     </div>
                   `
                 : nothing}
@@ -199,7 +265,7 @@ export function renderOverview(controller: TaskfoldProjectViewController) {
             `
           : nothing}
       </div>
-      ${renderWorkflowOverviewBanner(controller)}
+      ${renderWorkflowOverviewBar(controller)}
       ${projects.length
         ? html`
             <div class="taskfold-project__overview-grid">

@@ -1,0 +1,435 @@
+/*
+ * Taskfold 设计令牌与基础原语（Tokens & Primitives）。
+ * 约束：
+ * - 不使用 :root 或裸 HTML 标签选择器（body/button/input 等）；所有规则均限定在 Taskfold 容器或 .tf-* 类名下。
+ * - 不硬编码 #hex / rgb() / rgba() / hsl()；颜色与阴影全部经主题变量与 color-mix(in srgb, ...) 派生。
+ * - 独立挂载（如单测挂载到 detached <div>、无 <taskfold-app> 祖先）时通过 :not(taskfold-app *) 兜底。
+ */
+
+:where(
+  taskfold-app,
+  .taskfold-project,
+  .taskfold-workflow,
+  .taskfold-project__detail-panel,
+  .taskfold-project__modal-panel
+) {
+  --tf-text-display: 20px;
+  --tf-text-title: 15px;
+  --tf-text-body: 13px;
+  --tf-text-meta: 11px;
+
+  --tf-space-1: 4px;
+  --tf-space-2: 8px;
+  --tf-space-3: 12px;
+  --tf-space-4: 16px;
+  --tf-space-5: 20px;
+  --tf-space-6: 24px;
+
+  --tf-radius-xs: 4px;
+  --tf-radius-tag: 5px;
+  --tf-radius-control: 6px;
+  --tf-radius-card: 8px;
+  --tf-radius-panel: 10px;
+  --tf-radius-pill: 999px;
+
+  --tf-control-height: 32px;
+  --tf-control-height-sm: 30px;
+  --tf-control-height-xs: 22px;
+
+  --tf-duration-fast: var(--duration-fast, 140ms);
+  --tf-ease-out: var(--ease-out, ease-out);
+}
+
+/* 仅当脱离 <taskfold-app> 挂载（例如 vitest/jsdom 离屏容器）时补充颜色与阴影令牌，避免覆盖宿主主题。 */
+:where(
+  .taskfold-project,
+  .taskfold-workflow,
+  .taskfold-project__detail-panel,
+  .taskfold-project__modal-panel
+):not(taskfold-app *) {
+  color-scheme: light dark;
+  --bg: Canvas;
+  --panel: color-mix(in srgb, Canvas 96%, CanvasText);
+  --panel-strong: color-mix(in srgb, Canvas 91%, CanvasText);
+  --bg-elevated: Canvas;
+  --text: CanvasText;
+  --muted: color-mix(in srgb, CanvasText 64%, Canvas);
+  --border: color-mix(in srgb, CanvasText 16%, Canvas);
+  --border-strong: color-mix(in srgb, CanvasText 28%, Canvas);
+  --accent: Highlight;
+  --accent-foreground: HighlightText;
+  --danger: firebrick;
+  --warn: darkorange;
+  --info: steelblue;
+  --success: seagreen;
+  --tf-focus-ring-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  --tf-shadow-sm: 0 1px 2px color-mix(in srgb, black 8%, transparent);
+  --tf-shadow-md: 0 4px 12px color-mix(in srgb, black 14%, transparent);
+  --tf-shadow-lg: 0 20px 56px color-mix(in srgb, black 24%, transparent);
+  --tf-shadow-card: var(--tf-shadow-sm);
+  --tf-shadow-card-hover: var(--tf-shadow-md);
+  --tf-shadow-popover: var(--tf-shadow-md);
+  --tf-shadow-modal: var(--tf-shadow-lg);
+  --tf-backdrop: color-mix(in srgb, black 46%, transparent);
+}
+
+/* ---- 按钮原语（与 host.css 中的 :where(taskfold-app) .tf-btn 保持同权重 (0,1,0)，确保变体可覆盖） ---- */
+
+.tf-btn {
+  align-items: center;
+  background: var(--panel-strong);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--tf-radius-control);
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 12.5px;
+  gap: 6px;
+  justify-content: center;
+  line-height: 1.2;
+  min-height: var(--tf-control-height);
+  padding: 5px 11px;
+  text-decoration: none;
+  transition:
+    background-color var(--tf-duration-fast) var(--tf-ease-out),
+    border-color var(--tf-duration-fast) var(--tf-ease-out),
+    box-shadow var(--tf-duration-fast) var(--tf-ease-out),
+    color var(--tf-duration-fast) var(--tf-ease-out);
+}
+
+.tf-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 5%, var(--panel-strong));
+  border-color: var(--accent);
+}
+
+.tf-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.tf-btn:focus-visible {
+  outline: 2px solid var(--tf-focus-ring-color, color-mix(in srgb, var(--accent) 60%, transparent));
+  outline-offset: 1px;
+}
+
+.tf-btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-foreground, var(--bg));
+}
+
+.tf-btn--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 90%, var(--text));
+  border-color: var(--accent);
+}
+
+.tf-btn--danger {
+  border-color: color-mix(in srgb, var(--danger) 65%, var(--border));
+  color: var(--danger);
+}
+
+.tf-btn--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 10%, var(--panel-strong));
+  border-color: var(--danger);
+}
+
+.tf-btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.tf-btn--ghost:hover:not(:disabled) {
+  background: var(--panel-strong);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.tf-btn--sm {
+  border-radius: var(--tf-radius-control);
+  font-size: 12px;
+  height: var(--tf-control-height-sm);
+  min-height: var(--tf-control-height-sm);
+  padding: 0 10px;
+}
+
+.tf-btn--xs {
+  border-radius: var(--tf-radius-tag);
+  font-size: var(--tf-text-meta);
+  height: var(--tf-control-height-xs);
+  min-height: var(--tf-control-height-xs);
+  padding: 0 7px;
+}
+
+/* ---- 表单原语 ---- */
+
+.tf-input,
+.tf-select,
+.tf-textarea,
+:where(.taskfold-project) input,
+:where(.taskfold-project) select,
+:where(.taskfold-project) textarea {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--tf-radius-control);
+  color: var(--text);
+  font: inherit;
+  min-height: var(--tf-control-height);
+  padding: 5px 9px;
+  transition:
+    border-color var(--tf-duration-fast) var(--tf-ease-out),
+    box-shadow var(--tf-duration-fast) var(--tf-ease-out);
+  width: 100%;
+}
+
+.tf-input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+.tf-select,
+:where(.taskfold-project) input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+:where(.taskfold-project) select {
+  height: var(--tf-control-height);
+}
+
+.tf-textarea,
+:where(.taskfold-project) textarea {
+  min-height: 92px;
+  padding: 7px 9px;
+  resize: vertical;
+}
+
+.tf-input:focus,
+.tf-select:focus,
+.tf-textarea:focus,
+:where(.taskfold-project) input:not(.taskfold-detail-title-input):focus,
+:where(.taskfold-project) select:focus,
+:where(.taskfold-project) textarea:focus {
+  border-color: var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  outline-offset: 1px;
+}
+
+:where(.taskfold-project, .taskfold-workflow) button:focus-visible {
+  outline: 2px solid var(--tf-focus-ring-color, color-mix(in srgb, var(--accent) 60%, transparent));
+  outline-offset: 1px;
+}
+
+.taskfold-project__checkbox {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  flex: 0 0 auto;
+  font-size: 12px;
+  gap: 7px;
+  min-height: 28px;
+}
+
+.taskfold-project__checkbox input {
+  accent-color: var(--accent);
+  height: 14px;
+  min-height: 0;
+  padding: 0;
+  width: 14px;
+}
+
+.taskfold-project__search {
+  flex: 0 1 220px;
+}
+
+/* ---- 徽章、胶囊、提示框、弹出菜单与标签页原语 ---- */
+
+.tf-pill {
+  align-items: center;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  border-radius: var(--tf-radius-pill);
+  color: var(--muted);
+  display: inline-flex;
+  font-size: var(--tf-text-meta);
+  font-weight: 500;
+  gap: 4px;
+  line-height: 1.35;
+  max-width: 100%;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.tf-badge {
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--tf-radius-pill);
+  display: inline-flex;
+  font-size: 10px;
+  font-weight: 600;
+  gap: 4px;
+  line-height: 1.35;
+  max-width: 100%;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+.tf-is-frontier-badge {
+  background: color-mix(in srgb, var(--success) 15%, transparent);
+  border-color: color-mix(in srgb, var(--success) 42%, var(--border));
+  color: var(--success);
+}
+
+.tf-is-human-badge {
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+  color: var(--warn);
+}
+
+.tf-is-blocked-badge {
+  background: color-mix(in srgb, var(--danger) 15%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 42%, var(--border));
+  color: var(--danger);
+}
+
+.tf-callout {
+  background: var(--panel-strong);
+  border: 1px solid var(--border);
+  border-radius: var(--tf-radius-card);
+  color: var(--muted);
+  padding: 10px 12px;
+}
+
+.tf-callout.tf-danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.tf-popover,
+.tf-menu {
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--tf-radius-card);
+  box-shadow: var(--tf-shadow-popover, var(--tf-shadow-md));
+  padding: var(--tf-space-1);
+  z-index: 16;
+}
+
+.tf-menu {
+  display: grid;
+  gap: 2px;
+  min-width: 128px;
+}
+
+.tf-menu > button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--tf-radius-control);
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-size: 12px;
+  justify-content: space-between;
+  min-height: var(--tf-control-height-sm);
+  padding: 5px 10px;
+  text-align: left;
+  transition:
+    background-color var(--tf-duration-fast) var(--tf-ease-out),
+    color var(--tf-duration-fast) var(--tf-ease-out);
+  white-space: nowrap;
+  width: 100%;
+}
+
+.tf-menu > button:hover:not(:disabled) {
+  background: var(--panel-strong);
+}
+
+.tf-menu > button.tf-is-active {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.tf-menu > button.is-danger {
+  color: var(--danger);
+}
+
+.tf-tabs {
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--tf-space-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tf-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tf-tab {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--tf-radius-control) var(--tf-radius-control) 0 0;
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: var(--tf-text-body);
+  font-weight: 500;
+  gap: 6px;
+  line-height: 1.3;
+  padding: 7px 11px 8px;
+  transition:
+    background-color var(--tf-duration-fast) var(--tf-ease-out),
+    border-color var(--tf-duration-fast) var(--tf-ease-out),
+    color var(--tf-duration-fast) var(--tf-ease-out);
+  white-space: nowrap;
+}
+
+.tf-tab:hover {
+  background: color-mix(in srgb, var(--panel-strong) 55%, transparent);
+  color: var(--text);
+}
+
+.tf-tab.tf-is-active,
+.tf-tab.is-active {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ---- 辅助隐藏与无 style= 剪贴板兜底 ---- */
+
+.taskfold-project__sr-only {
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+.taskfold-project__clipboard-fallback {
+  height: 1px;
+  left: -9999px;
+  opacity: 0;
+  position: fixed;
+  top: 0;
+  width: 1px;
+}
+
+/* ---- 减弱动画全局归零（作用域限定在 Taskfold 根元素内部） ---- */
+
+@media (prefers-reduced-motion: reduce) {
+  :where(taskfold-app, .taskfold-project, .taskfold-workflow, openclaw-modal-dialog),
+  :where(taskfold-app, .taskfold-project, .taskfold-workflow, openclaw-modal-dialog) *,
+  :where(taskfold-app, .taskfold-project, .taskfold-workflow, openclaw-modal-dialog) *::before,
+  :where(taskfold-app, .taskfold-project, .taskfold-workflow, openclaw-modal-dialog) *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

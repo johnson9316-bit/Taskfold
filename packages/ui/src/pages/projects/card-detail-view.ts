@@ -1,14 +1,13 @@
 import { html, nothing } from "lit";
 import { ref } from "lit/directives/ref.js";
 import "../../styles/taskfold-card-detail.css";
-import { activeTaskfoldBoardView } from "@taskfold/core/board-view.js";
 import {
   analyzeCardFrontier,
   isScratchCard,
   recommendedScratchSkillForCard,
 } from "@taskfold/core/board-frontier.js";
 import { cardPhase } from "@taskfold/core/card-phase.js";
-import { hasOpenQuestions, openQuestions } from "@taskfold/core/card-questions.js";
+import { openQuestions } from "@taskfold/core/card-questions.js";
 import type {
   TaskfoldCard,
   TaskfoldEvent,
@@ -19,15 +18,17 @@ import type {
 import type { TaskfoldStatusRegistry } from "@taskfold/core/status-registry.js";
 import { t } from "../../i18n/index.ts";
 import { buildCardTimeline, cardComments } from "../../lib/card-timeline.ts";
+import { renderIcon } from "../../lib/icons.ts";
 import { hydrateMarkdownImages, markdownSummaryText, renderTaskfoldMarkdown } from "../../lib/markdown.ts";
+import { popoverDismiss } from "../../lib/popover.ts";
 import {
-  boardStatusColumns,
   cardMark,
   displayStatusId,
   statusLabel,
   statusRegistryOf,
 } from "../../lib/statuses.ts";
-import { applyRequirementFocus, labelColorIndex, resolveRequirementFocus } from "./board-view.ts";
+import { projectBoardFromUiState } from "./board-projection.ts";
+import { labelColorIndex } from "./board-view.ts";
 import {
   renderAntigravitySessionsSection,
   renderCardLightbox,
@@ -43,7 +44,6 @@ import {
   MAX_COMMENT_LENGTH,
   boardId,
   boardName,
-  boardView,
   formatDetailTime,
   hasActiveCardExecution,
   inspectionForCard,
@@ -53,71 +53,54 @@ import {
   renderCardMark,
   renderPriorityOptions,
   renderStatusOptions,
-  sortBoardCards,
   submitAfterPendingUploads,
-  visibleRequirementTree,
 } from "./project-view-helpers.ts";
-import type {
-  TaskfoldCardDraft,
-  TaskfoldProjectUiState,
-  TaskfoldProjectViewController,
+import {
+  createTaskfoldDetailSectionUiState,
+  type TaskfoldCardDetailTab,
+  type TaskfoldCardDraft,
+  type TaskfoldDetailSectionUiState,
+  type TaskfoldProjectUiState,
+  type TaskfoldProjectViewController,
 } from "./project-view-types.ts";
 import {
   buildRequirementTreeIndex,
   cardRequirementParentId,
-  flattenRequirementRows,
   isRequirementCard,
   requirementProgress,
 } from "./requirement-tree.ts";
 
-type DetailMainTab = "overview" | "activity" | "execution";
+const DETAIL_TAB_ORDER: readonly TaskfoldCardDetailTab[] = ["overview", "activity", "execution"];
 
-const DETAIL_TAB_ORDER: readonly DetailMainTab[] = ["overview", "activity", "execution"];
-
-type CardDetailLocalUiState = {
-  cardId: string;
-  activeTab: DetailMainTab;
-  editingTitleCardId: string | null;
-  titleDraft: string;
-};
-
-const detailUiStateMap = new WeakMap<TaskfoldProjectUiState, CardDetailLocalUiState>();
-
-function pickDetailText(locale: string | undefined, zh: string, en: string): string {
-  return locale?.toLowerCase().startsWith("zh") ? zh : en;
-}
-
-function readDetailLocalState(state: TaskfoldProjectUiState, cardId: string): CardDetailLocalUiState {
-  const existing = detailUiStateMap.get(state);
-  if (!existing) {
-    const initial: CardDetailLocalUiState = {
-      cardId,
-      activeTab: "overview",
-      editingTitleCardId: null,
-      titleDraft: "",
-    };
-    detailUiStateMap.set(state, initial);
-    return initial;
+function readDetailSectionUiState(
+  state: TaskfoldProjectUiState,
+  cardId: string,
+): TaskfoldDetailSectionUiState {
+  let detailUi = state.detailSectionUi;
+  if (!detailUi) {
+    detailUi = createTaskfoldDetailSectionUiState(cardId);
+    state.detailSectionUi = detailUi;
+    return detailUi;
   }
-  if (existing.cardId !== cardId) {
-    existing.cardId = cardId;
-    existing.activeTab = "overview";
-    existing.editingTitleCardId = null;
-    existing.titleDraft = "";
+  if (detailUi.cardId !== cardId) {
+    detailUi.cardId = cardId;
+    detailUi.activeTab = "overview";
+    detailUi.editingTitleCardId = null;
+    detailUi.titleDraft = "";
   }
-  return existing;
+  return detailUi;
 }
 
 function setDetailMainTab(
   controller: TaskfoldProjectViewController,
   cardId: string,
-  tab: DetailMainTab,
+  tab: TaskfoldCardDetailTab,
 ) {
-  const local = readDetailLocalState(controller.state, cardId);
-  if (local.activeTab === tab) {
+  const detailUi = readDetailSectionUiState(controller.state, cardId);
+  if (detailUi.activeTab === tab) {
     return;
   }
-  local.activeTab = tab;
+  detailUi.activeTab = tab;
   controller.requestUpdate();
 }
 
@@ -136,7 +119,8 @@ function openDetailCard(
     const currentId =
       controller.state.modal?.kind === "card-detail" ? controller.state.modal.cardId : undefined;
     if (currentId && currentId !== cardId) {
-      controller.state.cardDetailHistory = [...controller.state.cardDetailHistory, currentId];
+      const history = controller.state.cardDetailHistory ?? [];
+      controller.state.cardDetailHistory = [...history, currentId];
     }
   }
   if (controller.state.cardMenuOpen) {
@@ -150,7 +134,7 @@ function navigateDetailBack(controller: TaskfoldProjectViewController) {
     controller.navigateCardDetailBack();
     return;
   }
-  const history = controller.state.cardDetailHistory;
+  const history = controller.state.cardDetailHistory ?? [];
   if (history.length === 0) {
     return;
   }
@@ -160,11 +144,11 @@ function navigateDetailBack(controller: TaskfoldProjectViewController) {
 }
 
 export function closeDetailModal(controller: TaskfoldProjectViewController) {
-  detailUiStateMap.delete(controller.state);
   if (controller.requestCloseModal) {
     controller.requestCloseModal();
     return;
   }
+  controller.state.detailSectionUi = createTaskfoldDetailSectionUiState();
   controller.closeModal();
 }
 
@@ -175,114 +159,7 @@ function orderedDetailCards(controller: TaskfoldProjectViewController): Taskfold
   if (!project) {
     return [];
   }
-  const settings = boardView(project.board);
-  const view = activeTaskfoldBoardView(settings);
-  const { visible, tree } = visibleRequirementTree(project.cards);
-  const sessionFocusId = resolveRequirementFocus(state.focusRequirementId, tree);
-  const focusId =
-    sessionFocusId ?? resolveRequirementFocus(view.filter?.requirementId ?? null, tree);
-  const focused = applyRequirementFocus(visible, tree, focusId);
-  const registry = statusRegistryOf(project);
-  const allById = new Map(project.cards.map((candidate) => [candidate.id, candidate]));
-  const cards = focused.filter((candidate) => {
-    if (state.questionFilter && !hasOpenQuestions(candidate)) {
-      return false;
-    }
-    if (state.frontierFilter && !analyzeCardFrontier(candidate, allById, registry).eligible) {
-      return false;
-    }
-    return true;
-  });
-  if (cards.length === 0) {
-    return [];
-  }
-  const sorted = (items: readonly TaskfoldCard[]) => sortBoardCards(items, view);
-  const ordered: TaskfoldCard[] = [];
-  const seen = new Set<string>();
-  const pushAll = (items: readonly TaskfoldCard[]) => {
-    for (const item of items) {
-      if (!seen.has(item.id)) {
-        seen.add(item.id);
-        ordered.push(item);
-      }
-    }
-  };
-
-  if ((view.layout ?? "board") === "list") {
-    const listTree = buildRequirementTreeIndex(cards);
-    const renderedIds = new Set(cards.map((candidate) => candidate.id));
-    const roots = cards.filter((candidate) => {
-      const parentId = cardRequirementParentId(candidate);
-      return !parentId || !renderedIds.has(parentId);
-    });
-    const rows = flattenRequirementRows({
-      index: listTree,
-      roots,
-      sort: sorted,
-      collapsed: state.collapsedCardIds,
-    });
-    pushAll(rows.map((row) => row.card));
-  } else if (view.groupBy === "milestone") {
-    const byMilestone = new Map<string | undefined, TaskfoldCard[]>();
-    for (const candidate of cards) {
-      const bucket = byMilestone.get(candidate.milestoneId) ?? [];
-      bucket.push(candidate);
-      byMilestone.set(candidate.milestoneId, bucket);
-    }
-    pushAll(sorted(byMilestone.get(undefined) ?? []));
-    for (const milestone of project.milestones) {
-      pushAll(sorted(byMilestone.get(milestone.id) ?? []));
-    }
-  } else if (view.groupBy === "requirement") {
-    const renderedIds = new Set(cards.map((candidate) => candidate.id));
-    const requirements = cards.filter((candidate) => {
-      if (!isRequirementCard(candidate)) {
-        return false;
-      }
-      const parentId = cardRequirementParentId(candidate);
-      return !parentId || (tree.cardsById.has(parentId) && !renderedIds.has(parentId));
-    });
-    const unassigned = cards.filter(
-      (candidate) => !isRequirementCard(candidate) && !cardRequirementParentId(candidate),
-    );
-    pushAll(sorted(unassigned));
-    for (const requirement of requirements) {
-      pushAll([requirement]);
-      const rows = flattenRequirementRows({
-        index: tree,
-        roots: tree.childrenOf(requirement.id),
-        sort: sorted,
-        collapsed: state.collapsedCardIds,
-      });
-      pushAll(rows.map((row) => row.card));
-    }
-  } else if (view.groupBy === "assignee") {
-    const byAgent = new Map<string, TaskfoldCard[]>();
-    for (const candidate of cards) {
-      const key = candidate.agentId ?? "";
-      const bucket = byAgent.get(key) ?? [];
-      bucket.push(candidate);
-      byAgent.set(key, bucket);
-    }
-    const agents = [...byAgent.keys()].filter(Boolean).toSorted();
-    for (const agentId of ["", ...agents]) {
-      pushAll(sorted(byAgent.get(agentId) ?? []));
-    }
-  } else {
-    const byStatus = new Map<TaskfoldStatus, TaskfoldCard[]>();
-    for (const candidate of cards) {
-      const status = displayStatusId(candidate, registry);
-      const bucket = byStatus.get(status) ?? [];
-      bucket.push(candidate);
-      byStatus.set(status, bucket);
-    }
-    for (const column of boardStatusColumns(registry, cards)) {
-      pushAll(sorted(byStatus.get(column.id) ?? []));
-    }
-  }
-
-  pushAll(sorted(cards));
-  return ordered;
+  return projectBoardFromUiState(project, state).orderedCards;
 }
 
 function openCardImageLightbox(controller: TaskfoldProjectViewController, event: MouseEvent) {
@@ -403,12 +280,12 @@ function renderCardActivity(
   locked: boolean,
 ) {
   const { state } = controller;
-  const tab = state.cardActivityTab;
+  const tab = state.cardActivityTab ?? "comments";
   const comments = cardComments(card);
   const chronologicalComments = [...comments].reverse();
   const timeline = buildCardTimeline(card);
-  const formatTime = (at: number) => new Date(at).toLocaleString(controller.locale);
-  const draftLength = state.cardCommentDraft.trim().length;
+  const formatTime = (at: number) => new Date(at).toLocaleString(controller.locale || undefined);
+  const draftLength = (state.cardCommentDraft ?? "").trim().length;
   const overLimit = draftLength > MAX_COMMENT_LENGTH;
   const setTab = (next: TaskfoldProjectUiState["cardActivityTab"]) => {
     state.cardActivityTab = next;
@@ -522,7 +399,7 @@ function renderCardActivity(
                   <li>
                     <time>${formatTime(entry.at)}</time>
                     ${entry.type === "comment"
-                      ? html`<span>${t("taskfoldProject.eventComment")}：${markdownSummaryText(entry.body) || t("taskfoldProject.commentImageSummary")}</span>`
+                      ? html`<span>${t("taskfoldProject.eventComment")}: ${markdownSummaryText(entry.body) || t("taskfoldProject.commentImageSummary")}</span>`
                       : html`<span>${describeCardEvent(entry.event, statusRegistryOf(state.project))}</span>`}
                   </li>
                 `,
@@ -932,33 +809,33 @@ function renderCardEditForm(controller: TaskfoldProjectViewController, draft: Ta
 }
 
 function beginTitleEdit(controller: TaskfoldProjectViewController, card: TaskfoldCard) {
-  const local = readDetailLocalState(controller.state, card.id);
-  local.editingTitleCardId = card.id;
-  local.titleDraft = card.title;
+  const detailUi = readDetailSectionUiState(controller.state, card.id);
+  detailUi.editingTitleCardId = card.id;
+  detailUi.titleDraft = card.title;
   controller.requestUpdate();
 }
 
 function cancelTitleEdit(controller: TaskfoldProjectViewController, cardId: string) {
-  const local = readDetailLocalState(controller.state, cardId);
-  if (local.editingTitleCardId !== cardId) {
+  const detailUi = readDetailSectionUiState(controller.state, cardId);
+  if (detailUi.editingTitleCardId !== cardId) {
     return;
   }
-  local.editingTitleCardId = null;
-  local.titleDraft = "";
+  detailUi.editingTitleCardId = null;
+  detailUi.titleDraft = "";
   controller.requestUpdate();
 }
 
 function commitTitleEdit(controller: TaskfoldProjectViewController, card: TaskfoldCard) {
-  const local = readDetailLocalState(controller.state, card.id);
-  if (local.editingTitleCardId !== card.id) {
+  const detailUi = readDetailSectionUiState(controller.state, card.id);
+  if (detailUi.editingTitleCardId !== card.id) {
     return;
   }
-  const nextTitle = local.titleDraft.trim();
+  const nextTitle = detailUi.titleDraft.trim();
   if (!nextTitle) {
     return;
   }
-  local.editingTitleCardId = null;
-  local.titleDraft = "";
+  detailUi.editingTitleCardId = null;
+  detailUi.titleDraft = "";
   if (nextTitle !== card.title) {
     controller.updateCardTitle(card.id, nextTitle);
   }
@@ -970,8 +847,8 @@ function renderDetailTitle(
   card: TaskfoldCard,
   canInlineEditTitle: boolean,
 ) {
-  const local = readDetailLocalState(controller.state, card.id);
-  if (canInlineEditTitle && local.editingTitleCardId === card.id) {
+  const detailUi = readDetailSectionUiState(controller.state, card.id);
+  if (canInlineEditTitle && detailUi.editingTitleCardId === card.id) {
     return html`
       <form
         class="taskfold-detail-title-form"
@@ -986,7 +863,7 @@ function renderDetailTitle(
           type="text"
           required
           aria-label=${t("taskfoldProject.cardTitle")}
-          .value=${local.titleDraft}
+          .value=${detailUi.titleDraft}
           ${ref((el) => {
             if (el instanceof HTMLInputElement && el.dataset.tfEditingCard !== card.id) {
               el.dataset.tfEditingCard = card.id;
@@ -999,7 +876,7 @@ function renderDetailTitle(
             }
           })}
           @input=${(event: InputEvent) => {
-            local.titleDraft = (event.currentTarget as HTMLInputElement).value;
+            detailUi.titleDraft = (event.currentTarget as HTMLInputElement).value;
           }}
           @keydown=${(event: KeyboardEvent) => {
             if (event.isComposing) {
@@ -1016,7 +893,7 @@ function renderDetailTitle(
             }
           }}
           @blur=${() => {
-            const trimmed = local.titleDraft.trim();
+            const trimmed = detailUi.titleDraft.trim();
             if (!trimmed || trimmed === card.title) {
               cancelTitleEdit(controller, card.id);
             } else {
@@ -1042,7 +919,8 @@ function renderDetailTitle(
       </form>
     `;
   }
-  const editHint = pickDetailText(controller.locale, "点击编辑标题", "Click to edit title");
+  const editHint = t("taskfoldProject.cardDetail.clickToEditTitle");
+  const editTitleLabel = t("taskfoldProject.cardDetail.editTitle");
   return html`
     <div class="taskfold-detail-title-row">
       <h2
@@ -1061,13 +939,11 @@ function renderDetailTitle(
               type="button"
               class="taskfold-detail-title-edit-btn"
               data-taskfold-action="edit-title"
-              aria-label=${pickDetailText(controller.locale, "编辑标题", "Edit title")}
-              title=${pickDetailText(controller.locale, "编辑标题", "Edit title")}
+              aria-label=${editTitleLabel}
+              title=${editTitleLabel}
               @click=${() => beginTitleEdit(controller, card)}
             >
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                <path d="M11.5 2.5a1.414 1.414 0 0 1 2 2L5.25 12.75l-3 .75.75-3L11.5 2.5Z" stroke-linejoin="round" />
-              </svg>
+              ${renderIcon("edit", { size: 13 })}
             </button>
           `
         : nothing}
@@ -1083,13 +959,13 @@ function renderDetailStepper(controller: TaskfoldProjectViewController, card: Ta
   }
   const prev = index > 0 ? ordered[index - 1] : undefined;
   const next = index < ordered.length - 1 ? ordered[index + 1] : undefined;
-  const prevLabel = pickDetailText(controller.locale, "上一张", "Prev");
-  const nextLabel = pickDetailText(controller.locale, "下一张", "Next");
+  const prevLabel = t("taskfoldProject.cardDetail.prevCard");
+  const nextLabel = t("taskfoldProject.cardDetail.nextCard");
   return html`
     <div
       class="taskfold-detail-stepper"
       role="group"
-      aria-label=${pickDetailText(controller.locale, "顺序切换卡片", "Sequential card navigation")}
+      aria-label=${t("taskfoldProject.cardDetail.cardNavigation")}
     >
       <button
         type="button"
@@ -1101,10 +977,10 @@ function renderDetailStepper(controller: TaskfoldProjectViewController, card: Ta
           : prevLabel}
         title=${prev
           ? `${prevLabel}: ${prev.displayId ? `${prev.displayId} ` : ""}${prev.title}`
-          : pickDetailText(controller.locale, "已是第一张", "First card")}
+          : t("taskfoldProject.cardDetail.firstCard")}
         @click=${() => prev && openDetailCard(controller, prev.id, { pushHistory: false })}
       >
-        <span aria-hidden="true">&#8249;</span>
+        ${renderIcon("chevron-left", { size: 12 })}
         <span class="taskfold-detail-stepper__label">${prevLabel}</span>
       </button>
       <span class="taskfold-detail-stepper__pos">${index + 1}/${ordered.length}</span>
@@ -1118,11 +994,11 @@ function renderDetailStepper(controller: TaskfoldProjectViewController, card: Ta
           : nextLabel}
         title=${next
           ? `${nextLabel}: ${next.displayId ? `${next.displayId} ` : ""}${next.title}`
-          : pickDetailText(controller.locale, "已是最后一张", "Last card")}
+          : t("taskfoldProject.cardDetail.lastCard")}
         @click=${() => next && openDetailCard(controller, next.id, { pushHistory: false })}
       >
         <span class="taskfold-detail-stepper__label">${nextLabel}</span>
-        <span aria-hidden="true">&#8250;</span>
+        ${renderIcon("chevron-right", { size: 12 })}
       </button>
     </div>
   `;
@@ -1131,9 +1007,9 @@ function renderDetailStepper(controller: TaskfoldProjectViewController, card: Ta
 function renderDetailTabBar(
   controller: TaskfoldProjectViewController,
   card: TaskfoldCard,
-  activeTab: DetailMainTab,
+  activeTab: TaskfoldCardDetailTab,
 ) {
-  const { state, locale } = controller;
+  const { state } = controller;
   const project = state.project;
   const openQuestionCount = openQuestions(card).length;
   const subRequirementCount =
@@ -1148,7 +1024,7 @@ function renderDetailTabBar(
     controller.executionEnabled &&
     (inspectionForCard(state, card.id)?.active === true || hasActiveCardExecution(card));
   const execRecord = controller.executionEnabled && Boolean(card.execution);
-  const sessionsCount = hasBridge ? (state.cardSessionsByCardId[card.id]?.length ?? 0) : 0;
+  const sessionsCount = hasBridge ? (state.cardSessionsByCardId?.[card.id]?.length ?? 0) : 0;
   const deliveryCheck = deliveryCheckStateForCard(controller, card);
   const hasDeliveryFacts = Boolean(card.delivery);
   const sourceRefsCount = card.sourceReferences?.length ?? 0;
@@ -1177,7 +1053,7 @@ function renderDetailTabBar(
     dotClass = "taskfold-detail-tab__dot--success";
   }
 
-  const onTabKeydown = (event: KeyboardEvent, current: DetailMainTab) => {
+  const onTabKeydown = (event: KeyboardEvent, current: TaskfoldCardDetailTab) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
       return;
     }
@@ -1196,7 +1072,7 @@ function renderDetailTabBar(
     <div
       class="taskfold-detail-tabs"
       role="tablist"
-      aria-label=${pickDetailText(locale, "卡片详情分区", "Card detail sections")}
+      aria-label=${t("taskfoldProject.cardDetail.sectionsLabel")}
     >
       <button
         id="taskfold-detail-tab-overview"
@@ -1209,7 +1085,7 @@ function renderDetailTabBar(
         @click=${() => setDetailMainTab(controller, card.id, "overview")}
         @keydown=${(event: KeyboardEvent) => onTabKeydown(event, "overview")}
       >
-        <span>${pickDetailText(locale, "概览与子项", "Overview")}</span>
+        <span>${t("taskfoldProject.cardDetail.tabOverview")}</span>
         ${openQuestionCount > 0
           ? html`<span class="taskfold-detail-tab__badge taskfold-detail-tab__badge--warn">? ${openQuestionCount}</span>`
           : subRequirementCount > 0
@@ -1227,7 +1103,7 @@ function renderDetailTabBar(
         @click=${() => setDetailMainTab(controller, card.id, "activity")}
         @keydown=${(event: KeyboardEvent) => onTabKeydown(event, "activity")}
       >
-        <span>${pickDetailText(locale, "讨论与历史", "Activity")}</span>
+        <span>${t("taskfoldProject.cardDetail.tabActivity")}</span>
         ${commentsCount > 0
           ? html`<span class="taskfold-detail-tab__badge taskfold-detail-tab__badge--accent">${commentsCount}</span>`
           : timelineCount > 0
@@ -1245,7 +1121,7 @@ function renderDetailTabBar(
         @click=${() => setDetailMainTab(controller, card.id, "execution")}
         @keydown=${(event: KeyboardEvent) => onTabKeydown(event, "execution")}
       >
-        <span>${pickDetailText(locale, "执行与交付", "Execution & Delivery")}</span>
+        <span>${t("taskfoldProject.cardDetail.tabExecution")}</span>
         ${hasExecutionInfo
           ? html`
               <span class="taskfold-detail-tab__dot ${dotClass}" aria-hidden="true"></span>
@@ -1265,9 +1141,9 @@ export function renderCardDetail(controller: TaskfoldProjectViewController, card
   if (!project) {
     return nothing;
   }
-  const local = readDetailLocalState(state, card.id);
-  const activeTab = local.activeTab;
-  const otherProjects = state.projects.filter(
+  const detailUi = readDetailSectionUiState(state, card.id);
+  const activeTab = detailUi.activeTab;
+  const otherProjects = (state.projects ?? []).filter(
     (candidate) => candidate.id !== boardId(card) && !candidate.archivedAt,
   );
   const projectArchived = Boolean(project.board.archivedAt);
@@ -1302,6 +1178,8 @@ export function renderCardDetail(controller: TaskfoldProjectViewController, card
   const requirement = isRequirementCard(card);
   const hasOpenQuestion = openQuestions(card).length > 0;
   const showFooter = boardId(card) !== project.board.id || archived;
+  const menuOpen = Boolean(state.cardMenuOpen);
+  const history = state.cardDetailHistory ?? [];
   const closeMenu = () => {
     if (state.cardMenuOpen) {
       state.cardMenuOpen = false;
@@ -1313,16 +1191,11 @@ export function renderCardDetail(controller: TaskfoldProjectViewController, card
       class="taskfold-project__modal-panel taskfold-project__detail-panel"
       data-card-id=${card.id}
       aria-labelledby="taskfold-detail-title"
-      @click=${(event: Event) => {
-        if (!(event.target as Element).closest("[data-card-menu]")) {
-          closeMenu();
-        }
-      }}
     >
       <header>
         <div class="taskfold-project__detail-header">
           <div class="taskfold-project__detail-topline">
-            ${state.cardDetailHistory.length > 0
+            ${history.length > 0
               ? html`
                   <button
                     type="button"
@@ -1349,20 +1222,24 @@ export function renderCardDetail(controller: TaskfoldProjectViewController, card
         </div>
         <div class="taskfold-project__detail-actions">
           ${renderDetailStepper(controller, card)}
-          <div class="taskfold-project__card-menu" data-card-menu>
+          <div
+            class="taskfold-project__card-menu"
+            data-card-menu
+            ${popoverDismiss(menuOpen, closeMenu)}
+          >
             <button
               class="taskfold-project__icon-button"
               type="button"
               aria-haspopup="menu"
-              aria-expanded=${state.cardMenuOpen}
+              aria-expanded=${menuOpen}
               aria-label=${t("taskfoldProject.more")}
               title=${t("taskfoldProject.more")}
               @click=${() => {
-                state.cardMenuOpen = !state.cardMenuOpen;
+                state.cardMenuOpen = !menuOpen;
                 controller.requestUpdate();
               }}
-            >&#8943;</button>
-            ${state.cardMenuOpen
+            >${renderIcon("more-horizontal", { size: 16 })}</button>
+            ${menuOpen
               ? html`
                   <div class="taskfold-project__card-menu-list" role="menu">
                     <button
@@ -1410,7 +1287,7 @@ export function renderCardDetail(controller: TaskfoldProjectViewController, card
             aria-label=${t("taskfoldProject.common.close")}
             title=${t("taskfoldProject.common.close")}
             @click=${() => closeDetailModal(controller)}
-          >&times;</button>
+          >${renderIcon("close", { size: 14 })}</button>
         </div>
       </header>
       ${state.error ? html`<div class="tf-callout tf-danger" role="alert">${state.error}</div>` : nothing}

@@ -437,7 +437,7 @@ export function renderModal(controller: TaskfoldProjectViewController) {
           <input type="hidden" name="id" value=${milestone?.id ?? ""} />
           <label>${t("taskfoldProject.milestoneName")}<input name="title" required .value=${milestone?.title ?? ""} /></label>
           <label>${t("taskfoldProject.milestoneDescription")}<textarea name="description" .value=${milestone?.description ?? ""}></textarea></label>
-          <label>Color<input name="color" .value=${milestone?.color ?? ""} /></label>
+          <label>${t("taskfoldProject.milestoneColor")}<input name="color" .value=${milestone?.color ?? ""} /></label>
           <footer>
             <button class="tf-btn" type="button" @click=${controller.closeModal}>${t("taskfoldProject.common.cancel")}</button>
             <button

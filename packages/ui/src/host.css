@@ -2,29 +2,19 @@
  * Ported from `ui/src/host.css` for native Control UI injection
  * (`需求/15.9-ControlUI注入调查.md` step 4).
  *
- * The iframe version could safely use `:root`, `*`, `html`, `body`, and bare
- * tag selectors (`button`, `openclaw-modal-dialog`, ...) because it lived in
- * its own document. Under native injection this stylesheet is bundled into
- * the same document as the host shell, so every rule below is scoped under
- * the `taskfold-app` element (the plugin's own custom element and Lit render
- * root — see `project-host.ts`) to avoid repainting the rest of the host UI.
- *
- * The shared color tokens (`--bg`, `--panel`, `--text`, `--muted`, `--border`,
- * `--border-strong`, `--bg-elevated`, `--panel-strong`, `--accent`, `--danger`)
- * are not redefined here: the host shell already defines all of them on its
- * own `:root` (confirmed by the theme-sync variable list the iframe version
- * used to copy — see the removed `ui/src/host-context.ts`), and they inherit
- * into this subtree for free. Only the tokens Taskfold added on top of the
- * host's own convention (`--warn`, `--info`, `--success`, `--duration-fast`,
- * `--ease-out`) are still defined locally.
+ * 宿主原生注入场景下本样式表与宿主外壳共享同一文档，因此所有规则均限定在
+ * `taskfold-app` / `:where(taskfold-app)` 下，禁止使用 `:root` 或裸 HTML 标签选择器。
+ * 共享色彩与阴影（--bg / --panel / --text / --muted / --border / --accent / --danger /
+ * --shadow-sm / --shadow-md / --shadow-lg / --ok / --warn-bright / --warn-strong）由宿主提供，
+ * 兜底均通过 color-mix(in srgb, ...) 派生，零 #hex / rgb() / rgba() / hsl()。
  */
 
 taskfold-app {
   display: block;
   color-scheme: light dark;
-  --warn: #e6b66c;
-  --info: #54a6dc;
-  --success: #72bd8a;
+  --warn: var(--warn-bright, color-mix(in srgb, orange 72%, white));
+  --info: color-mix(in srgb, deepskyblue 58%, lightskyblue);
+  --success: var(--ok, mediumseagreen);
   --duration-fast: 140ms;
   --ease-out: ease-out;
   --tf-radius-xs: 4px;
@@ -35,11 +25,15 @@ taskfold-app {
   --tf-radius-pill: 999px;
   --tf-control-height: 32px;
   --tf-control-height-sm: 30px;
-  --tf-shadow-card: 0 1px 2px rgb(0 0 0 / 24%);
-  --tf-shadow-card-hover: 0 4px 12px rgb(0 0 0 / 36%);
-  --tf-shadow-popover: 0 10px 28px rgb(0 0 0 / 48%);
-  --tf-shadow-modal: 0 20px 60px rgb(0 0 0 / 52%);
-  --tf-backdrop: rgb(3 6 10 / 70%);
+  --tf-shadow-sm: var(--shadow-sm, 0 1px 2px color-mix(in srgb, black 24%, transparent));
+  --tf-shadow-md: var(--shadow-md, 0 4px 12px color-mix(in srgb, black 36%, transparent));
+  --tf-shadow-lg: var(--shadow-lg, 0 20px 60px color-mix(in srgb, black 52%, transparent));
+  --tf-shadow-card: var(--tf-shadow-sm);
+  --tf-shadow-card-hover: var(--tf-shadow-md);
+  --tf-shadow-popover: 0 10px 28px color-mix(in srgb, black 48%, transparent);
+  --tf-shadow-modal: var(--tf-shadow-lg);
+  --tf-backdrop: color-mix(in srgb, var(--bg, black) 40%, color-mix(in srgb, black 70%, transparent));
+  --tf-focus-ring-color: color-mix(in srgb, var(--accent) 60%, transparent);
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-body, Inter, ui-sans-serif, system-ui, sans-serif);
@@ -47,100 +41,77 @@ taskfold-app {
 }
 
 /*
- * 浅色分支的触发条件有两层：
- * 1. 宿主在 <html> 上维护 data-theme-resolved（"light" | "dark"，随宿主主题实时更新），有则以它为准；
- * 2. 没有该属性（VS Code Webview 等）时退回系统 prefers-color-scheme。
- * 兜底分支用 :where() 压平特异性，保持 (0,0,1)，这样 vscode-theme.css 里的 `body taskfold-app` 仍能覆盖它。
+ * 浅色分支：
+ * 1. 宿主在 <html> 上维护 data-theme-resolved（"light" | "dark"）时以其为准；
+ * 2. 没有该属性（如 VS Code Webview）时退回系统 prefers-color-scheme，兜底分支用 :where() 保持 (0,0,0)。
  */
-:root[data-theme-resolved="light"] taskfold-app {
+[data-theme-resolved="light"] :where(taskfold-app) {
   color-scheme: light;
-  --warn: #94621b;
-  --info: #1772a8;
-  --success: #2f7b50;
-  --tf-shadow-card: 0 1px 2px rgb(0 0 0 / 6%);
-  --tf-shadow-card-hover: 0 4px 12px rgb(0 0 0 / 10%);
-  --tf-shadow-popover: 0 8px 24px rgb(0 0 0 / 14%);
-  --tf-shadow-modal: 0 20px 56px rgb(0 0 0 / 22%);
-  --tf-backdrop: rgb(15 23 42 / 46%);
+  --warn: var(--warn-strong, color-mix(in srgb, darkorange 68%, black));
+  --info: color-mix(in srgb, royalblue 75%, steelblue);
+  --success: var(--ok, seagreen);
+  --tf-shadow-sm: var(--shadow-sm, 0 1px 2px color-mix(in srgb, black 6%, transparent));
+  --tf-shadow-md: var(--shadow-md, 0 4px 12px color-mix(in srgb, black 10%, transparent));
+  --tf-shadow-lg: var(--shadow-lg, 0 20px 56px color-mix(in srgb, black 22%, transparent));
+  --tf-shadow-card: var(--tf-shadow-sm);
+  --tf-shadow-card-hover: var(--tf-shadow-md);
+  --tf-shadow-popover: 0 8px 24px color-mix(in srgb, black 14%, transparent);
+  --tf-shadow-modal: var(--tf-shadow-lg);
+  --tf-backdrop: color-mix(in srgb, var(--text, black) 38%, transparent);
 }
 
-:root[data-theme-resolved="dark"] taskfold-app {
+[data-theme-resolved="dark"] :where(taskfold-app) {
   color-scheme: dark;
-  --tf-shadow-card: 0 1px 2px rgb(0 0 0 / 24%);
-  --tf-shadow-card-hover: 0 4px 12px rgb(0 0 0 / 36%);
-  --tf-shadow-popover: 0 10px 28px rgb(0 0 0 / 48%);
-  --tf-shadow-modal: 0 20px 60px rgb(0 0 0 / 52%);
-  --tf-backdrop: rgb(3 6 10 / 70%);
+  --tf-shadow-sm: var(--shadow-sm, 0 1px 2px color-mix(in srgb, black 24%, transparent));
+  --tf-shadow-md: var(--shadow-md, 0 4px 12px color-mix(in srgb, black 36%, transparent));
+  --tf-shadow-lg: var(--shadow-lg, 0 20px 60px color-mix(in srgb, black 52%, transparent));
+  --tf-shadow-card: var(--tf-shadow-sm);
+  --tf-shadow-card-hover: var(--tf-shadow-md);
+  --tf-shadow-popover: 0 10px 28px color-mix(in srgb, black 48%, transparent);
+  --tf-shadow-modal: var(--tf-shadow-lg);
+  --tf-backdrop: color-mix(in srgb, var(--bg, black) 40%, color-mix(in srgb, black 70%, transparent));
 }
 
 @media (prefers-color-scheme: light) {
-  :where(:root:not([data-theme-resolved])) taskfold-app {
+  :where(taskfold-app:not([data-theme-resolved] *)) {
     color-scheme: light;
-    --warn: #94621b;
-    --info: #1772a8;
-    --success: #2f7b50;
-    --tf-shadow-card: 0 1px 2px rgb(0 0 0 / 6%);
-    --tf-shadow-card-hover: 0 4px 12px rgb(0 0 0 / 10%);
-    --tf-shadow-popover: 0 8px 24px rgb(0 0 0 / 14%);
-    --tf-shadow-modal: 0 20px 56px rgb(0 0 0 / 22%);
-    --tf-backdrop: rgb(15 23 42 / 46%);
+    --warn: var(--warn-strong, color-mix(in srgb, darkorange 68%, black));
+    --info: color-mix(in srgb, royalblue 75%, steelblue);
+    --success: var(--ok, seagreen);
+    --tf-shadow-sm: var(--shadow-sm, 0 1px 2px color-mix(in srgb, black 6%, transparent));
+    --tf-shadow-md: var(--shadow-md, 0 4px 12px color-mix(in srgb, black 10%, transparent));
+    --tf-shadow-lg: var(--shadow-lg, 0 20px 56px color-mix(in srgb, black 22%, transparent));
+    --tf-shadow-card: var(--tf-shadow-sm);
+    --tf-shadow-card-hover: var(--tf-shadow-md);
+    --tf-shadow-popover: 0 8px 24px color-mix(in srgb, black 14%, transparent);
+    --tf-shadow-modal: var(--tf-shadow-lg);
+    --tf-backdrop: color-mix(in srgb, var(--text, black) 38%, transparent);
   }
 }
 
-taskfold-app,
-taskfold-app * {
+:where(taskfold-app),
+:where(taskfold-app) * {
   box-sizing: border-box;
 }
 
-taskfold-app button,
-taskfold-app input,
-taskfold-app select,
-taskfold-app textarea {
+:where(taskfold-app) button,
+:where(taskfold-app) input,
+:where(taskfold-app) select,
+:where(taskfold-app) textarea {
   font: inherit;
 }
 
-taskfold-app button {
+:where(taskfold-app) button {
   cursor: pointer;
 }
 
-taskfold-app button:disabled {
+:where(taskfold-app) button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
 }
 
-taskfold-app .taskfold-host-header {
-  align-items: center;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  justify-content: space-between;
-  padding: 0 2px 10px;
-}
-
-taskfold-app .taskfold-host-header strong {
-  font-size: 15px;
-  letter-spacing: 0;
-}
-
-taskfold-app .taskfold-host-header span {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-taskfold-app .taskfold-host-header span::before {
-  background: var(--danger);
-  border-radius: 50%;
-  content: "";
-  display: inline-block;
-  height: 7px;
-  margin-right: 6px;
-  width: 7px;
-}
-
-taskfold-app .taskfold-host-header span.is-connected::before {
-  background: var(--success);
-}
-
-taskfold-app .tf-btn {
+/* 使用 :where(taskfold-app) 将特异性维持在 (0,1,0)，确保 tokens-and-primitives.css 的 .tf-btn--xs/.tf-btn--sm 不会被覆盖 */
+:where(taskfold-app) .tf-btn {
   align-items: center;
   background: var(--panel-strong);
   border: 1px solid var(--border-strong);
@@ -160,23 +131,23 @@ taskfold-app .tf-btn {
     box-shadow var(--duration-fast, 140ms) var(--ease-out, ease-out);
 }
 
-taskfold-app .tf-btn:hover:not(:disabled) {
+:where(taskfold-app) .tf-btn:hover:not(:disabled) {
   background: color-mix(in srgb, var(--text) 5%, var(--panel-strong));
   border-color: var(--accent);
 }
 
-taskfold-app .tf-btn--primary {
+:where(taskfold-app) .tf-btn--primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--bg);
+  color: var(--accent-foreground, var(--bg));
 }
 
-taskfold-app .tf-btn--primary:hover:not(:disabled) {
+:where(taskfold-app) .tf-btn--primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 90%, var(--text));
   border-color: var(--accent);
 }
 
-taskfold-app .tf-callout {
+:where(taskfold-app) .tf-callout {
   background: var(--panel-strong);
   border: 1px solid var(--border);
   border-radius: var(--tf-radius-card, 8px);
@@ -184,41 +155,26 @@ taskfold-app .tf-callout {
   padding: 10px 12px;
 }
 
-taskfold-app .tf-callout.tf-danger {
+:where(taskfold-app) .tf-callout.tf-danger {
   border-color: var(--danger);
   color: var(--danger);
 }
 
-taskfold-app .workboard-icon {
-  display: inline-block;
-  fill: none;
-  height: 15px;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  vertical-align: -2px;
-  width: 15px;
-}
-
-taskfold-app .workboard-loading {
-  color: var(--muted);
-  padding: 24px;
-}
-
-taskfold-app openclaw-agent-select {
+:where(taskfold-app) openclaw-agent-select {
   display: inline-block;
 }
 
-taskfold-app openclaw-agent-select select {
+:where(taskfold-app) openclaw-agent-select select {
   width: 100%;
 }
 
-taskfold-app openclaw-tooltip {
+:where(taskfold-app) openclaw-tooltip {
   display: inline-flex;
 }
 
-taskfold-app openclaw-modal-dialog {
+:where(taskfold-app) openclaw-modal-dialog {
   align-items: center;
-  background: var(--tf-backdrop, rgb(3 6 10 / 70%));
+  background: var(--tf-backdrop, color-mix(in srgb, black 70%, transparent));
   display: flex;
   inset: 0;
   justify-content: center;
@@ -227,10 +183,19 @@ taskfold-app openclaw-modal-dialog {
   z-index: 20;
 }
 
-taskfold-app openclaw-modal-dialog > * {
+:where(taskfold-app) openclaw-modal-dialog:focus:not(:focus-visible) {
+  outline: none;
+}
+
+:where(taskfold-app) openclaw-modal-dialog:focus-visible {
+  outline: 2px solid var(--tf-focus-ring-color, color-mix(in srgb, var(--accent) 70%, transparent));
+  outline-offset: -2px;
+}
+
+:where(taskfold-app) openclaw-modal-dialog > * {
   background: var(--panel);
   border-radius: var(--tf-radius-panel, 10px);
-  box-shadow: var(--tf-shadow-modal, 0 20px 60px rgb(0 0 0 / 50%));
+  box-shadow: var(--tf-shadow-modal, var(--tf-shadow-lg));
   max-width: var(--openclaw-modal-width, min(760px, calc(100vw - 40px)));
 }
 
@@ -239,7 +204,7 @@ taskfold-app openclaw-modal-dialog > * {
     padding: 12px;
   }
 
-  taskfold-app openclaw-modal-dialog:has(.taskfold-project__detail-panel) {
+  :where(taskfold-app) openclaw-modal-dialog:has(.taskfold-project__detail-panel) {
     align-items: stretch;
     justify-content: flex-end;
     padding: 0;
@@ -247,11 +212,11 @@ taskfold-app openclaw-modal-dialog > * {
 }
 
 @media (max-width: 700px) {
-  taskfold-app openclaw-modal-dialog {
+  :where(taskfold-app) openclaw-modal-dialog {
     padding: 12px;
   }
 
-  taskfold-app openclaw-modal-dialog:has(.taskfold-project__detail-panel) {
+  :where(taskfold-app) openclaw-modal-dialog:has(.taskfold-project__detail-panel) {
     padding: 0;
   }
 }

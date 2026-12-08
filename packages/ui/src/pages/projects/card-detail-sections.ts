@@ -7,6 +7,7 @@ import type {
   TaskfoldDeliveryVerificationState,
 } from "@taskfold/core/contract/index.js";
 import { t } from "../../i18n/index.ts";
+import { renderIcon } from "../../lib/icons.ts";
 import {
   executionValue,
   formatSessionTimestamp,
@@ -73,6 +74,21 @@ function renderDeliveryOptions(
   ];
 }
 
+function proofStatusLabel(status: string): string {
+  switch (status) {
+    case "passed":
+      return t("taskfoldProject.proofPassed");
+    case "failed":
+      return t("taskfoldProject.proofFailed");
+    case "skipped":
+      return t("taskfoldProject.proofSkipped");
+    case "unknown":
+      return t("taskfoldProject.proofUnknown");
+    default:
+      return status;
+  }
+}
+
 export function deliveryStateLabel(
   prefix: "implementation" | "verification" | "release",
   state: string | undefined,
@@ -119,7 +135,7 @@ export function renderExecutionSection(controller: TaskfoldProjectViewController
                 aria-label=${t("taskfoldProject.refreshExecution")}
                 ?disabled=${inspectionLoading}
                 @click=${() => controller.refreshCardExecution(card.id)}
-              >&#8635;</button>
+              >${renderIcon("refresh", { size: 14 })}</button>
             `
           : nothing}
       </div>
@@ -250,7 +266,7 @@ export function renderAntigravitySessionsSection(controller: TaskfoldProjectView
     return nothing;
   }
   const { state } = controller;
-  const sessions = [...(state.cardSessionsByCardId[card.id] ?? [])].toSorted(
+  const sessions = [...(state.cardSessionsByCardId?.[card.id] ?? [])].toSorted(
     (left, right) => right.createdAt - left.createdAt,
   );
   return html`
@@ -517,7 +533,7 @@ export function renderSourceReferenceSection(
                             title=${t("taskfoldProject.common.delete")}
                             aria-label=${t("taskfoldProject.common.delete")}
                             @click=${() => controller.deleteSourceReference(card.id, reference.id)}
-                          >&times;</button>
+                          >${renderIcon("close", { size: 13 })}</button>
                         </div>
                       `
                     : nothing}
@@ -586,8 +602,8 @@ export function renderEvidenceSection(
           ? proof.map(
               (entry) => html`
                 <div class="taskfold-project__evidence-item">
-                  <span>${entry.label || entry.command || entry.url || entry.status}</span>
-                  <small>${entry.status}${entry.note ? ` · ${entry.note}` : ""}</small>
+                  <span>${entry.label || entry.command || entry.url || proofStatusLabel(entry.status)}</span>
+                  <small>${proofStatusLabel(entry.status)}${entry.note ? ` · ${entry.note}` : ""}</small>
                   ${!locked
                     ? html`
                         <button
@@ -596,7 +612,7 @@ export function renderEvidenceSection(
                           title=${t("taskfoldProject.common.delete")}
                           aria-label=${t("taskfoldProject.common.delete")}
                           @click=${() => controller.deleteProof(card.id, entry.id)}
-                        >&times;</button>
+                        >${renderIcon("close", { size: 13 })}</button>
                       `
                     : nothing}
                 </div>
@@ -667,7 +683,7 @@ export function renderEvidenceSection(
                           title=${t("taskfoldProject.common.delete")}
                           aria-label=${t("taskfoldProject.common.delete")}
                           @click=${() => controller.deleteArtifact(card.id, entry.id)}
-                        >&times;</button>
+                        >${renderIcon("close", { size: 13 })}</button>
                       `
                     : nothing}
                 </div>
@@ -783,13 +799,13 @@ export function renderCardLightbox(controller: TaskfoldProjectViewController) {
                   class="tf-btn"
                   aria-label=${t("taskfoldProject.previousImage")}
                   @click=${() => step(-1)}
-                >&#8592;</button>
+                >${renderIcon("arrow-left", { size: 14 })}</button>
                 <button
                   type="button"
                   class="tf-btn"
                   aria-label=${t("taskfoldProject.nextImage")}
                   @click=${() => step(1)}
-                >&#8594;</button>
+                >${renderIcon("arrow-right", { size: 14 })}</button>
               `
             : nothing}
           <button
@@ -797,7 +813,7 @@ export function renderCardLightbox(controller: TaskfoldProjectViewController) {
             class="taskfold-project__icon-button"
             aria-label=${t("taskfoldProject.common.close")}
             @click=${close}
-          >&times;</button>
+          >${renderIcon("close", { size: 14 })}</button>
         </div>
       </div>
       <img class="taskfold-project__lightbox-image" src=${current.src} alt=${current.alt} />

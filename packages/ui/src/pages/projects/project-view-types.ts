@@ -26,6 +26,40 @@ import type { GraphFilter, GraphRelation } from "./graph-model.ts";
 
 export type TaskfoldWorkflowRouteId = "init" | "clear_goal" | "foggy_goal" | "bug_triage";
 
+export type TaskfoldCardDetailTab = "overview" | "activity" | "execution";
+
+/** 卡片详情弹窗内的局部 UI 状态（主栏页签与标题行内编辑态），取代视图层 WeakMap。 */
+export type TaskfoldDetailSectionUiState = {
+  cardId: string | null;
+  activeTab: TaskfoldCardDetailTab;
+  editingTitleCardId: string | null;
+  titleDraft: string;
+};
+
+/** 流程向导页的局部面板展开与窄屏检查器抽屉状态，取代视图层 WeakMap。 */
+export type TaskfoldWorkflowPanelUiState = {
+  envExpanded?: boolean;
+  supportingExpanded?: boolean;
+  narrowInspectorOpen: boolean;
+};
+
+export function createTaskfoldDetailSectionUiState(
+  cardId: string | null = null,
+): TaskfoldDetailSectionUiState {
+  return {
+    cardId,
+    activeTab: "overview",
+    editingTitleCardId: null,
+    titleDraft: "",
+  };
+}
+
+export function createTaskfoldWorkflowPanelUiState(): TaskfoldWorkflowPanelUiState {
+  return {
+    narrowInspectorOpen: false,
+  };
+}
+
 export type TaskfoldProjectModal =
   | { kind: "project" }
   | {
@@ -188,8 +222,12 @@ export type TaskfoldProjectUiState = {
   agentActionFeedback: string | null;
   /** Antigravity 协作操作失败提示。 */
   agentActionError: string | null;
+  /** 卡片详情弹窗内的局部 UI 状态（主栏页签与标题行内编辑）。 */
+  detailSectionUi: TaskfoldDetailSectionUiState;
+  /** 流程向导页的折叠区块与窄屏检查器状态。 */
+  workflowPanelUi: TaskfoldWorkflowPanelUiState;
   /** 连续快速内联操作尚未落盘前暂存的字段显示值，避免重渲染把选中的下拉框回弹。 */
-  pendingCardFields?: Record<string, TaskfoldPendingCardFieldPatch>;
+  pendingCardFields: Record<string, TaskfoldPendingCardFieldPatch>;
 };
 
 export type TaskfoldPendingCardFieldPatch = {
@@ -432,6 +470,62 @@ export function createTaskfoldProjectUiState(): TaskfoldProjectUiState {
     agentActionBusy: false,
     agentActionFeedback: null,
     agentActionError: null,
+    detailSectionUi: createTaskfoldDetailSectionUiState(),
+    workflowPanelUi: createTaskfoldWorkflowPanelUiState(),
     pendingCardFields: {},
   };
+}
+
+/** 清空卡片详情相关的会话 UI 状态（弹窗关闭、切项目或 CAS 冲突重载时调用）。 */
+export function resetCardDetailUiState(state: TaskfoldProjectUiState): void {
+  state.cardDraft = null;
+  state.cardDraftError = null;
+  state.deliveryBaseRevision = null;
+  state.cardActivityTab = "comments";
+  state.cardCommentDraft = "";
+  state.cardMenuOpen = false;
+  state.editingSourceReferenceId = null;
+  state.addingSourceReference = false;
+  state.addingProof = false;
+  state.addingArtifact = false;
+  state.editingDelivery = false;
+  state.cardBlockFormOpen = false;
+  state.addingCardRelation = false;
+  state.cardImagePreview = null;
+  state.detailSectionUi = createTaskfoldDetailSectionUiState();
+}
+
+/** 重置流程向导面板折叠与检查器抽屉状态。 */
+export function resetWorkflowPanelUiState(state: TaskfoldProjectUiState): void {
+  state.workflowPanelUi = createTaskfoldWorkflowPanelUiState();
+}
+
+/** 切换或离开项目时重置所有项目作用域的会话态，防止上一项目的状态泄漏到新项目。 */
+export function resetProjectUiViewState(state: TaskfoldProjectUiState): void {
+  state.focusRequirementId = null;
+  state.collapsedCardIds = new Set();
+  state.columnMenuId = null;
+  state.quickAddColumnId = null;
+  state.draggedCardId = null;
+  state.dragOverColumnId = null;
+  state.questionFilter = false;
+  state.frontierFilter = false;
+  state.delivery = null;
+  state.pendingCardFields = {};
+  state.cardSessionsByCardId = {};
+  state.documents = [];
+  state.selectedDocumentId = null;
+  state.documentPreview = null;
+  state.documentPreviewLoading = false;
+  state.documentPreviewError = null;
+  state.documentEditing = false;
+  state.documentDraft = null;
+  state.workflowEnv = null;
+  state.workflowEnvLoading = false;
+  state.workflowEnvError = null;
+  state.workflowRouteAutoPicked = false;
+  state.graphSelectedId = "";
+  state.graphLinkTargetId = "";
+  resetCardDetailUiState(state);
+  resetWorkflowPanelUiState(state);
 }

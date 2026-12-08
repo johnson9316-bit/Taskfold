@@ -3,6 +3,8 @@ import { render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TaskfoldCard, TaskfoldProjectView } from "@taskfold/core/contract/index.js";
 import { bindTaskfoldHost, type TaskfoldHost, type TaskfoldHostEvent } from "../packages/ui/src/host.ts";
+import { i18n } from "../packages/ui/src/i18n/index.ts";
+import { closeDetailModal, renderCardDetail } from "../packages/ui/src/pages/projects/card-detail-view.ts";
 import {
   createTaskfoldProjectUiState,
   renderTaskfoldProjects,
@@ -533,6 +535,208 @@ describe("card detail layout and semantics", () => {
     prevBtn().click();
     expect(view.spies.openModal).toHaveBeenCalledWith({ kind: "card-detail", cardId: "low" });
     expect(view.state.cardDetailHistory).toEqual([]);
+  });
+
+  it("tracks detailSectionUi on state, resets it on closeDetailModal, and initializes missing mock state safely", () => {
+    const cardA = makeCard("a", { title: "Card A" });
+    const project = makeProject([cardA]);
+    const view = makeDetailController(project, cardA.id);
+
+    // Tab switch and inline title edit persist on state.detailSectionUi instead of WeakMap.
+    view.container.querySelector<HTMLButtonElement>('[data-detail-tab="activity"]')!.click();
+    expect(view.state.detailSectionUi.cardId).toBe("a");
+    expect(view.state.detailSectionUi.activeTab).toBe("activity");
+
+    view.container.querySelector<HTMLButtonElement>('[data-taskfold-action="edit-title"]')!.click();
+    expect(view.state.detailSectionUi.editingTitleCardId).toBe("a");
+    expect(view.state.detailSectionUi.titleDraft).toBe("Card A");
+
+    closeDetailModal(view.controller);
+    expect(view.spies.closeModal).toHaveBeenCalledTimes(1);
+    expect(view.state.detailSectionUi).toEqual({
+      cardId: null,
+      activeTab: "overview",
+      editingTitleCardId: null,
+      titleDraft: "",
+    });
+
+    // Minimal unit-test mock omitting state.detailSectionUi must initialize safely without crashing.
+    const minimalState = {
+      project,
+      modal: { kind: "card-detail", cardId: cardA.id },
+    } as unknown as TaskfoldProjectViewController["state"];
+    const minimalController = {
+      ...view.controller,
+      state: minimalState,
+    } as unknown as TaskfoldProjectViewController;
+    const minimalHost = document.createElement("div");
+    document.body.append(minimalHost);
+    render(renderCardDetail(minimalController, cardA), minimalHost);
+    expect(minimalState.detailSectionUi).toEqual({
+      cardId: "a",
+      activeTab: "overview",
+      editingTitleCardId: null,
+      titleDraft: "",
+    });
+    expect(minimalHost.querySelector("#taskfold-detail-title")?.textContent).toBe("Card A");
+  });
+
+  it("steps prev/next through requirement-grouped board order and omits collapsed descendants", () => {
+    const loose = makeCard("loose", { title: "Loose Task", priority: "normal", createdAt: 10 });
+    const reqLow = makeCard("r-low", {
+      title: "Low Req",
+      kind: "requirement",
+      priority: "low",
+      createdAt: 1,
+      metadata: {
+        automation: { boardId: "alpha" },
+        links: [{ id: "l1", type: "contains", targetCardId: "t-low", createdAt: 1 }],
+      },
+    });
+    const tLow = makeCard("t-low", {
+      title: "Task in Low",
+      priority: "high",
+      createdAt: 2,
+      metadata: {
+        automation: { boardId: "alpha" },
+        links: [{ id: "l2", type: "contained_by", targetCardId: "r-low", createdAt: 1 }],
+      },
+    });
+    const reqUrgent = makeCard("r-urgent", {
+      title: "Urgent Req",
+      kind: "requirement",
+      priority: "urgent",
+      createdAt: 3,
+      metadata: {
+        automation: { boardId: "alpha" },
+        links: [
+          { id: "l3", type: "contains", targetCardId: "sub-req", createdAt: 1 },
+          { id: "l4", type: "contains", targetCardId: "t-direct", createdAt: 1 },
+        ],
+      },
+    });
+    const subReq = makeCard("sub-req", {
+      title: "Sub Req",
+      kind: "requirement",
+      priority: "urgent",
+      createdAt: 4,
+      metadata: {
+        automation: { boardId: "alpha" },
+        links: [
+          { id: "l5", type: "contained_by", targetCardId: "r-urgent", createdAt: 1 },
+          { id: "l6", type: "contains", targetCardId: "t-collapsed", createdAt: 1 },
+        ],
+      },
+    });
+    const tCollapsed = makeCard("t-collapsed", {
+      title: "Collapsed Child",
+      priority: "high",
+      createdAt: 5,
+      metadata: {
+        automation: { boardId: "alpha" },
+        links: [{ id: "l7", type: "contained_by", targetCardId: "sub-req", createdAt: 1 }],
+      },
+    });
+    const tDirect = makeCard("t-direct", {
+      title: "Direct Task",
+      priority: "normal",
+      createdAt: 6,
+      metadata: {
+        automation: { boardId: "alpha" },
+        links: [{ id: "l8", type: "contained_by", targetCardId: "r-urgent", createdAt: 1 }],
+      },
+    });
+    const project = makeProject([loose, reqLow, tLow, reqUrgent, subReq, tCollapsed, tDirect], {
+      boardView: {
+        views: [{ id: "v1", groupBy: "requirement", sortBy: "priority", sortDirection: "asc" }],
+        activeViewId: "v1",
+      },
+    });
+
+    const view = makeDetailController(project, loose.id);
+    view.state.collapsedCardIds.add("sub-req");
+    view.rerender();
+
+    // Visible order: loose -> r-urgent -> sub-req -> t-direct -> r-low -> t-low (t-collapsed omitted).
+    expect(view.container.querySelector(".taskfold-detail-stepper__pos")?.textContent).toBe("1/6");
+    const nextBtn = () => view.container.querySelector<HTMLButtonElement>('[data-taskfold-action="next-card"]')!;
+    const visited: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      nextBtn().click();
+      const modal = view.state.modal;
+      if (modal?.kind === "card-detail") {
+        visited.push(modal.cardId);
+      }
+      view.rerender();
+    }
+    expect(visited).toEqual(["r-urgent", "sub-req", "t-direct", "r-low", "t-low"]);
+    expect(nextBtn().disabled).toBe(true);
+  });
+
+  it("dismisses card header menu via shared popoverDismiss (Escape, outside pointerdown, focusout) and renders SVG icons", () => {
+    const card = makeCard("1", { title: "Menu card" });
+    const view = makeDetailController(makeProject([card]), card.id);
+    const panel = view.container.querySelector(".taskfold-project__detail-panel")!;
+
+    expect(panel.querySelector('[data-taskfold-action="edit-title"] svg')).not.toBeNull();
+    expect(panel.querySelector('[data-card-menu] button svg')).not.toBeNull();
+    expect(panel.querySelector('header button[aria-label="Close"] svg')).not.toBeNull();
+
+    const menuTrigger = panel.querySelector<HTMLButtonElement>("[data-card-menu] button")!;
+    menuTrigger.click();
+    expect(view.state.cardMenuOpen).toBe(true);
+    expect(panel.querySelector(".taskfold-project__card-menu-list")).not.toBeNull();
+
+    // Escape closes the menu and stops propagation so the modal stays open.
+    const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    const outerKeydown = vi.fn();
+    view.container.addEventListener("keydown", outerKeydown);
+    document.dispatchEvent(esc);
+    expect(view.state.cardMenuOpen).toBe(false);
+    expect(view.spies.closeModal).not.toHaveBeenCalled();
+    expect(outerKeydown).not.toHaveBeenCalled();
+
+    // Outside pointerdown dismisses open menu.
+    menuTrigger.click();
+    expect(view.state.cardMenuOpen).toBe(true);
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    const PointerCtor = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+    outside.dispatchEvent(new PointerCtor("pointerdown", { bubbles: true, cancelable: true, composed: true }));
+    expect(view.state.cardMenuOpen).toBe(false);
+
+    // Focusout leaving [data-card-menu] dismisses open menu.
+    menuTrigger.click();
+    expect(view.state.cardMenuOpen).toBe(true);
+    menuTrigger.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: outside }));
+    expect(view.state.cardMenuOpen).toBe(false);
+  });
+
+  it("renders all card detail labels and proof statuses through i18n without hardcoded pickDetailText", async () => {
+    const c1 = makeCard("1", {
+      title: "Localized card",
+      metadata: {
+        automation: { boardId: "alpha" },
+        proof: [{ id: "p1", status: "passed", label: "Unit suite", createdAt: 1 }],
+      },
+    });
+    const c2 = makeCard("2", { title: "Second card" });
+    await i18n.setLocale("zh-CN", { persist: false });
+    try {
+      const view = makeDetailController(makeProject([c1, c2]), c1.id);
+      const panel = view.container.querySelector(".taskfold-project__detail-panel")!;
+      expect(panel.querySelector('[data-detail-tab="overview"]')?.textContent).toContain("概览与子项");
+      expect(panel.querySelector('[data-detail-tab="activity"]')?.textContent).toContain("讨论与历史");
+      expect(panel.querySelector('[data-detail-tab="execution"]')?.textContent).toContain("执行与交付");
+      expect(panel.querySelector('[data-taskfold-action="prev-card"]')?.textContent).toContain("上一张");
+      expect(panel.querySelector('[data-taskfold-action="next-card"]')?.textContent).toContain("下一张");
+      expect(panel.querySelector('[data-taskfold-action="edit-title"]')?.getAttribute("aria-label")).toBe("编辑标题");
+      expect(panel.querySelector("#taskfold-detail-title")?.getAttribute("title")).toBe("点击编辑标题");
+      expect(panel.querySelector('[data-detail-tabpanel="execution"]')?.textContent).toContain("通过");
+      expect(panel.innerHTML).not.toContain("taskfoldProject.");
+    } finally {
+      await i18n.setLocale("en", { persist: false });
+    }
   });
 });
 

@@ -557,7 +557,7 @@ describe("workflow-view UI rendering and interactions", () => {
       workflowEnv: makeEnv(),
     });
     render(renderOverview(emptyWsCtrl), root);
-    expect(root.querySelector(".taskfold-workflow__overview-cta")).not.toBeNull();
+    expect(root.querySelector(".taskfold-overview__workflow-bar")).not.toBeNull();
     expect(root.querySelector(".taskfold-project__blank")?.textContent).toContain(
       "No folder in this workspace has a .taskfold/ or .scratch/ directory",
     );
@@ -735,7 +735,7 @@ describe("workflow-view UI rendering and interactions", () => {
     controller.setScreen("board");
     expect(controller.state.screen).toBe("overview");
     render(renderTaskfoldProjects(controller), root);
-    expect(root.querySelector(".taskfold-workflow__overview-cta")).not.toBeNull();
+    expect(root.querySelector(".taskfold-overview__workflow-bar")).not.toBeNull();
 
     // Clicking the overview CTA returns cleanly to renderWorkflow without state.project
     root.querySelector<HTMLButtonElement>('[data-workflow-action="open-workflow"]')!.click();
@@ -990,7 +990,7 @@ describe("workflow-view UI rendering and interactions", () => {
     expect(root.querySelectorAll("[style]")).toHaveLength(0);
   });
 
-  it("renders Live Board Pulse, live pill badges, and smart recommended CTA actions from loaded project state", async () => {
+  it("omits Live Board Pulse while rendering live pill badges, active states, and inspector checks from loaded project state", async () => {
     const makeCard = (id: string, status: string, extra: Partial<TaskfoldCard> = {}): TaskfoldCard => ({
       id,
       title: `Task ${id}`,
@@ -1045,63 +1045,52 @@ describe("workflow-view UI rendering and interactions", () => {
     const root = document.createElement("div");
     render(renderWorkflow(controller), root);
 
-    // Live Board Pulse renders all 5 metric counts
-    expect(root.querySelector(".taskfold-workflow__pulse")).not.toBeNull();
-    expect(root.querySelector('[data-workflow-pulse-metric="frontier"] .taskfold-workflow__pulse-count')?.textContent).toBe("3");
-    expect(root.querySelector('[data-workflow-pulse-metric="started"] .taskfold-workflow__pulse-count')?.textContent).toBe("1");
-    expect(root.querySelector('[data-workflow-pulse-metric="review"] .taskfold-workflow__pulse-count')?.textContent).toBe("2");
-    expect(root.querySelector('[data-workflow-pulse-metric="questions"] .taskfold-workflow__pulse-count')?.textContent).toBe("1");
-    expect(root.querySelector('[data-workflow-pulse-metric="blocked"] .taskfold-workflow__pulse-count')?.textContent).toBe("1");
+    // Live Board Pulse section has been deliberately removed from workflow-view
+    expect(root.querySelector(".taskfold-workflow__pulse")).toBeNull();
+    expect(root.querySelector("[data-workflow-pulse-metric]")).toBeNull();
+    expect(root.querySelector('[data-workflow-action="recommended-next"]')).toBeNull();
 
-    // Pipeline pills reflect live board state & badges
-    const frontierPill = root.querySelector('.taskfold-workflow__flow-card [data-workflow-node="board"]');
+    // Pipeline pills still reflect live board state & badges
+    const frontierPill = root.querySelector<HTMLButtonElement>(
+      '.taskfold-workflow__flow-card [data-workflow-node="board"]',
+    );
     expect(frontierPill?.classList.contains("tf-is-active")).toBe(true);
     expect(frontierPill?.querySelector(".taskfold-workflow__pill-badge")?.textContent).toBe("3 ready");
 
-    const implementPill = root.querySelector('.taskfold-workflow__flow-card [data-workflow-node="implement"]');
+    const implementPill = root.querySelector(
+      '.taskfold-workflow__flow-card [data-workflow-node="implement"]',
+    );
     expect(implementPill?.classList.contains("tf-is-active")).toBe(true);
     expect(implementPill?.querySelector(".taskfold-workflow__pill-badge")?.textContent).toBe("1 active");
 
-    const reviewPill = root.querySelector('.taskfold-workflow__flow-card [data-workflow-node="code-review"]');
+    const reviewPill = root.querySelector(
+      '.taskfold-workflow__flow-card [data-workflow-node="code-review"]',
+    );
     expect(reviewPill?.classList.contains("tf-is-active")).toBe(true);
     expect(reviewPill?.querySelector(".taskfold-workflow__pill-badge")?.textContent).toBe("2 review");
 
-    // Clicking Frontier pulse metric jumps to board with frontierFilter=true
-    root.querySelector<HTMLButtonElement>('[data-workflow-pulse-metric="frontier"]')!.click();
-    expect(controller.state.frontierFilter).toBe(true);
-    expect(controller.state.questionFilter).toBe(false);
-    expect(controller.setScreen).toHaveBeenCalledWith("board");
-
-    // Recommended CTA with open questions jumps to board with questionFilter=true
-    controller.state.frontierFilter = false;
-    controller.state.screen = "workflow";
-    const ctaBtn = root.querySelector<HTMLButtonElement>('[data-workflow-action="recommended-next"]')!;
-    expect(ctaBtn.textContent).toContain("Answer 1 question");
-    ctaBtn.click();
-    expect(controller.state.questionFilter).toBe(true);
-    expect(controller.state.frontierFilter).toBe(false);
-    expect(controller.setScreen).toHaveBeenLastCalledWith("board");
-
-    // Without questions but with review cards, CTA selects code-review node
-    project.cards = project.cards.filter((c) => c.id !== "c7");
-    controller.state.workflowRoute = "init";
+    // Selecting board node surfaces live board check in inspector
+    frontierPill!.click();
     render(renderWorkflow(controller), root);
-    const reviewCta = root.querySelector<HTMLButtonElement>('[data-workflow-action="recommended-next"]')!;
-    expect(reviewCta.textContent).toContain("/code-review");
-    reviewCta.click();
-    expect(controller.selectWorkflowRoute).toHaveBeenCalledWith("clear_goal");
-    expect(controller.selectWorkflowNode).toHaveBeenCalledWith("code-review");
+    expect(root.querySelector(".taskfold-workflow__inspector-checks")?.textContent).toContain(
+      "Live board: 3 Frontier ready · 1 started · 1 blocked",
+    );
 
-    // Localized zh-CN pulse & badges
+    // Localized zh-CN badges & live inspector checks
     await i18n.setLocale("zh-CN", { persist: false });
     controller.locale = "zh-CN";
     render(renderWorkflow(controller), root);
-    expect(root.querySelector(".taskfold-workflow__pulse-title")?.textContent?.trim()).toBe(
-      "当前项目看板实时脉搏",
-    );
-    expect(root.querySelector('.taskfold-workflow__flow-card [data-workflow-node="board"] .taskfold-workflow__pill-badge')?.textContent).toBe(
-      "3 可领",
-    );
+    expect(root.querySelector(".taskfold-workflow__pulse")).toBeNull();
+    expect(
+      root.querySelector(
+        '.taskfold-workflow__flow-card [data-workflow-node="board"] .taskfold-workflow__pill-badge',
+      )?.textContent,
+    ).toBe("3 可领");
+    expect(
+      root.querySelector(
+        '.taskfold-workflow__flow-card [data-workflow-node="code-review"] .taskfold-workflow__pill-badge',
+      )?.textContent,
+    ).toBe("2 待审");
     expect(root.querySelectorAll("[style]")).toHaveLength(0);
   });
 
@@ -1139,14 +1128,16 @@ describe("workflow-view UI rendering and interactions", () => {
     expect(supportingToggle.getAttribute("aria-expanded")).toBe("false");
     expect(supportingBody.hidden).toBe(true);
 
-    // Clicking toggles expands them cleanly
+    // Clicking toggles expands them cleanly and persists in state.workflowPanelUi
     envToggle.click();
     render(renderWorkflow(controller), root);
+    expect(controller.state.workflowPanelUi.envExpanded).toBe(true);
     expect(envToggle.getAttribute("aria-expanded")).toBe("true");
     expect(envBody.hidden).toBe(false);
 
     supportingToggle.click();
     render(renderWorkflow(controller), root);
+    expect(controller.state.workflowPanelUi.supportingExpanded).toBe(true);
     expect(supportingToggle.getAttribute("aria-expanded")).toBe("true");
     expect(supportingBody.hidden).toBe(false);
 
@@ -1213,5 +1204,28 @@ describe("workflow-view UI rendering and interactions", () => {
     );
     render(renderWorkflow(controller), root);
     expect(workflowRoot().classList.contains("tf-is-inspector-open")).toBe(false);
+    expect(controller.state.workflowPanelUi.narrowInspectorOpen).toBe(false);
+  });
+
+  it("handles minimal mock state omitting workflowPanelUi safely across toggles and inspector interactions", () => {
+    const controller = makeController({
+      project: makeProjectView("alpha"),
+      screen: "workflow",
+      workflowEnv: makeEnv(),
+      workflowRoute: "clear_goal",
+      workflowSelectedNode: "grill-with-docs",
+    });
+    Reflect.deleteProperty(controller.state, "workflowPanelUi");
+
+    const root = document.createElement("div");
+    render(renderWorkflow(controller), root);
+
+    expect(root.querySelector(".taskfold-workflow")).not.toBeNull();
+    expect(controller.state.workflowPanelUi).toEqual({ narrowInspectorOpen: false });
+
+    root.querySelector<HTMLButtonElement>('[data-workflow-toggle="supporting"]')!.click();
+    render(renderWorkflow(controller), root);
+    expect(controller.state.workflowPanelUi.supportingExpanded).toBe(true);
+    expect(root.querySelector<HTMLElement>("#taskfold-workflow-supporting-body")?.hidden).toBe(false);
   });
 });

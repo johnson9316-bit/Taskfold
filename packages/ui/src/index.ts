@@ -7,6 +7,8 @@
 import { defineControlUiPlugin, type ControlUiHost } from "openclaw/plugin-sdk/control-ui";
 import { bindTaskfoldHost, type TaskfoldRoute } from "./host.ts";
 import { createOpenClawTaskfoldHost } from "./openclaw-host.ts";
+// 样式加载顺序：宿主样式在前，组件与视图样式在后（在 project-host.ts 之前导入）。
+import "./host.css";
 // 副作用导入：注册 <taskfold-app> 自定义元素（见 project-host.ts 末尾的
 // `customElements.define`），本文件只负责创建并挂载这个元素。
 import "./project-host.ts";

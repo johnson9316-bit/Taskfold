@@ -5,6 +5,8 @@ import "./graph-canvas.ts";
 import "./graph-mind-canvas.ts";
 import "../../styles/taskfold-project.css";
 import { t, type TaskfoldLocale } from "../../i18n/index.ts";
+import { renderIcon } from "../../lib/icons.ts";
+import { popoverDismiss } from "../../lib/popover.ts";
 import { styleProperties } from "../../lib/style-properties.ts";
 import { renderBoard } from "./board-view.ts";
 import { renderDocuments } from "./documents-view.ts";
@@ -86,16 +88,7 @@ function renderProjectTabs(controller: TaskfoldProjectViewController): TemplateR
       )}
       <div
         class="taskfold-project__tabs-more ${moreOpen ? "tf-is-open" : ""}"
-        @focusout=${(event: FocusEvent) => {
-          if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) {
-            closeMore();
-          }
-        }}
-        @keydown=${(event: KeyboardEvent) => {
-          if (event.key === "Escape") {
-            closeMore();
-          }
-        }}
+        ${popoverDismiss(moreOpen, closeMore)}
       >
         <button
           class="taskfold-project__tabs-more-trigger ${activeSecondary ? "tf-is-active" : ""}"
@@ -113,7 +106,9 @@ function renderProjectTabs(controller: TaskfoldProjectViewController): TemplateR
           ${activeSecondary
             ? html`<span class="taskfold-project__tabs-more-current">· ${t(activeSecondary[1])}</span>`
             : nothing}
-          <span class="taskfold-project__tabs-more-caret" aria-hidden="true">&#9662;</span>
+          <span class="taskfold-project__tabs-more-caret" aria-hidden="true">
+            ${renderIcon("chevron-down", { size: 12 })}
+          </span>
         </button>
         <div class="taskfold-project__tabs-more-menu" role="menu" ?hidden=${!moreOpen}>
           ${secondaryTabs.map(
@@ -152,16 +147,7 @@ function renderLanguageSwitcher(controller: TaskfoldProjectViewController): Temp
   return html`
     <div
       class="taskfold-project__language ${open ? "tf-is-open" : ""}"
-      @focusout=${(event: FocusEvent) => {
-        if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) {
-          close();
-        }
-      }}
-      @keydown=${(event: KeyboardEvent) => {
-        if (event.key === "Escape") {
-          close();
-        }
-      }}
+      ${popoverDismiss(open, close)}
     >
       <button
         class="taskfold-project__language-trigger"
@@ -178,19 +164,11 @@ function renderLanguageSwitcher(controller: TaskfoldProjectViewController): Temp
           controller.requestUpdate();
         }}
       >
-        <svg
-          class="taskfold-project__language-icon"
-          viewBox="0 0 16 16"
-          width="14"
-          height="14"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.4"
-          aria-hidden="true"
-        >
-          <circle cx="8" cy="8" r="6.25"></circle>
-          <path d="M1.8 8h12.4M8 1.75c1.9 1.7 2.9 3.9 2.9 6.25s-1 4.55-2.9 6.25M8 1.75C6.1 3.45 5.1 5.65 5.1 8s1 4.55 2.9 6.25"></path>
-        </svg>
+        ${renderIcon("globe", {
+          size: 14,
+          strokeWidth: 1.4,
+          className: "taskfold-project__language-icon",
+        })}
         <span class="taskfold-project__language-code">${t("taskfoldProject.languageShort")}</span>
       </button>
       <div class="taskfold-project__language-menu" role="menu" ?hidden=${!open}>
@@ -287,9 +265,13 @@ export function renderTaskfoldProjects(controller: TaskfoldProjectViewController
         </div>
         <div class="taskfold-project__topbar-actions">
           ${state.loading ? html`<span class="taskfold-project__refreshing">${t("taskfoldProject.loading")}</span>` : nothing}
-          <button class="taskfold-project__refresh" type="button" title=${t("taskfoldProject.refresh")} @click=${controller.refresh}>
-            &#8635;
-          </button>
+          <button
+            class="taskfold-project__refresh"
+            type="button"
+            title=${t("taskfoldProject.refresh")}
+            aria-label=${t("taskfoldProject.refresh")}
+            @click=${controller.refresh}
+          >${renderIcon("refresh", { size: 15 })}</button>
           ${renderLanguageSwitcher(controller)}
           ${state.languageError
             ? html`<span class="taskfold-project__language-error" role="status">${state.languageError}</span>`
