@@ -1,132 +1,172 @@
 /*
  * Taskfold 文档库、富文本 Markdown 编辑器、只读渲染与图片灯箱样式。
- * 零 #hex / rgb() / rgba() / hsl()，全部通过设计令牌与 color-mix(in srgb, ...) 派生。
+ * 全部颜色与透明度均通过设计令牌与 color-mix(in srgb, ...) 派生，无硬编码字面量或裸标签选择器。
  */
-
-.taskfold-project__document {
-  align-items: center;
-  display: flex;
-  gap: var(--tf-space-2);
-}
 
 .taskfold-project__documents {
   display: grid;
   gap: var(--tf-space-3);
+  min-width: 0;
 }
 
 .taskfold-project__documents-controls {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: var(--tf-space-2) var(--tf-space-3);
   justify-content: space-between;
+  min-width: 0;
 }
 
 .taskfold-project__documents-filters {
   align-items: center;
   display: flex;
-  flex: 1 1 340px;
+  flex: 1 1 320px;
   flex-wrap: wrap;
   gap: var(--tf-space-2);
   min-width: 0;
 }
 
 .taskfold-project__documents-controls > .taskfold-project__heading-actions {
+  flex: 0 0 auto;
   margin-left: auto;
 }
 
 .taskfold-project__document-search {
-  flex: 1 1 220px;
-  max-width: 340px;
+  flex: 1 1 200px;
+  max-width: 320px;
+  min-width: 0;
 }
 
-.taskfold-project__document-search input,
+.taskfold-project__documents .taskfold-project__document-search input[type="search"],
 .taskfold-project__document-source-filter {
+  border-radius: var(--tf-radius-control);
+  font-size: var(--tf-text-body);
+  height: var(--tf-control-height-sm);
+  min-height: var(--tf-control-height-sm);
   min-width: 0;
 }
 
 .taskfold-project__document-source-filter {
   flex: 0 0 auto;
+  padding: 0 8px;
   width: auto;
+}
+
+.taskfold-project__documents-controls .taskfold-project__checkbox {
+  min-height: var(--tf-control-height-sm);
 }
 
 .taskfold-project__document-workspace {
   align-items: start;
   display: grid;
-  gap: 18px;
-  grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
+  gap: var(--tf-space-4);
+  grid-template-columns: minmax(210px, 260px) minmax(0, 1fr);
 }
 
 .taskfold-project__document-index {
-  background: var(--panel);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--text) 3%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
   border-radius: var(--tf-radius-card);
   display: grid;
+  gap: var(--tf-space-2);
   max-height: calc(100vh - 160px);
   min-width: 0;
   overflow-y: auto;
+  padding: var(--tf-space-2);
   position: sticky;
+  scrollbar-color: color-mix(in srgb, var(--border-strong) 75%, transparent) transparent;
+  scrollbar-width: thin;
   top: 8px;
 }
 
-.taskfold-project__document-group {
-  border-bottom: 1px solid var(--border);
-  padding: 4px 6px 6px;
+.taskfold-project__document-index::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
 }
 
-.taskfold-project__document-group:last-child {
-  border-bottom: 0;
+.taskfold-project__document-index::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.taskfold-project__document-index::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--border-strong) 70%, transparent);
+  border-radius: var(--tf-radius-pill);
+}
+
+.taskfold-project__document-group {
+  padding: 0;
+}
+
+.taskfold-project__document-group + .taskfold-project__document-group {
+  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  padding-top: var(--tf-space-2);
 }
 
 .taskfold-project__document-group summary {
   align-items: center;
+  border-radius: var(--tf-radius-xs);
+  color: var(--muted);
   cursor: pointer;
   display: flex;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--tf-text-meta);
+  font-weight: 600;
   gap: 6px;
   justify-content: space-between;
-  padding: 6px 4px;
+  padding: 4px 8px;
+}
+
+.taskfold-project__document-group summary:focus-visible {
+  outline: 2px solid var(--tf-focus-ring-color, color-mix(in srgb, var(--accent) 60%, transparent));
+  outline-offset: 1px;
 }
 
 .taskfold-project__document-group summary small {
   color: var(--muted);
   font-size: var(--tf-text-meta);
-  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
 }
 
 .taskfold-project__document-group .taskfold-project__empty-column {
+  font-size: var(--tf-text-meta);
   margin: 0;
-  padding: 2px 6px 4px;
+  padding: 2px 8px 4px;
 }
 
 .taskfold-project__document-list {
   display: grid;
-  gap: 1px;
+  gap: 2px;
+  margin-top: 2px;
 }
 
 .taskfold-project__document-index-item {
   background: transparent;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--tf-radius-control);
   color: var(--text);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--tf-text-body);
+  line-height: 1.4;
   overflow: hidden;
-  padding: 5px 8px;
+  padding: 6px 8px;
   text-align: left;
   text-overflow: ellipsis;
   transition:
     background-color var(--tf-duration-fast) var(--tf-ease-out),
-    border-color var(--tf-duration-fast) var(--tf-ease-out);
+    color var(--tf-duration-fast) var(--tf-ease-out);
   white-space: nowrap;
   width: 100%;
 }
 
-.taskfold-project__document-index-item:hover,
+.taskfold-project__document-index-item:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
 .taskfold-project__document-index-item.tf-is-selected {
-  background: var(--panel-strong);
-  border-color: var(--border);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .taskfold-project__document-index-item.tf-is-hidden {
@@ -135,33 +175,43 @@
 
 .taskfold-project__document-source-tag,
 .taskfold-project__document-unsaved {
-  border: 1px solid var(--border);
-  border-radius: var(--tf-radius-xs);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  border-radius: var(--tf-radius-pill);
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--tf-text-meta);
   font-style: normal;
-  font-weight: 600;
-  line-height: 1.2;
-  padding: 2px 4px;
+  font-weight: 500;
+  line-height: 1.35;
+  padding: 1px 7px;
+  white-space: nowrap;
   width: fit-content;
 }
 
 .taskfold-project__document-unsaved {
-  border-color: color-mix(in srgb, var(--warn) 60%, var(--border));
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 42%, transparent);
   color: var(--warn);
+  font-weight: 600;
 }
 
 .taskfold-project__document-reader {
+  background: var(--bg-elevated);
+  border: 1px solid color-mix(in srgb, var(--text) 9%, var(--border));
+  border-radius: var(--tf-radius-card);
   min-height: 460px;
   min-width: 0;
   overflow: auto;
+  padding: var(--tf-space-5) var(--tf-space-6);
 }
 
 .taskfold-project__document-reader.tf-is-empty {
   align-items: center;
   color: var(--muted);
   display: flex;
+  font-size: var(--tf-text-body);
   justify-content: center;
+  text-align: center;
 }
 
 .taskfold-project__document-reader header {
@@ -169,15 +219,16 @@
   border-bottom: 1px solid var(--border);
   display: flex;
   flex-wrap: wrap;
-  gap: var(--tf-space-2);
+  gap: var(--tf-space-2) var(--tf-space-3);
   justify-content: space-between;
   margin-bottom: var(--tf-space-4);
   padding-bottom: var(--tf-space-3);
 }
 
 .taskfold-project__document-reader h2 {
-  font-size: 16px;
-  line-height: 1.3;
+  font-size: var(--tf-text-title);
+  font-weight: 600;
+  line-height: 1.35;
   margin: 0;
 }
 
@@ -191,6 +242,7 @@
 }
 
 .taskfold-project__document-reader-title {
+  flex: 1 1 220px;
   min-width: 0;
 }
 
@@ -198,6 +250,7 @@
   color: var(--muted);
   display: block;
   font-size: var(--tf-text-meta);
+  line-height: 1.45;
   margin-top: 5px;
   overflow-wrap: anywhere;
 }
@@ -207,13 +260,40 @@
 }
 
 .taskfold-project__document-reader-actions {
+  flex: 0 0 auto;
   justify-content: flex-end;
+  max-width: 100%;
+}
+
+.taskfold-project__document-reader-text-actions,
+.taskfold-project__document-reader-icon-actions {
+  align-items: center;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.taskfold-project__document-reader-text-actions + .taskfold-project__document-reader-icon-actions {
+  border-left: 1px solid var(--border);
+  margin-left: 2px;
+  padding-left: 8px;
+}
+
+.taskfold-project__document-reader-icon-actions > .taskfold-project__icon-button {
+  height: var(--tf-control-height-sm);
+  width: var(--tf-control-height-sm);
+}
+
+.taskfold-project__icon-button--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 10%, var(--panel-strong));
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  color: var(--danger);
 }
 
 .taskfold-project__document-reader-message {
   color: var(--muted);
   font-size: var(--tf-text-body);
-  line-height: 1.5;
+  line-height: 1.65;
 }
 
 .taskfold-project__document-reader-message.tf-is-error {
@@ -228,8 +308,9 @@
 .taskfold-project__document-summary {
   color: var(--text);
   font-size: var(--tf-text-body);
-  line-height: 1.6;
+  line-height: 1.65;
   margin: 0;
+  max-width: 74ch;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -246,22 +327,22 @@
 }
 
 .taskfold-project__document-code {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--text) 4%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
   border-radius: var(--tf-radius-control);
   color: var(--text);
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 12px;
-  line-height: 1.55;
+  font-size: var(--tf-text-body);
+  line-height: 1.6;
   margin: 0;
   overflow: auto;
-  padding: var(--tf-space-3);
+  padding: var(--tf-space-3) var(--tf-space-4);
 }
 
 .taskfold-project__document-secret-ref {
   align-items: center;
-  background: color-mix(in srgb, var(--panel-strong) 55%, transparent);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--text) 4%, var(--bg));
+  border: 0;
   border-radius: var(--tf-radius-control);
   display: flex;
   flex-wrap: wrap;
@@ -271,23 +352,33 @@
 
 .taskfold-project__document-secret-ref span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--tf-text-body);
 }
 
 .taskfold-project__document-secret-ref code {
   background: var(--bg-elevated);
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
   border-radius: var(--tf-radius-xs);
   color: var(--text);
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 12px;
+  font-size: var(--tf-text-body);
   overflow-wrap: anywhere;
-  padding: 2px 6px;
+  padding: 2px 7px;
 }
 
 .taskfold-project__document-editor {
   display: grid;
-  gap: 10px;
+  gap: var(--tf-space-3);
+}
+
+.taskfold-project__document-editor .taskfold-markdown-editor__toolbar {
+  background: color-mix(in srgb, var(--panel-strong) 45%, transparent);
+  border-color: color-mix(in srgb, var(--border) 80%, transparent);
+}
+
+.taskfold-project__document-editor .taskfold-markdown-editor__surface {
+  background: var(--bg);
+  border-color: color-mix(in srgb, var(--border) 80%, transparent);
 }
 
 .taskfold-project__editor-button {
@@ -298,7 +389,7 @@
   color: var(--text);
   cursor: pointer;
   display: inline-flex;
-  font-size: 12px;
+  font-size: var(--tf-text-body);
   height: 28px;
   justify-content: center;
   min-width: 28px;
@@ -316,7 +407,7 @@
 .taskfold-project__document-editor-actions {
   border-top: 1px solid var(--border);
   justify-content: flex-end;
-  padding-top: 10px;
+  padding-top: var(--tf-space-3);
 }
 
 /* ---- <taskfold-markdown-editor>：所见即所得富文本编辑器 ---- */
@@ -341,7 +432,7 @@ taskfold-markdown-editor {
   border: 1px solid var(--border);
   border-radius: 0 0 var(--tf-radius-control) var(--tf-radius-control);
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--tf-text-body);
   line-height: 1.65;
   max-height: 60vh;
   min-height: 160px;
@@ -390,9 +481,26 @@ taskfold-markdown-editor {
   line-height: 1.3;
 }
 
-.taskfold-markdown-editor__content h1 { font-size: 22px; }
-.taskfold-markdown-editor__content h2 { font-size: 18px; }
-.taskfold-markdown-editor__content h3 { font-size: var(--tf-text-title); }
+.taskfold-markdown-editor__content h1 {
+  font-size: var(--tf-text-display);
+  font-weight: 700;
+}
+
+.taskfold-markdown-editor__content h2 {
+  font-size: var(--tf-text-title);
+  font-weight: 700;
+}
+
+.taskfold-markdown-editor__content h3 {
+  font-size: var(--tf-text-body);
+  font-weight: 700;
+}
+
+.taskfold-markdown-editor__content h4 {
+  color: var(--muted);
+  font-size: var(--tf-text-body);
+  font-weight: 600;
+}
 
 .taskfold-markdown-editor__content code {
   background: var(--panel-strong);
@@ -404,8 +512,8 @@ taskfold-markdown-editor {
 }
 
 .taskfold-markdown-editor__content pre {
-  background: var(--panel-strong);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--text) 4%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
   border-radius: var(--tf-radius-control);
   overflow: auto;
   padding: var(--tf-space-3);
@@ -420,18 +528,22 @@ taskfold-markdown-editor {
 
 .taskfold-markdown-editor__content blockquote {
   border-left: 3px solid var(--border);
+  color: var(--muted);
   margin-left: 0;
   padding-left: var(--tf-space-3);
 }
 
 .taskfold-markdown-editor__content table {
   border-collapse: collapse;
+  display: block;
+  max-width: 100%;
+  overflow: auto;
 }
 
 .taskfold-markdown-editor__content th,
 .taskfold-markdown-editor__content td {
   border: 1px solid var(--border);
-  padding: 4px 8px;
+  padding: 6px 8px;
 }
 
 .taskfold-markdown-editor__content .ProseMirror-selectednode {
@@ -444,13 +556,13 @@ taskfold-markdown-editor {
 
 .taskfold-markdown-upload {
   color: var(--muted, var(--text));
-  font-size: 12px;
+  font-size: var(--tf-text-meta);
   opacity: 0.7;
 }
 
 .taskfold-markdown-editor__status {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--tf-text-meta);
   margin-top: 6px;
 }
 
@@ -493,6 +605,16 @@ taskfold-markdown-editor {
   margin-top: 0;
 }
 
+.taskfold-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+/* 舒适阅读行宽：正文段落、列表、引用与标题限制 74ch；代码块与表格保持容器全宽 */
+.taskfold-project__document-reader .taskfold-markdown > :not(pre):not(table),
+.taskfold-project__document-editor .taskfold-markdown-editor__content > :not(pre):not(table) {
+  max-width: 74ch;
+}
+
 .taskfold-markdown h1,
 .taskfold-markdown h2,
 .taskfold-markdown h3,
@@ -500,9 +622,26 @@ taskfold-markdown-editor {
   line-height: 1.3;
 }
 
-.taskfold-markdown h1 { font-size: 22px; }
-.taskfold-markdown h2 { font-size: 18px; }
-.taskfold-markdown h3 { font-size: var(--tf-text-title); }
+.taskfold-markdown h1 {
+  font-size: var(--tf-text-display);
+  font-weight: 700;
+}
+
+.taskfold-markdown h2 {
+  font-size: var(--tf-text-title);
+  font-weight: 700;
+}
+
+.taskfold-markdown h3 {
+  font-size: var(--tf-text-body);
+  font-weight: 700;
+}
+
+.taskfold-markdown h4 {
+  color: var(--muted);
+  font-size: var(--tf-text-body);
+  font-weight: 600;
+}
 
 .taskfold-markdown code {
   background: var(--bg-elevated);
@@ -514,8 +653,8 @@ taskfold-markdown-editor {
 }
 
 .taskfold-markdown pre {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--text) 4%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
   border-radius: var(--tf-radius-control);
   overflow: auto;
   padding: var(--tf-space-3);
@@ -525,6 +664,13 @@ taskfold-markdown-editor {
   background: transparent;
   border: 0;
   padding: 0;
+}
+
+.taskfold-markdown blockquote {
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+  margin-left: 0;
+  padding-left: var(--tf-space-3);
 }
 
 .taskfold-markdown table {
@@ -591,6 +737,7 @@ taskfold-markdown-editor {
 
 @media (max-width: 820px) {
   .taskfold-project__document-workspace {
+    gap: var(--tf-space-3);
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -601,16 +748,65 @@ taskfold-markdown-editor {
 
   .taskfold-project__document-reader {
     min-height: 320px;
+    padding: var(--tf-space-4);
+  }
+}
+
+@media (max-width: 640px) {
+  .taskfold-project__documents-controls {
+    gap: var(--tf-space-2);
+  }
+
+  .taskfold-project__documents-filters {
+    display: contents;
+  }
+
+  .taskfold-project__document-search {
+    flex: 1 1 100%;
+    max-width: none;
+    order: 1;
+  }
+
+  .taskfold-project__document-source-filter {
+    flex: 1 1 120px;
+    max-width: 200px;
+    order: 2;
+  }
+
+  .taskfold-project__documents-controls .taskfold-project__checkbox {
+    order: 3;
+  }
+
+  .taskfold-project__documents-controls > .taskfold-project__heading-actions {
+    margin-left: auto;
+    order: 4;
   }
 }
 
 @media (max-width: 560px) {
-  .taskfold-project__document-search {
-    flex-basis: 100%;
-    max-width: none;
+  .taskfold-project__document-index {
+    max-height: 200px;
+  }
+
+  .taskfold-project__document-reader {
+    min-height: 260px;
+    padding: var(--tf-space-3) var(--tf-space-4);
+  }
+
+  .taskfold-project__document-reader header {
+    margin-bottom: var(--tf-space-3);
+    padding-bottom: var(--tf-space-3);
   }
 
   .taskfold-project__document-reader-actions {
+    gap: 6px 10px;
     justify-content: flex-start;
+    width: 100%;
+  }
+
+  .taskfold-project__document-reader-text-actions + .taskfold-project__document-reader-icon-actions {
+    border-left: 0;
+    margin-left: 0;
+    padding-left: 0;
   }
 }

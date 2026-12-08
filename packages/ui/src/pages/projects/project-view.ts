@@ -14,9 +14,11 @@ import { renderGraph } from "./graph-view.ts";
 import {
   renderOverview,
   renderProjectSwitcher,
+} from "./overview-view.ts";
+import {
   renderSettings,
   renderTrash,
-} from "./overview-view.ts";
+} from "./settings-view.ts";
 import { renderModal } from "./project-modals.ts";
 import { boardName } from "./project-view-helpers.ts";
 import { renderWorkflow } from "./workflow-view.ts";

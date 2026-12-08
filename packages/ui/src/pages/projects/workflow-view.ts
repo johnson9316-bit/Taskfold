@@ -339,7 +339,7 @@ function renderSecondaryActionButton(
   return html`
     <button
       type="button"
-      class="tf-btn"
+      class="tf-btn tf-btn--sm"
       data-workflow-action=${roleTag}
       data-workflow-action-kind=${action.kind}
       ?disabled=${isActionDisabled(controller, action)}
@@ -682,86 +682,88 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
           }
         }}
       >
-        <div class="taskfold-workflow__inspector-head">
-          <div class="taskfold-workflow__inspector-top">
-            <span class="taskfold-workflow__inspector-phase">${selectedCopy.phase}</span>
-            <div class="taskfold-workflow__inspector-top-right">
-              <span class="taskfold-workflow__status-badge ${selectedBadge.className}">
-                ${selectedBadge.label}
+        <div class="taskfold-workflow__inspector-body">
+          <div class="taskfold-workflow__inspector-head">
+            <div class="taskfold-workflow__inspector-top">
+              <span class="taskfold-workflow__inspector-phase">${selectedCopy.phase}</span>
+              <div class="taskfold-workflow__inspector-top-right">
+                <span class="taskfold-workflow__status-badge ${selectedBadge.className}">
+                  ${selectedBadge.label}
+                </span>
+                <button
+                  type="button"
+                  class="taskfold-workflow__inspector-close"
+                  data-workflow-action="close-inspector"
+                  aria-label=${tLocale(locale, "taskfoldProject.workflowView.closeInspector")}
+                  @click=${() => {
+                    setNarrowInspectorOpen(controller, false);
+                    controller.requestUpdate();
+                  }}
+                >${renderIcon("close", { size: 14 })}</button>
+              </div>
+            </div>
+            <h2 class="taskfold-workflow__inspector-cmd">${selectedCopy.cmd}</h2>
+            <div class="taskfold-workflow__inspector-tagline">${selectedCopy.tagline}</div>
+          </div>
+
+          <div class="taskfold-workflow__inspector-section">
+            <h3 class="taskfold-workflow__inspector-label">
+              ${t("taskfoldProject.workflowView.skillDescription")}
+            </h3>
+            <p class="taskfold-workflow__inspector-desc">${selectedCopy.desc}</p>
+          </div>
+
+          <div class="taskfold-workflow__inspector-meta">
+            <div class="taskfold-workflow__inspector-meta-row">
+              <span class="taskfold-workflow__inspector-meta-key">
+                ${t("taskfoldProject.workflowView.whenToUse")}
               </span>
-              <button
-                type="button"
-                class="taskfold-workflow__inspector-close"
-                data-workflow-action="close-inspector"
-                aria-label=${tLocale(locale, "taskfoldProject.workflowView.closeInspector")}
-                @click=${() => {
-                  setNarrowInspectorOpen(controller, false);
-                  controller.requestUpdate();
-                }}
-              >${renderIcon("close", { size: 14 })}</button>
+              <span class="taskfold-workflow__inspector-meta-val">${selectedCopy.when}</span>
+            </div>
+            <div class="taskfold-workflow__inspector-meta-row">
+              <span class="taskfold-workflow__inspector-meta-key">
+                ${t("taskfoldProject.workflowView.contextAdvice")}
+              </span>
+              <span class="taskfold-workflow__inspector-meta-val">${selectedCopy.contextAdvice}</span>
+            </div>
+            <div class="taskfold-workflow__inspector-meta-row">
+              <span class="taskfold-workflow__inspector-meta-key">
+                ${t("taskfoldProject.workflowView.filesScope")}
+              </span>
+              <code class="taskfold-workflow__inspector-meta-code">${selectedCopy.files}</code>
             </div>
           </div>
-          <h2 class="taskfold-workflow__inspector-cmd">${selectedCopy.cmd}</h2>
-          <div class="taskfold-workflow__inspector-tagline">${selectedCopy.tagline}</div>
-        </div>
 
-        <div class="taskfold-workflow__inspector-section">
-          <h3 class="taskfold-workflow__inspector-label">
-            ${t("taskfoldProject.workflowView.skillDescription")}
-          </h3>
-          <p class="taskfold-workflow__inspector-desc">${selectedCopy.desc}</p>
-        </div>
-
-        <div class="taskfold-workflow__inspector-meta">
-          <div class="taskfold-workflow__inspector-meta-row">
-            <span class="taskfold-workflow__inspector-meta-key">
-              ${t("taskfoldProject.workflowView.whenToUse")}
-            </span>
-            <span class="taskfold-workflow__inspector-meta-val">${selectedCopy.when}</span>
-          </div>
-          <div class="taskfold-workflow__inspector-meta-row">
-            <span class="taskfold-workflow__inspector-meta-key">
-              ${t("taskfoldProject.workflowView.contextAdvice")}
-            </span>
-            <span class="taskfold-workflow__inspector-meta-val">${selectedCopy.contextAdvice}</span>
-          </div>
-          <div class="taskfold-workflow__inspector-meta-row">
-            <span class="taskfold-workflow__inspector-meta-key">
-              ${t("taskfoldProject.workflowView.filesScope")}
-            </span>
-            <code class="taskfold-workflow__inspector-meta-code">${selectedCopy.files}</code>
-          </div>
-        </div>
-
-        <div class="taskfold-workflow__inspector-section">
-          <h3 class="taskfold-workflow__inspector-label">
-            ${t("taskfoldProject.workflowView.repoChecks")}
-          </h3>
-          <ul class="taskfold-workflow__inspector-checks">
-            ${selectedChecks.map(
-              (check) => html`
-                <li class="taskfold-workflow__inspector-check-item">
-                  <span
-                    class="taskfold-workflow__check-mark ${check.ok ? "tf-is-ok" : "tf-is-warn"}"
-                    aria-hidden="true"
-                  >${check.ok ? "✓" : "○"}</span>
-                  <span>${check.text}</span>
-                </li>
-              `,
-            )}
-          </ul>
-        </div>
-
-        <div class="taskfold-workflow__inspector-section">
-          <div class="taskfold-workflow__inspector-label-row">
+          <div class="taskfold-workflow__inspector-section">
             <h3 class="taskfold-workflow__inspector-label">
-              ${t("taskfoldProject.workflowView.promptLabel")}
+              ${t("taskfoldProject.workflowView.repoChecks")}
             </h3>
-            <span class="taskfold-workflow__inspector-caption">
-              ${t("taskfoldProject.workflowView.targetCurrentHint")}
-            </span>
+            <ul class="taskfold-workflow__inspector-checks">
+              ${selectedChecks.map(
+                (check) => html`
+                  <li class="taskfold-workflow__inspector-check-item">
+                    <span
+                      class="taskfold-workflow__check-mark ${check.ok ? "tf-is-ok" : "tf-is-warn"}"
+                      aria-hidden="true"
+                    >${check.ok ? "✓" : "○"}</span>
+                    <span>${check.text}</span>
+                  </li>
+                `,
+              )}
+            </ul>
           </div>
-          <pre class="taskfold-workflow__inspector-prompt">${selectedCopy.defaultPrompt}</pre>
+
+          <div class="taskfold-workflow__inspector-section">
+            <div class="taskfold-workflow__inspector-label-row">
+              <h3 class="taskfold-workflow__inspector-label">
+                ${t("taskfoldProject.workflowView.promptLabel")}
+              </h3>
+              <span class="taskfold-workflow__inspector-caption">
+                ${t("taskfoldProject.workflowView.targetCurrentHint")}
+              </span>
+            </div>
+            <pre class="taskfold-workflow__inspector-prompt">${selectedCopy.defaultPrompt}</pre>
+          </div>
         </div>
 
         <div class="taskfold-workflow__inspector-actions">
@@ -811,7 +813,7 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
                 </p>
                 <button
                   type="button"
-                  class="tf-btn"
+                  class="tf-btn tf-btn--sm"
                   data-workflow-action="copy-prompt"
                   @click=${() => void copyPromptToClipboard(controller, selectedCopy.defaultPrompt)}
                 >${t("taskfoldProject.workflowView.copyPrompt")}</button>

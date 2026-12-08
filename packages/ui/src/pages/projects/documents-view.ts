@@ -183,6 +183,7 @@ function renderDocumentIndex(
                             ? "tf-is-hidden"
                             : ""} ${document.id === state.selectedDocumentId ? "tf-is-selected" : ""}"
                           type="button"
+                          aria-current=${document.id === state.selectedDocumentId ? "true" : nothing}
                           title=${(document.type === "path"
                             ? documentPathLabel(document.target, workspacePath)
                             : document.target) ?? documentTypeLabel(document.type)}
@@ -271,7 +272,7 @@ export function renderDocuments(controller: TaskfoldProjectViewController) {
         </div>
         <div class="taskfold-project__heading-actions">
           <button
-            class="tf-btn tf-btn--primary"
+            class="tf-btn tf-btn--primary tf-btn--sm"
             type="button"
             @click=${() => controller.openModal({ kind: "document" })}
           >
@@ -385,6 +386,8 @@ function renderDocumentPreview(controller: TaskfoldProjectViewController) {
     document.type === "markdown" || (document.type === "path" && preview?.source === "path");
   const draftContent = state.documentDraft;
   const dirty = draftContent !== null && draftContent !== preview?.content;
+  const showEditButton = editable && !state.documentEditing;
+  const showTextActions = showEditButton || dirty;
   const content = draftContent ?? preview?.content ?? "";
   const sectionDocuments = state.documents.filter(
     (candidate) => candidate.section === document.section,
@@ -422,74 +425,82 @@ function renderDocumentPreview(controller: TaskfoldProjectViewController) {
             : nothing}
         </div>
         <div class="taskfold-project__document-reader-actions">
-          ${editable
+          ${showTextActions
             ? html`
-                <button
-                  class="tf-btn"
-                  type="button"
-                  ?disabled=${state.documentPreviewLoading || state.busy}
-                  @click=${controller.startDocumentEdit}
-                >${t("taskfoldProject.editDocumentContent")}</button>
+                <div class="taskfold-project__document-reader-text-actions">
+                  ${showEditButton
+                    ? html`
+                        <button
+                          class="tf-btn tf-btn--sm"
+                          type="button"
+                          ?disabled=${state.documentPreviewLoading || state.busy}
+                          @click=${controller.startDocumentEdit}
+                        >${t("taskfoldProject.editDocumentContent")}</button>
+                      `
+                    : nothing}
+                  ${dirty
+                    ? html`
+                        <button
+                          class="tf-btn tf-btn--ghost tf-btn--sm"
+                          type="button"
+                          ?disabled=${state.busy}
+                          @click=${controller.cancelDocumentEdit}
+                        >${t("taskfoldProject.common.cancel")}</button>
+                        <button
+                          class="tf-btn tf-btn--primary tf-btn--sm"
+                          type="button"
+                          ?disabled=${state.busy || !preview}
+                          @click=${controller.saveDocumentContent}
+                        >${t("taskfoldProject.saveDocument")}</button>
+                      `
+                    : nothing}
+                </div>
               `
             : nothing}
-          ${dirty
-            ? html`
-                <button
-                  class="tf-btn"
-                  type="button"
-                  ?disabled=${state.busy}
-                  @click=${controller.cancelDocumentEdit}
-                >${t("taskfoldProject.common.cancel")}</button>
-                <button
-                  class="tf-btn tf-btn--primary"
-                  type="button"
-                  ?disabled=${state.busy || !preview}
-                  @click=${controller.saveDocumentContent}
-                >${t("taskfoldProject.saveDocument")}</button>
-              `
-            : nothing}
-          <button
-            class="taskfold-project__icon-button"
-            type="button"
-            title=${t("taskfoldProject.editDocument")}
-            aria-label=${t("taskfoldProject.editDocument")}
-            ?disabled=${state.busy}
-            @click=${() => controller.openModal({ kind: "document", document })}
-          >${renderIcon("edit", { size: 14 })}</button>
-          ${renderOrderControls({
-            canMoveUp: Boolean(moveUp),
-            canMoveDown: Boolean(moveDown),
-            onMoveUp: () => moveUp && controller.reorderDocuments(moveUp),
-            onMoveDown: () => moveDown && controller.reorderDocuments(moveDown),
-          })}
-          <button
-            class="taskfold-project__icon-button"
-            type="button"
-            title=${document.hiddenAt ? t("taskfoldProject.restoreDocument") : t("taskfoldProject.hideDocument")}
-            aria-label=${document.hiddenAt ? t("taskfoldProject.restoreDocument") : t("taskfoldProject.hideDocument")}
-            ?disabled=${state.busy}
-            @click=${() => controller.hideDocument(document.id, !document.hiddenAt)}
-          >${renderIcon(document.hiddenAt ? "restore" : "eye-off", { size: 14 })}</button>
-          ${!document.system
-            ? html`
-                <button
-                  class="taskfold-project__icon-button"
-                  type="button"
-                  title=${t("taskfoldProject.deleteDocument")}
-                  aria-label=${t("taskfoldProject.deleteDocument")}
-                  ?disabled=${state.busy}
-                  @click=${() => controller.deleteDocument(document.id)}
-                >${renderIcon("trash", { size: 14 })}</button>
-              `
-            : nothing}
-          <button
-            class="taskfold-project__icon-button"
-            type="button"
-            title=${t("taskfoldProject.refreshDocument")}
-            aria-label=${t("taskfoldProject.refreshDocument")}
-            ?disabled=${state.documentPreviewLoading || state.documentDraft !== null}
-            @click=${controller.refreshDocument}
-          >${renderIcon("refresh", { size: 14 })}</button>
+          <div class="taskfold-project__document-reader-icon-actions">
+            <button
+              class="taskfold-project__icon-button"
+              type="button"
+              title=${t("taskfoldProject.editDocument")}
+              aria-label=${t("taskfoldProject.editDocument")}
+              ?disabled=${state.busy}
+              @click=${() => controller.openModal({ kind: "document", document })}
+            >${renderIcon("edit", { size: 14 })}</button>
+            ${renderOrderControls({
+              canMoveUp: Boolean(moveUp),
+              canMoveDown: Boolean(moveDown),
+              onMoveUp: () => moveUp && controller.reorderDocuments(moveUp),
+              onMoveDown: () => moveDown && controller.reorderDocuments(moveDown),
+            })}
+            <button
+              class="taskfold-project__icon-button"
+              type="button"
+              title=${document.hiddenAt ? t("taskfoldProject.restoreDocument") : t("taskfoldProject.hideDocument")}
+              aria-label=${document.hiddenAt ? t("taskfoldProject.restoreDocument") : t("taskfoldProject.hideDocument")}
+              ?disabled=${state.busy}
+              @click=${() => controller.hideDocument(document.id, !document.hiddenAt)}
+            >${renderIcon(document.hiddenAt ? "restore" : "eye-off", { size: 14 })}</button>
+            ${!document.system
+              ? html`
+                  <button
+                    class="taskfold-project__icon-button taskfold-project__icon-button--danger"
+                    type="button"
+                    title=${t("taskfoldProject.deleteDocument")}
+                    aria-label=${t("taskfoldProject.deleteDocument")}
+                    ?disabled=${state.busy}
+                    @click=${() => controller.deleteDocument(document.id)}
+                  >${renderIcon("trash", { size: 14 })}</button>
+                `
+              : nothing}
+            <button
+              class="taskfold-project__icon-button"
+              type="button"
+              title=${t("taskfoldProject.refreshDocument")}
+              aria-label=${t("taskfoldProject.refreshDocument")}
+              ?disabled=${state.documentPreviewLoading || state.documentDraft !== null}
+              @click=${controller.refreshDocument}
+            >${renderIcon("refresh", { size: 14 })}</button>
+          </div>
         </div>
       </header>
       ${state.documentPreviewLoading
@@ -521,14 +532,14 @@ function renderDocumentPreview(controller: TaskfoldProjectViewController) {
                     }}
                   ></taskfold-markdown-editor>
                   <div class="taskfold-project__document-editor-actions">
-                    <button class="tf-btn" type="button" @click=${controller.cancelDocumentEdit}>
+                    <button class="tf-btn tf-btn--ghost tf-btn--sm" type="button" @click=${controller.cancelDocumentEdit}>
                       ${t("taskfoldProject.common.cancel")}
                     </button>
-                    <button class="tf-btn" type="button" @click=${controller.previewDocumentDraft}>
+                    <button class="tf-btn tf-btn--sm" type="button" @click=${controller.previewDocumentDraft}>
                       ${t("taskfoldProject.previewDocument")}
                     </button>
                     <button
-                      class="tf-btn tf-btn--primary"
+                      class="tf-btn tf-btn--primary tf-btn--sm"
                       type="button"
                       ?disabled=${state.busy}
                       @click=${controller.saveDocumentContent}

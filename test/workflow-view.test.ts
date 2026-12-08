@@ -1228,4 +1228,43 @@ describe("workflow-view UI rendering and interactions", () => {
     expect(controller.state.workflowPanelUi.supportingExpanded).toBe(true);
     expect(root.querySelector<HTMLElement>("#taskfold-workflow-supporting-body")?.hidden).toBe(false);
   });
+
+  it("splits inspector scroll body from footer actions and keeps single primary CTA per inspector", () => {
+    const controller = makeController({
+      project: makeProjectView("alpha"),
+      screen: "workflow",
+      workflowEnv: makeEnv(),
+      workflowRoute: "clear_goal",
+      workflowSelectedNode: "to-spec",
+    });
+    controller.agentBridgeCapabilities = undefined;
+
+    const root = document.createElement("div");
+    render(renderWorkflow(controller), root);
+
+    const inspector = root.querySelector(".taskfold-workflow__inspector")!;
+    const body = inspector.querySelector(".taskfold-workflow__inspector-body");
+    const actions = inspector.querySelector(".taskfold-workflow__inspector-actions");
+    expect(body).not.toBeNull();
+    expect(actions).not.toBeNull();
+    expect(body!.contains(actions)).toBe(false);
+    expect(body!.querySelector(".taskfold-workflow__inspector-cmd")?.textContent).toBe("/to-spec");
+
+    // Only dispatch-primary holds tf-btn--primary; secondary, tertiary, and copy-prompt use tf-btn--sm
+    const primaryButtons = inspector.querySelectorAll("button.tf-btn--primary");
+    expect(primaryButtons).toHaveLength(1);
+    expect(primaryButtons[0]?.getAttribute("data-workflow-action")).toBe("dispatch-primary");
+
+    const secondaryBtn = actions!.querySelector<HTMLButtonElement>('[data-workflow-action="secondary"]');
+    const tertiaryBtn = actions!.querySelector<HTMLButtonElement>('[data-workflow-action="tertiary"]');
+    const copyBtn = actions!.querySelector<HTMLButtonElement>('[data-workflow-action="copy-prompt"]');
+    expect(secondaryBtn?.classList.contains("tf-btn--sm")).toBe(true);
+    expect(tertiaryBtn?.classList.contains("tf-btn--sm")).toBe(true);
+    expect(copyBtn?.classList.contains("tf-btn--sm")).toBe(true);
+
+    // Stage arrows render strictly between stages
+    const stages = root.querySelectorAll(".taskfold-workflow__flow-track .taskfold-workflow__stage");
+    const arrows = root.querySelectorAll(".taskfold-workflow__flow-track .taskfold-workflow__stage-arrow");
+    expect(arrows).toHaveLength(Math.max(0, stages.length - 1));
+  });
 });

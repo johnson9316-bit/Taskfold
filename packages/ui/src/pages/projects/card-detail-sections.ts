@@ -125,9 +125,9 @@ export function renderExecutionSection(controller: TaskfoldProjectViewController
   return html`
     <details class="taskfold-project__detail-section taskfold-project__execution-section" ?open=${hasExecutionRecord}>
       <summary>${t("taskfoldProject.execution")}</summary>
-      <div class="taskfold-project__execution-heading">
-        ${active
-          ? html`
+      ${active
+        ? html`
+            <div class="taskfold-project__execution-heading">
               <button
                 class="taskfold-project__icon-button"
                 type="button"
@@ -136,9 +136,9 @@ export function renderExecutionSection(controller: TaskfoldProjectViewController
                 ?disabled=${inspectionLoading}
                 @click=${() => controller.refreshCardExecution(card.id)}
               >${renderIcon("refresh", { size: 14 })}</button>
-            `
-          : nothing}
-      </div>
+            </div>
+          `
+        : nothing}
       ${active
         ? html`
             <p class="taskfold-project__execution-state">
@@ -174,13 +174,13 @@ export function renderExecutionSection(controller: TaskfoldProjectViewController
             <div class="taskfold-project__execution-actions">
               ${sessionKey
                 ? html`
-                    <a class="tf-btn" href=${taskfoldNativeChatHref(sessionKey)} target="_top">
+                    <a class="tf-btn tf-btn--sm" href=${taskfoldNativeChatHref(sessionKey)} target="_top">
                       ${t("taskfoldProject.openNativeChat")}
                     </a>
                   `
                 : nothing}
               <button
-                class="tf-btn tf-btn--danger"
+                class="tf-btn tf-btn--danger tf-btn--sm"
                 type="button"
                 ?disabled=${state.busy}
                 @click=${() => controller.abortCardExecution(card.id)}
@@ -203,7 +203,7 @@ export function renderExecutionSection(controller: TaskfoldProjectViewController
                   placeholder=${t("taskfoldProject.steerInstructionPlaceholder")}
                 ></textarea>
               </label>
-              <button class="tf-btn" type="submit" ?disabled=${state.busy}>
+              <button class="tf-btn tf-btn--primary tf-btn--sm" type="submit" ?disabled=${state.busy}>
                 ${t("taskfoldProject.steerExecution")}
               </button>
             </form>
@@ -219,7 +219,7 @@ export function renderExecutionSection(controller: TaskfoldProjectViewController
                 ? html`<p class="taskfold-project__execution-error">${inspectionError}</p>`
                 : nothing}
               <button
-                class="tf-btn"
+                class="tf-btn tf-btn--sm"
                 type="button"
                 ?disabled=${inspectionLoading}
                 @click=${() => controller.refreshCardExecution(card.id)}
@@ -248,7 +248,7 @@ export function renderExecutionSection(controller: TaskfoldProjectViewController
                 `
               : nothing}
             <button
-              class="tf-btn tf-btn--primary"
+              class="tf-btn tf-btn--primary tf-btn--sm"
               type="button"
               ?disabled=${state.busy || !controller.connected || isArchivedCard(card) || projectArchived}
               @click=${() => controller.prepareCardExecution(card.id)}
@@ -300,7 +300,7 @@ export function renderAntigravitySessionsSection(controller: TaskfoldProjectView
                         : nothing}
                     </div>
                     <button
-                      class="tf-btn taskfold-project__agent-copy-link"
+                      class="tf-btn tf-btn--sm taskfold-project__agent-copy-link"
                       type="button"
                       data-taskfold-action="copy-conversation-link"
                       data-conversation-id=${session.conversationId}
@@ -359,7 +359,7 @@ export function renderDeliverySection(
                 ? html`
                     <div class="taskfold-project__inline-actions">
                       <button
-                        class="tf-btn"
+                        class="tf-btn tf-btn--sm"
                         type="button"
                         @click=${() => {
                           state.editingDelivery = true;
@@ -424,15 +424,15 @@ export function renderDeliverySection(
                 </label>
               </div>
               <div class="taskfold-project__inline-actions">
+                <button class="tf-btn tf-btn--primary tf-btn--sm" type="submit" ?disabled=${locked}>
+                  ${t("taskfoldProject.saveDelivery")}
+                </button>
                 ${delivery
-                  ? html`<button class="tf-btn" type="button" @click=${() => {
+                  ? html`<button class="tf-btn tf-btn--ghost tf-btn--sm" type="button" @click=${() => {
                       state.editingDelivery = false;
                       controller.requestUpdate();
                     }}>${t("taskfoldProject.common.cancel")}</button>`
                   : nothing}
-                <button class="tf-btn" type="submit" ?disabled=${locked}>
-                  ${t("taskfoldProject.saveDelivery")}
-                </button>
               </div>
             </form>
           `}
@@ -488,10 +488,10 @@ export function renderSourceReferenceSection(
                     <input name="target" aria-label=${t("taskfoldProject.sourceReferenceTarget")} .value=${reference.target} required />
                     <input name="note" aria-label=${t("taskfoldProject.sourceReferenceNote")} .value=${reference.note ?? ""} />
                     <div class="taskfold-project__inline-actions">
-                      <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${locked}>
+                      <button class="tf-btn tf-btn--primary tf-btn--sm" type="submit" ?disabled=${locked}>
                         ${t("taskfoldProject.save")}
                       </button>
-                      <button class="tf-btn" type="button" @click=${() => {
+                      <button class="tf-btn tf-btn--ghost tf-btn--sm" type="button" @click=${() => {
                         state.editingSourceReferenceId = null;
                         controller.requestUpdate();
                       }}>${t("taskfoldProject.common.cancel")}</button>
@@ -559,10 +559,10 @@ export function renderSourceReferenceSection(
                 <input name="target" placeholder=${t("taskfoldProject.sourceReferenceTarget")} required />
                 <input name="note" placeholder=${t("taskfoldProject.sourceReferenceNote")} />
                 <div class="taskfold-project__inline-actions">
-                  <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${locked}>
+                  <button class="tf-btn tf-btn--primary tf-btn--sm" type="submit" ?disabled=${locked}>
                     ${t("taskfoldProject.addSourceReference")}
                   </button>
-                  <button class="tf-btn" type="button" @click=${() => {
+                  <button class="tf-btn tf-btn--ghost tf-btn--sm" type="button" @click=${() => {
                     state.addingSourceReference = false;
                     controller.requestUpdate();
                   }}>${t("taskfoldProject.common.cancel")}</button>
@@ -572,7 +572,7 @@ export function renderSourceReferenceSection(
           : html`
               <div class="taskfold-project__inline-actions">
                 <button
-                  class="tf-btn"
+                  class="tf-btn tf-btn--ghost tf-btn--sm"
                   type="button"
                   @click=${() => {
                     state.addingSourceReference = true;
@@ -642,10 +642,10 @@ export function renderEvidenceSection(
                 <input name="url" placeholder=${t("taskfoldProject.evidenceUrl")} />
                 <input name="note" placeholder=${t("taskfoldProject.evidenceNote")} />
                 <div class="taskfold-project__inline-actions">
-                  <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${locked}>
+                  <button class="tf-btn tf-btn--primary tf-btn--sm" type="submit" ?disabled=${locked}>
                     ${t("taskfoldProject.addProof")}
                   </button>
-                  <button class="tf-btn" type="button" @click=${() => {
+                  <button class="tf-btn tf-btn--ghost tf-btn--sm" type="button" @click=${() => {
                     state.addingProof = false;
                     controller.requestUpdate();
                   }}>${t("taskfoldProject.common.cancel")}</button>
@@ -655,7 +655,7 @@ export function renderEvidenceSection(
           : html`
               <div class="taskfold-project__inline-actions">
                 <button
-                  class="tf-btn"
+                  class="tf-btn tf-btn--ghost tf-btn--sm"
                   type="button"
                   @click=${() => {
                     state.addingProof = true;
@@ -709,10 +709,10 @@ export function renderEvidenceSection(
                 <input name="url" placeholder=${t("taskfoldProject.evidenceUrl")} />
                 <input name="mimeType" placeholder=${t("taskfoldProject.artifactMimeType")} />
                 <div class="taskfold-project__inline-actions">
-                  <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${locked}>
+                  <button class="tf-btn tf-btn--primary tf-btn--sm" type="submit" ?disabled=${locked}>
                     ${t("taskfoldProject.addArtifact")}
                   </button>
-                  <button class="tf-btn" type="button" @click=${() => {
+                  <button class="tf-btn tf-btn--ghost tf-btn--sm" type="button" @click=${() => {
                     state.addingArtifact = false;
                     controller.requestUpdate();
                   }}>${t("taskfoldProject.common.cancel")}</button>
@@ -722,7 +722,7 @@ export function renderEvidenceSection(
           : html`
               <div class="taskfold-project__inline-actions">
                 <button
-                  class="tf-btn"
+                  class="tf-btn tf-btn--ghost tf-btn--sm"
                   type="button"
                   @click=${() => {
                     state.addingArtifact = true;
@@ -796,13 +796,13 @@ export function renderCardLightbox(controller: TaskfoldProjectViewController) {
             ? html`
                 <button
                   type="button"
-                  class="tf-btn"
+                  class="tf-btn tf-btn--sm"
                   aria-label=${t("taskfoldProject.previousImage")}
                   @click=${() => step(-1)}
                 >${renderIcon("arrow-left", { size: 14 })}</button>
                 <button
                   type="button"
-                  class="tf-btn"
+                  class="tf-btn tf-btn--sm"
                   aria-label=${t("taskfoldProject.nextImage")}
                   @click=${() => step(1)}
                 >${renderIcon("arrow-right", { size: 14 })}</button>

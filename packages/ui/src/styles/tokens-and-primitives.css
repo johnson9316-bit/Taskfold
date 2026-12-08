@@ -37,7 +37,7 @@
   --tf-control-height-xs: 22px;
 
   --tf-duration-fast: var(--duration-fast, 140ms);
-  --tf-ease-out: var(--ease-out, ease-out);
+  --tf-ease-out: var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 /* 仅当脱离 <taskfold-app> 挂载（例如 vitest/jsdom 离屏容器）时补充颜色与阴影令牌，避免覆盖宿主主题。 */
@@ -84,7 +84,8 @@
   cursor: pointer;
   display: inline-flex;
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--tf-text-body);
+  font-weight: 500;
   gap: 6px;
   justify-content: center;
   line-height: 1.2;
@@ -148,7 +149,8 @@
 
 .tf-btn--sm {
   border-radius: var(--tf-radius-control);
-  font-size: 12px;
+  font-size: var(--tf-text-body);
+  font-weight: 500;
   height: var(--tf-control-height-sm);
   min-height: var(--tf-control-height-sm);
   padding: 0 10px;
@@ -218,7 +220,7 @@
   color: var(--muted);
   display: flex;
   flex: 0 0 auto;
-  font-size: 12px;
+  font-size: var(--tf-text-body);
   gap: 7px;
   min-height: 28px;
 }
@@ -258,7 +260,7 @@
   border: 1px solid var(--border);
   border-radius: var(--tf-radius-pill);
   display: inline-flex;
-  font-size: 10px;
+  font-size: var(--tf-text-meta);
   font-weight: 600;
   gap: 4px;
   line-height: 1.35;
@@ -323,7 +325,7 @@
   cursor: pointer;
   display: flex;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--tf-text-body);
   justify-content: space-between;
   min-height: var(--tf-control-height-sm);
   padding: 5px 10px;

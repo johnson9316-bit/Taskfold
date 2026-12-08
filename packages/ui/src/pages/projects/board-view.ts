@@ -194,14 +194,14 @@ function renderRequirementFocusBar(
       ${source === "session"
         ? html`
             <button
-              class="tf-btn"
+              class="tf-btn tf-btn--sm"
               type="button"
               @click=${() =>
                 controller.openModal({ kind: "board-view", requirementId: focusId })}
             >${t("taskfoldProject.saveFocusAsView")}</button>
           `
         : nothing}
-      <button class="tf-btn" type="button" @click=${() => controller.clearRequirementFocus()}>
+      <button class="tf-btn tf-btn--ghost tf-btn--sm" type="button" @click=${() => controller.clearRequirementFocus()}>
         ${t("taskfoldProject.exitFocus")}
       </button>
     </div>
@@ -233,7 +233,7 @@ function renderBoardViewSwitcher(
         )}
       </select>
       <button
-        class="tf-btn taskfold-project__view-icon-btn"
+        class="tf-btn tf-btn--ghost taskfold-project__view-icon-btn"
         type="button"
         aria-label=${t("taskfoldProject.newView")}
         title=${t("taskfoldProject.newView")}
@@ -242,7 +242,7 @@ function renderBoardViewSwitcher(
         ${renderIcon("plus", { size: 13 })}
       </button>
       <button
-        class="tf-btn taskfold-project__view-icon-btn"
+        class="tf-btn tf-btn--ghost taskfold-project__view-icon-btn"
         type="button"
         aria-label=${t("taskfoldProject.viewSettings")}
         title=${t("taskfoldProject.viewSettings")}
@@ -261,7 +261,7 @@ function renderFrontierFilter(controller: TaskfoldProjectViewController, frontie
   }
   return html`
     <button
-      class="tf-btn ${active ? "tf-is-active" : ""}"
+      class="tf-btn tf-btn--sm taskfold-project__frontier-filter ${active ? "tf-is-active" : ""}"
       type="button"
       data-taskfold-action="toggle-frontier-filter"
       aria-pressed=${active ? "true" : "false"}
@@ -605,7 +605,7 @@ function renderAddMilestoneColumn(controller: TaskfoldProjectViewController) {
                 controller.requestUpdate();
                 setTimeout(() => section?.querySelector<HTMLInputElement>(".taskfold-project__quick-input")?.focus(), 0);
               }}
-            >+ ${t("taskfoldProject.newMilestone")}</button>
+            >${renderIcon("plus", { size: 12 })}<span>${t("taskfoldProject.newMilestone")}</span></button>
           `}
     </section>
   `;
@@ -625,7 +625,7 @@ function renderQuickAdd(controller: TaskfoldProjectViewController, column: Taskf
           controller.requestUpdate();
           setTimeout(() => section?.querySelector<HTMLInputElement>(".taskfold-project__quick-input")?.focus(), 0);
         }}
-      >+ ${t("taskfoldProject.newCard")}</button>
+      >${renderIcon("plus", { size: 12 })}<span>${t("taskfoldProject.newCard")}</span></button>
     `;
   }
   const close = () => {
@@ -754,7 +754,7 @@ function renderColumn(
         ${params.scratchFeatureDoc
           ? html`
               <button
-                class="tf-btn tf-btn--xs"
+                class="tf-btn tf-btn--ghost tf-btn--xs"
                 type="button"
                 data-taskfold-action="open-feature-doc"
                 @click=${() => controller.openScratchFeatureDoc?.(params.scratchFeatureDoc!.id)}
@@ -1020,14 +1020,14 @@ function renderCardListRow(
         ${renderQuestionBadge(card)}
         ${renderDeliveryCheckBadge(controller, card, cardPhase(card, registry))}
       </td>
-      <td>${statusLabel(displayStatusId(card, registry), registry, t)}</td>
+      <td class="taskfold-project__list-status">${statusLabel(displayStatusId(card, registry), registry, t)}</td>
       <td class="taskfold-project__list-priority">
         <span class="taskfold-project__priority tf-priority-${card.priority}"></span>
         ${t(`taskfoldProject.priorityValue.${card.priority}`)}
       </td>
-      <td>${milestone ? milestone.title : t("taskfoldProject.unassigned")}</td>
-      <td>${card.agentId || "—"}</td>
-      <td>${new Date(card.updatedAt).toLocaleString(controller.locale)}</td>
+      <td class="taskfold-project__list-milestone">${milestone ? milestone.title : t("taskfoldProject.unassigned")}</td>
+      <td class="taskfold-project__list-assignee">${card.agentId || "—"}</td>
+      <td class="taskfold-project__list-updated">${new Date(card.updatedAt).toLocaleString(controller.locale)}</td>
     </tr>
   `;
 }
@@ -1296,7 +1296,7 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
             )}
           </select>
           <button
-            class="tf-btn taskfold-project__sort-dir"
+            class="tf-btn tf-btn--sm taskfold-project__sort-dir"
             type="button"
             data-sort-direction=${view.sortDirection}
             aria-label=${`${t("taskfoldProject.sortDirection")}: ${t(view.sortDirection === "asc" ? "taskfoldProject.sortDirectionAsc" : "taskfoldProject.sortDirectionDesc")}`}
@@ -1314,7 +1314,7 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
               <div class="taskfold-project__heading-actions">
                 ${project.board.archivedAt
                   ? html`
-                      <button class="tf-btn" type="button" @click=${() => controller.archiveProject(false)}>
+                      <button class="tf-btn tf-btn--sm" type="button" @click=${() => controller.archiveProject(false)}>
                         ${t("taskfoldProject.restoreProject")}
                       </button>
                     `
@@ -1322,7 +1322,7 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
                       ${controller.agentBridgeCapabilities
                         ? html`
                             <button
-                              class="tf-btn"
+                              class="tf-btn tf-btn--sm"
                               type="button"
                               data-taskfold-action="agent-run-frontier"
                               ?disabled=${state.agentActionBusy || !controller.connected || frontierCount === 0}
@@ -1335,7 +1335,7 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
                       ${layout === "board" && view.groupBy === "milestone"
                         ? html`
                             <button
-                              class="tf-btn"
+                              class="tf-btn tf-btn--sm"
                               type="button"
                               ?disabled=${!controller.connected}
                               @click=${() => controller.openModal({ kind: "milestone" })}
@@ -1347,7 +1347,7 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
                       ${view.groupBy === "requirement"
                         ? html`
                             <button
-                              class="tf-btn"
+                              class="tf-btn tf-btn--sm"
                               type="button"
                               ?disabled=${!controller.connected}
                               @click=${() =>
@@ -1358,7 +1358,7 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
                           `
                         : nothing}
                       <button
-                        class="tf-btn tf-btn--primary"
+                        class="tf-btn tf-btn--primary tf-btn--sm"
                         type="button"
                         ?disabled=${!controller.connected}
                         @click=${() => controller.openModal({ kind: "card" })}

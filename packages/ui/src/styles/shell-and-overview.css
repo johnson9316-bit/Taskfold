@@ -1,5 +1,5 @@
 /*
- * Taskfold 外壳栏、标签页、分段控件、总览页（含紧凑 36px 流程条）、设置、回收站与弹窗外框样式。
+ * Taskfold 外壳栏、标签页、分段控件与弹窗外框样式。
  * 所有规则仅使用设计令牌与 color-mix(in srgb, ...)，不包含 :root、裸 HTML 标签、#hex 或 rgb()/hsl()。
  */
 
@@ -64,13 +64,13 @@
 }
 
 .taskfold-project__brand--project strong {
-  font-size: 13.5px;
+  font-size: var(--tf-text-body);
 }
 
 .taskfold-project__brand span,
 .taskfold-project__refreshing {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--tf-text-meta);
 }
 
 .taskfold-project__topbar-actions {
@@ -94,7 +94,7 @@
   color: var(--text);
   cursor: pointer;
   display: inline-flex;
-  font-size: 12px;
+  font-size: var(--tf-text-body);
   font-weight: 500;
   gap: 5px;
   height: var(--tf-control-height);
@@ -140,7 +140,7 @@
   color: var(--text);
   cursor: pointer;
   display: flex;
-  font-size: 12px;
+  font-size: var(--tf-text-body);
   justify-content: space-between;
   min-height: var(--tf-control-height-sm);
   padding: 5px 10px;
@@ -161,7 +161,7 @@
 }
 
 .taskfold-project__language-select {
-  font-size: 12px;
+  font-size: var(--tf-text-body);
   min-width: 112px;
   padding: 0 8px;
 }
@@ -206,7 +206,7 @@
 .taskfold-project__switcher-trigger:not(.tf-is-project) {
   background: var(--panel);
   border-color: var(--border);
-  font-size: 12px;
+  font-size: var(--tf-text-body);
   font-weight: 500;
   gap: 6px;
   height: var(--tf-control-height-sm);
@@ -220,7 +220,7 @@
 }
 
 .taskfold-project__switcher-trigger strong {
-  font-size: 12px;
+  font-size: var(--tf-text-meta);
   font-variant-numeric: tabular-nums;
 }
 
@@ -314,7 +314,7 @@
 }
 
 .taskfold-project__switcher-create {
-  font-size: 12px;
+  font-size: var(--tf-text-body);
   height: var(--tf-control-height-sm);
   min-height: var(--tf-control-height-sm);
   padding: 0 10px;
@@ -377,7 +377,7 @@
 .taskfold-project__nav-item strong,
 .taskfold-project__nav-project small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--tf-text-meta);
   font-variant-numeric: tabular-nums;
   margin-left: auto;
 }
@@ -428,7 +428,7 @@
 .taskfold-project__empty-side,
 .taskfold-project__empty-column {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--tf-text-body);
   line-height: 1.5;
 }
 
@@ -550,7 +550,7 @@
   color: var(--text);
   cursor: pointer;
   display: flex;
-  font-size: 12.5px;
+  font-size: var(--tf-text-body);
   justify-content: space-between;
   min-height: var(--tf-control-height);
   padding: 6px 10px;
@@ -590,7 +590,7 @@
   color: var(--muted);
   cursor: pointer;
   display: inline-flex;
-  font-size: 12px;
+  font-size: var(--tf-text-body);
   height: 100%;
   min-height: 0;
   padding: 0 10px;
@@ -641,199 +641,14 @@
   justify-content: flex-end;
 }
 
-/* 总览页顶部 36px 紧凑流程向导条 */
-.taskfold-overview__workflow-bar {
-  align-items: center;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--tf-radius-card);
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--tf-space-2) var(--tf-space-3);
-  justify-content: space-between;
-  margin-bottom: 12px;
-  min-height: 36px;
-  padding: 4px 10px;
-}
+/* ---- 通用弹窗外框与表单 ---- */
 
-.taskfold-overview__workflow-bar-copy {
-  align-items: center;
-  display: flex;
-  flex: 1 1 240px;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  min-width: 0;
-}
-
-.taskfold-overview__workflow-bar-title {
-  align-items: center;
-  color: var(--text);
-  display: inline-flex;
-  font-size: var(--tf-text-body);
-  font-weight: 600;
-  gap: 6px;
-  margin: 0;
-  white-space: nowrap;
-}
-
-.taskfold-overview__workflow-bar-meta,
-.taskfold-overview__workflow-bar-desc {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.35;
-  margin: 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.taskfold-overview__workflow-bar-actions {
-  align-items: center;
-  display: inline-flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.taskfold-project__overview-grid {
-  display: grid;
-  gap: 10px;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-}
-
-.taskfold-project__overview-item {
-  background: var(--panel);
-  border: 1px solid color-mix(in srgb, var(--text) 10%, var(--border));
-  border-radius: var(--tf-radius-card);
-  box-shadow: var(--tf-shadow-card, var(--tf-shadow-sm));
-  cursor: pointer;
-  min-height: 150px;
-  padding: 14px;
-  transition:
-    border-color var(--tf-duration-fast) var(--tf-ease-out),
-    box-shadow var(--tf-duration-fast) var(--tf-ease-out),
-    transform var(--tf-duration-fast) var(--tf-ease-out);
-}
-
-.taskfold-project__overview-item:hover {
-  border-color: var(--accent);
-  box-shadow: var(--tf-shadow-card-hover, var(--tf-shadow-md));
-}
-
-.taskfold-project__overview-item:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.taskfold-project__overview-item.tf-is-archived {
-  opacity: 0.65;
-}
-
-.taskfold-project__overview-item-top {
-  color: var(--muted);
-  font-size: var(--tf-text-meta);
-}
-
-.taskfold-project__overview-item-id {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.taskfold-project__badge {
-  background: color-mix(in srgb, var(--warn) 18%, transparent);
-  border-radius: var(--tf-radius-pill);
-  color: var(--warn);
-  font-size: 10px;
-  font-weight: 600;
-  margin-left: auto;
-  padding: 2px 7px;
-}
-
-.taskfold-project__overview-item h2 {
-  font-size: var(--tf-text-title);
-  line-height: 1.3;
-  margin: 12px 0 5px;
-}
-
-.taskfold-project__overview-item p {
-  color: var(--muted);
-  display: -webkit-box;
-  font-size: 12px;
-  line-height: 1.45;
-  margin: 0;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.taskfold-project__overview-item footer {
-  color: var(--muted);
-  display: flex;
-  font-size: var(--tf-text-meta);
-  justify-content: space-between;
-  margin-top: var(--tf-space-5);
-}
-
-.taskfold-project__blank {
-  align-items: center;
-  color: var(--muted);
-  display: flex;
-  flex-direction: column;
-  gap: var(--tf-space-3);
-  justify-content: center;
-  min-height: 280px;
-  text-align: center;
-}
-
-/* ---- 设置页与回收站 ---- */
-
-.taskfold-project__settings-form {
-  display: grid;
-  gap: var(--tf-space-3);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  max-width: 880px;
-}
-
-.taskfold-project__settings-form label,
 .taskfold-project__modal-panel label {
   color: var(--muted);
   display: grid;
-  font-size: 12px;
+  font-size: var(--tf-text-meta);
   gap: 6px;
 }
-
-.taskfold-project__settings-form small {
-  color: var(--muted);
-  line-height: 1.4;
-}
-
-.taskfold-project__wide-field,
-.taskfold-project__form-actions {
-  grid-column: 1 / -1;
-}
-
-.taskfold-project__form-actions {
-  border-top: 1px solid var(--border);
-  padding-top: 14px;
-}
-
-.taskfold-project__trash {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--tf-space-2);
-  min-height: 0;
-}
-
-.taskfold-project__trash-actions {
-  display: flex;
-  gap: 6px;
-  justify-content: flex-end;
-  white-space: nowrap;
-}
-
-/* ---- 通用弹窗外框与表单 ---- */
 
 .taskfold-project__move-card-title {
   color: var(--text);
@@ -863,7 +678,7 @@
 
 .taskfold-project__modal-panel h2,
 .taskfold-project__detail-panel h2 {
-  font-size: 17px;
+  font-size: var(--tf-text-title);
   margin: 0;
 }
 
@@ -891,7 +706,7 @@
 
 .taskfold-project__project-mode legend {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--tf-text-meta);
   margin-bottom: 2px;
   padding: 0;
 }
@@ -1034,12 +849,10 @@
     flex-basis: 100%;
   }
 
-  .taskfold-project__settings-form,
   .taskfold-project__modal-grid {
     grid-template-columns: 1fr;
   }
 
-  .taskfold-project__settings-form .taskfold-project__wide-field,
   .taskfold-project__form-actions {
     grid-column: auto;
   }

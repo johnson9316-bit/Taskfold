@@ -95,7 +95,7 @@ export function renderQuestionsSection(controller: TaskfoldProjectViewController
                       ?disabled=${locked}
                     ></textarea>
                     <button
-                      class="tf-btn"
+                      class="tf-btn tf-btn--ghost tf-btn--sm"
                       type="button"
                       data-taskfold-action="withdraw-question"
                       ?disabled=${locked}
@@ -104,7 +104,7 @@ export function renderQuestionsSection(controller: TaskfoldProjectViewController
                   </div>
                 `,
               )}
-              <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${locked}>${t("taskfoldProject.questions.submit")}</button>
+              <button class="tf-btn tf-btn--primary tf-btn--sm" type="submit" ?disabled=${locked}>${t("taskfoldProject.questions.submit")}</button>
             </form>
           `
         : nothing}
@@ -152,7 +152,7 @@ export function renderApproveCompletion(
   return html`
     <div class="taskfold-project__approve">
       <button
-        class="tf-btn tf-btn--primary"
+        class="tf-btn tf-btn--primary tf-btn--sm"
         type="button"
         data-taskfold-action="approve-completion"
         ?disabled=${locked}

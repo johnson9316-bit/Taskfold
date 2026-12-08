@@ -1,4 +1,5 @@
 import { LitElement, html, nothing, svg } from "lit";
+import { t } from "../../i18n/index.ts";
 import { styleProperties } from "../../lib/style-properties.ts";
 import { layoutFlowGraph, type FlowLayoutResult } from "./graph-layout.ts";
 import type { GraphModel, GraphNode, GraphRelation } from "./graph-model.ts";
@@ -42,11 +43,12 @@ export class TaskfoldGraphCanvas extends LitElement {
   static properties = {
     model: { attribute: false },
     editable: { attribute: false },
+    selectedId: { attribute: false },
   };
 
   declare model: GraphModel | null;
   declare editable: boolean;
-  private selectedId = "";
+  declare selectedId: string;
   private dropTargetId = "";
 
   private readonly markerPrefix = `tf-flow-${++nextCanvasId}`;
@@ -184,6 +186,7 @@ export class TaskfoldGraphCanvas extends LitElement {
         "tf-is-selected",
       );
     }
+    this.requestUpdate();
   }
 
   private markDropTarget(id: string): void {
@@ -281,7 +284,7 @@ export class TaskfoldGraphCanvas extends LitElement {
     const nodes = this.model?.nodes ?? [];
 
     return html`
-      <div class="taskfold-project__graph-canvas" role="img" aria-label="Taskfold graph">
+      <div class="taskfold-project__graph-canvas" role="img" aria-label=${t("taskfoldProject.graphCanvasLabel")}>
         <div
           class="taskfold-project__graph-stage"
           ${styleProperties({
@@ -337,7 +340,7 @@ export class TaskfoldGraphCanvas extends LitElement {
             const pos = layout.positions.get(node.id);
             if (!pos) return nothing;
             const meta = nodeMeta(node);
-            const selected = node.id === this.selectedId;
+            const selected = Boolean(this.selectedId) && node.id === this.selectedId;
             const dropTarget = node.id === this.dropTargetId;
             return html`
               <div

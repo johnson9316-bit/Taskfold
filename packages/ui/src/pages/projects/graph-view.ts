@@ -137,7 +137,7 @@ export function renderGraph(controller: TaskfoldProjectViewController) {
               }}
             ></taskfold-graph-mind-canvas>` : html`
             <taskfold-graph-canvas
-              .model=${model} .editable=${false}
+              .model=${model} .editable=${false} .selectedId=${state.graphSelectedId ?? ""}
               @graph-select=${onSelect} @graph-error=${onError} @graph-open=${onOpen} @graph-drop=${onDrop}
             ></taskfold-graph-canvas>`}
         </div>
@@ -146,14 +146,20 @@ export function renderGraph(controller: TaskfoldProjectViewController) {
           <strong>${selected?.title ?? t("taskfoldProject.graphSelectNode")}</strong>
           ${selectedCard ? html`<small>${statusLabel(displayStatusId(selectedCard, statusRegistryOf(project)), statusRegistryOf(project), t)} · ${t(`taskfoldProject.priorityValue.${selectedCard.priority}`)} · ${selected?.childCount ?? 0}</small>` : nothing}
           <div class="taskfold-project__graph-inspector-actions">
-            ${selectedCard ? html`<button type="button" @click=${() => controller.openModal({ kind: "card-detail", cardId: selectedCard.id })}>${t("taskfoldProject.graphOpenCard")}</button>` : nothing}
-            <button type="button" ?disabled=${!controller.connected || Boolean(project.board.archivedAt)} @click=${createAtSelection}>${t("taskfoldProject.newCard")}</button>
+            ${selectedCard
+              ? html`
+                  <button type="button" class="tf-btn tf-btn--primary tf-btn--sm" @click=${() => controller.openModal({ kind: "card-detail", cardId: selectedCard.id })}>${t("taskfoldProject.graphOpenCard")}</button>
+                  <button type="button" class="tf-btn tf-btn--sm" ?disabled=${!controller.connected || Boolean(project.board.archivedAt)} @click=${createAtSelection}>${t("taskfoldProject.newCard")}</button>
+                `
+              : html`
+                  <button type="button" class="tf-btn tf-btn--primary tf-btn--sm" ?disabled=${!controller.connected || Boolean(project.board.archivedAt)} @click=${createAtSelection}>${t("taskfoldProject.newCard")}</button>
+                `}
             ${selected?.id.startsWith("milestone:") && selected.id !== "milestone:none" ? html`
-              <button type="button" ?disabled=${!controller.connected || Boolean(project.board.archivedAt)}
+              <button type="button" class="tf-btn tf-btn--sm" ?disabled=${!controller.connected || Boolean(project.board.archivedAt)}
                 @click=${() => controller.openModal({ kind: "milestone" })}>${t("taskfoldProject.newMilestone")}</button>` : nothing}
-            <button type="button" ?disabled=${!controller.connected || Boolean(project.board.archivedAt)}
+            <button type="button" class="tf-btn tf-btn--sm" ?disabled=${!controller.connected || Boolean(project.board.archivedAt)}
               @click=${() => controller.openModal({ kind: "card", cardKind: "requirement" })}>${t("taskfoldProject.newRequirement")}</button>
-            ${selected ? html`<button type="button" @click=${(event: Event) => canvas(event)?.focusNode(selected.id)}>${t("taskfoldProject.graphFocusNode")}</button>` : nothing}
+            ${selected ? html`<button type="button" class="tf-btn tf-btn--sm" @click=${(event: Event) => canvas(event)?.focusNode(selected.id)}>${t("taskfoldProject.graphFocusNode")}</button>` : nothing}
           </div>
           ${state.graphMode === "flow" && selectedCard ? html`
             <div class="taskfold-project__graph-relation-editor">
@@ -168,13 +174,15 @@ export function renderGraph(controller: TaskfoldProjectViewController) {
                 @change=${(event: Event) => { state.graphLinkType = (event.currentTarget as HTMLSelectElement).value as typeof state.graphLinkType; controller.requestUpdate(); }}>
                 ${relationTypes.map((relation) => html`<option value=${relation} ?selected=${state.graphLinkType === relation}>${t(`taskfoldProject.graphRelation_${relation}`)}</option>`)}
               </select>
-              <button type="button" ?disabled=${!state.graphLinkTargetId || !controller.connected || Boolean(project.board.archivedAt)}
+              <button type="button" class="tf-btn tf-btn--sm" ?disabled=${!state.graphLinkTargetId || !controller.connected || Boolean(project.board.archivedAt)}
                 @click=${() => controller.createGraphRelation(selectedCard.id, state.graphLinkTargetId, state.graphLinkType)}>${t("taskfoldProject.graphAddRelation")}</button>
               <div class="taskfold-project__graph-relation-list">
                 ${currentEdges.filter((edge) => edge.source === selectedCard.id || edge.target === selectedCard.id).map((edge) => html`
-                  <div><span>${t(`taskfoldProject.graphRelation_${edge.relation}`)}: ${model.nodes.find((node) => node.id === edge.source)?.title} → ${model.nodes.find((node) => node.id === edge.target)?.title}</span>
-                    <button type="button" ?disabled=${!controller.connected || Boolean(project.board.archivedAt)}
-                      @click=${() => controller.deleteGraphRelation(edge.source, edge.target, edge.relation as Exclude<GraphRelation, "contains">)}>${t("taskfoldProject.graphRemoveRelation")}</button></div>`)}
+                  <div class="taskfold-project__graph-relation-item">
+                    <span>${t(`taskfoldProject.graphRelation_${edge.relation}`)}: ${model.nodes.find((node) => node.id === edge.source)?.title} → ${model.nodes.find((node) => node.id === edge.target)?.title}</span>
+                    <button type="button" class="tf-btn tf-btn--xs tf-btn--ghost taskfold-project__graph-relation-remove" ?disabled=${!controller.connected || Boolean(project.board.archivedAt)}
+                      @click=${() => controller.deleteGraphRelation(edge.source, edge.target, edge.relation as Exclude<GraphRelation, "contains">)}>${t("taskfoldProject.graphRemoveRelation")}</button>
+                  </div>`)}
               </div>
             </div>` : nothing}
         </aside>

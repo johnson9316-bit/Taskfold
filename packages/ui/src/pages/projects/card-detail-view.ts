@@ -221,14 +221,14 @@ function renderCardFlow(controller: TaskfoldProjectViewController, card: Taskfol
         ? html`
             <div class="taskfold-project__flow-actions">
               ${phase === "blocked"
-                ? html`<button class="tf-btn" type="button" @click=${() => controller.unblockCard(card.id)}>${t("taskfoldProject.flow.unblock")}</button>`
+                ? html`<button class="tf-btn tf-btn--sm" type="button" @click=${() => controller.unblockCard(card.id)}>${t("taskfoldProject.flow.unblock")}</button>`
                 : nothing}
               ${canPromote
-                ? html`<button class="tf-btn" type="button" title=${t("taskfoldProject.flow.promoteHelp")}
+                ? html`<button class="tf-btn tf-btn--sm" type="button" title=${t("taskfoldProject.flow.promoteHelp")}
                     @click=${() => controller.promoteCard(card.id)}>${t("taskfoldProject.flow.promote")}</button>`
                 : nothing}
               ${phase !== "blocked" && !finished && !controller.state.cardBlockFormOpen
-                ? html`<button class="tf-btn" type="button" @click=${() => {
+                ? html`<button class="tf-btn tf-btn--sm" type="button" @click=${() => {
                     controller.state.cardBlockFormOpen = true;
                     controller.requestUpdate();
                   }}>${t("taskfoldProject.flow.block")}</button>`
@@ -246,8 +246,8 @@ function renderCardFlow(controller: TaskfoldProjectViewController, card: Taskfol
                     <input name="reason" type="text" maxlength="400" placeholder=${t("taskfoldProject.flow.blockReason")}
                       aria-label=${t("taskfoldProject.flow.blockReason")} />
                     <div class="taskfold-project__inline-actions">
-                      <button class="tf-btn" type="submit">${t("taskfoldProject.flow.blockConfirm")}</button>
-                      <button class="tf-btn" type="button" @click=${() => {
+                      <button class="tf-btn tf-btn--primary tf-btn--sm" type="submit">${t("taskfoldProject.flow.blockConfirm")}</button>
+                      <button class="tf-btn tf-btn--ghost tf-btn--sm" type="button" @click=${() => {
                         controller.state.cardBlockFormOpen = false;
                         controller.requestUpdate();
                       }}>${t("taskfoldProject.common.cancel")}</button>
@@ -385,7 +385,7 @@ function renderCardActivity(
                             })}
                       </small>`
                     : html`<span></span>`}
-                  <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${locked || overLimit}>
+                  <button class="tf-btn tf-btn--primary tf-btn--sm" type="submit" ?disabled=${locked || overLimit}>
                     ${t("taskfoldProject.addComment")}
                   </button>
                 </div>
@@ -583,7 +583,7 @@ function renderCardRelationsSection(
                     html`<option value=${candidate.id}>${candidate.displayId ? `${candidate.displayId} · ` : ""}${candidate.title}</option>`,
                 )}
               </select>
-              <button class="tf-btn" type="submit">${t("taskfoldProject.graphAddRelation")}</button>
+              <button class="tf-btn tf-btn--primary tf-btn--sm" type="submit">${t("taskfoldProject.graphAddRelation")}</button>
             </form>
           `
         : nothing}
@@ -797,11 +797,11 @@ function renderCardEditForm(controller: TaskfoldProjectViewController, draft: Ta
         ? html`<div class="tf-callout tf-danger" role="alert">${state.cardDraftError}</div>`
         : nothing}
       <div class="taskfold-project__inline-actions">
-        <button class="tf-btn" type="button" @click=${controller.cancelCardEdit}>
-          ${t("taskfoldProject.common.cancel")}
-        </button>
-        <button class="tf-btn tf-btn--primary" type="submit" ?disabled=${state.busy}>
+        <button class="tf-btn tf-btn--primary tf-btn--sm" type="submit" ?disabled=${state.busy}>
           ${t("taskfoldProject.saveCard")}
+        </button>
+        <button class="tf-btn tf-btn--ghost tf-btn--sm" type="button" @click=${controller.cancelCardEdit}>
+          ${t("taskfoldProject.common.cancel")}
         </button>
       </div>
     </form>
@@ -909,7 +909,7 @@ function renderDetailTitle(
             @mousedown=${(event: MouseEvent) => event.preventDefault()}
           >${t("taskfoldProject.save")}</button>
           <button
-            class="tf-btn tf-btn--xs"
+            class="tf-btn tf-btn--xs tf-btn--ghost"
             type="button"
             aria-label=${t("taskfoldProject.common.cancel")}
             @mousedown=${(event: MouseEvent) => event.preventDefault()}
@@ -1321,7 +1321,7 @@ export function renderCardDetail(controller: TaskfoldProjectViewController, card
                           ${controller.cardEditingEnabled
                             ? html`
                                 <button
-                                  class="tf-btn"
+                                  class="tf-btn tf-btn--sm"
                                   type="button"
                                   data-taskfold-action="edit-card"
                                   ?disabled=${locked}
@@ -1350,7 +1350,7 @@ export function renderCardDetail(controller: TaskfoldProjectViewController, card
                                 };
                                 return html`
                                   <button
-                                    class="tf-btn ${canDispatch ? "tf-btn--primary" : ""}"
+                                    class="tf-btn tf-btn--sm ${canDispatch ? "tf-btn--primary" : ""}"
                                     type="button"
                                     data-taskfold-action=${canDispatch ? "agent-dispatch" : "agent-copy-prompt"}
                                     ?disabled=${state.agentActionBusy || !controller.connected || (canDispatch && locked)}
@@ -1365,7 +1365,7 @@ export function renderCardDetail(controller: TaskfoldProjectViewController, card
                                   ${canDispatch
                                     ? html`
                                         <button
-                                          class="tf-btn"
+                                          class="tf-btn tf-btn--sm"
                                           type="button"
                                           data-taskfold-action="agent-dispatch-new"
                                           ?disabled=${state.agentActionBusy || !controller.connected || locked}
@@ -1379,7 +1379,7 @@ export function renderCardDetail(controller: TaskfoldProjectViewController, card
                           ${hasBridge && canAttach
                             ? html`
                                 <button
-                                  class="tf-btn"
+                                  class="tf-btn tf-btn--ghost tf-btn--sm"
                                   type="button"
                                   data-taskfold-action="agent-attach-context"
                                   ?disabled=${state.agentActionBusy || !controller.connected}
@@ -1390,7 +1390,7 @@ export function renderCardDetail(controller: TaskfoldProjectViewController, card
                           ${controller.openCardFileEnabled
                             ? html`
                                 <button
-                                  class="tf-btn"
+                                  class="tf-btn tf-btn--ghost tf-btn--sm"
                                   type="button"
                                   data-taskfold-action="open-card-file"
                                   @click=${() => controller.openCardFile(card.id)}
@@ -1400,7 +1400,7 @@ export function renderCardDetail(controller: TaskfoldProjectViewController, card
                           ${requirement
                             ? html`
                                 <button
-                                  class="tf-btn"
+                                  class="tf-btn tf-btn--ghost tf-btn--sm"
                                   type="button"
                                   data-taskfold-action="focus-requirement"
                                   @click=${() => controller.focusRequirement(card.id)}
@@ -1566,7 +1566,7 @@ export function renderCardDetail(controller: TaskfoldProjectViewController, card
               ${boardId(card) !== project.board.id
                 ? html`
                     <button
-                      class="tf-btn"
+                      class="tf-btn tf-btn--sm"
                       type="button"
                       @click=${() => {
                         controller.closeModal();
@@ -1580,7 +1580,7 @@ export function renderCardDetail(controller: TaskfoldProjectViewController, card
               ${archived
                 ? html`
                     <button
-                      class="tf-btn tf-btn--primary"
+                      class="tf-btn tf-btn--primary tf-btn--sm"
                       type="button"
                       ?disabled=${state.busy || projectArchived}
                       @click=${() => controller.archiveCard(card.id, false)}

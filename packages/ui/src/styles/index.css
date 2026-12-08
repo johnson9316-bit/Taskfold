@@ -3,6 +3,8 @@
  */
 @import "./tokens-and-primitives.css";
 @import "./shell-and-overview.css";
+@import "./overview.css";
 @import "./board-and-list.css";
 @import "./graph-and-mindmap.css";
 @import "./documents-and-markdown.css";
+@import "./settings-and-trash.css";

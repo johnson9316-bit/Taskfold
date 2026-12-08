@@ -1,8 +1,17 @@
 // @vitest-environment jsdom
+import { render } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TaskfoldProjectView } from "@taskfold/core/contract/index.js";
+import { UNCONFIGURED_TASKFOLD_STATUSES } from "@taskfold/core/status-registry.js";
+import { i18n } from "../packages/ui/src/i18n/index.ts";
+import { renderGraph } from "../packages/ui/src/pages/projects/graph-view.ts";
 import type { GraphModel } from "../packages/ui/src/pages/projects/graph-model.ts";
 import { TaskfoldGraphCanvas } from "../packages/ui/src/pages/projects/graph-canvas.ts";
 import { TaskfoldGraphMindCanvas } from "../packages/ui/src/pages/projects/graph-mind-canvas.ts";
+import {
+  createTaskfoldProjectUiState,
+  type TaskfoldProjectViewController,
+} from "../packages/ui/src/pages/projects/project-view-types.ts";
 
 class ResizeObserverStub {
   observe() {}
@@ -18,9 +27,10 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(520);
 });
 
-afterEach(() => {
+afterEach(async () => {
   document.body.innerHTML = "";
   vi.restoreAllMocks();
+  await i18n.setLocale("en", { persist: false });
   if (originalElementsFromPoint === undefined) {
     delete (document as unknown as { elementsFromPoint?: unknown }).elementsFromPoint;
   } else {
@@ -486,5 +496,247 @@ describe("TaskfoldGraphMindCanvas", () => {
     await el.updateComplete;
     expect(Number(stage.style.getPropertyValue("--tf-scale"))).toBeCloseTo(scaleAfterLevelChange * 0.5, 2);
     expect(el.querySelector<HTMLElement>('.taskfold-project__mind-card[data-id="c1"]')?.style.getPropertyValue("--tf-h")).toBe("26px");
+  });
+
+  it("localizes graph canvas aria-label, removes inline hex branch colors, and applies inspector button hierarchy", async () => {
+    const flowEl = document.createElement("taskfold-graph-canvas") as TaskfoldGraphCanvas;
+    flowEl.model = sampleFlowModel();
+    document.body.append(flowEl);
+    await flowEl.updateComplete;
+    expect(flowEl.querySelector(".taskfold-project__graph-canvas")?.getAttribute("aria-label")).toBe("Taskfold graph");
+
+    await i18n.setLocale("zh-CN", { persist: false });
+    flowEl.requestUpdate();
+    await flowEl.updateComplete;
+    expect(flowEl.querySelector(".taskfold-project__graph-canvas")?.getAttribute("aria-label")).toBe(
+      "Taskfold 关系图谱",
+    );
+
+    // External selectedId prop syncs .tf-is-selected onto matching flow node
+    flowEl.selectedId = "c1";
+    await flowEl.updateComplete;
+    expect(
+      flowEl.querySelector('.taskfold-project__flow-node[data-id="c1"]')?.classList.contains("tf-is-selected"),
+    ).toBe(true);
+    expect(
+      flowEl.querySelector('.taskfold-project__flow-node[data-id="c2"]')?.classList.contains("tf-is-selected"),
+    ).toBe(false);
+    flowEl.selectedId = "c2";
+    await flowEl.updateComplete;
+    expect(
+      flowEl.querySelector('.taskfold-project__flow-node[data-id="c1"]')?.classList.contains("tf-is-selected"),
+    ).toBe(false);
+    expect(
+      flowEl.querySelector('.taskfold-project__flow-node[data-id="c2"]')?.classList.contains("tf-is-selected"),
+    ).toBe(true);
+
+    const mindEl = document.createElement("taskfold-graph-mind-canvas") as TaskfoldGraphMindCanvas;
+    mindEl.categoryOf = (status) => (status === "done" ? "completed" : "unstarted");
+    mindEl.model = sampleMindModel();
+    document.body.append(mindEl);
+    await mindEl.updateComplete;
+    const m1Card = mindEl.querySelector<HTMLElement>('.taskfold-project__mind-card[data-id="milestone:m1"]')!;
+    expect(m1Card.classList.contains("tf-branch-0")).toBe(true);
+    expect(m1Card.style.getPropertyValue("--tf-branch")).toBe("");
+
+    await i18n.setLocale("en", { persist: false });
+    const state = createTaskfoldProjectUiState();
+    state.screen = "graph";
+    state.graphMode = "flow";
+    const project: TaskfoldProjectView = {
+      board: {
+        id: "b1",
+        name: "Graph Project",
+        position: 1000,
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+      milestones: [],
+      cards: [
+        {
+          id: "c1",
+          title: "Card One",
+          status: "todo",
+          priority: "high",
+          labels: [],
+          position: 1000,
+          createdAt: 1000,
+          updatedAt: 1000,
+          revision: 1,
+          metadata: {
+            links: [{ id: "l1", type: "blocks", targetCardId: "c2", createdAt: 1000 }],
+          },
+        },
+        {
+          id: "c2",
+          title: "Card Two",
+          status: "todo",
+          priority: "normal",
+          labels: [],
+          position: 2000,
+          createdAt: 1000,
+          updatedAt: 1000,
+          revision: 1,
+        },
+      ],
+      statuses: [...UNCONFIGURED_TASKFOLD_STATUSES],
+    };
+    state.project = project;
+    state.selectedProjectId = "b1";
+
+    const controller = {
+      state,
+      connected: true,
+      executionEnabled: false,
+      cardEditingEnabled: true,
+      projectManagementEnabled: true,
+      documentsEnabled: true,
+      openCardFileEnabled: false,
+      cardFlowEnabled: true,
+      locale: "en",
+      requestUpdate: vi.fn(),
+      refresh: vi.fn(),
+      setLocale: vi.fn(),
+      selectProject: vi.fn(),
+      setScreen: vi.fn(),
+      openModal: vi.fn(),
+      closeModal: vi.fn(),
+      createProject: vi.fn(),
+      updateProject: vi.fn(),
+      archiveProject: vi.fn(),
+      createCard: vi.fn(),
+      cardImages: { upload: vi.fn(), stage: vi.fn(), resolve: vi.fn(), isPending: () => false },
+      updateCardStatus: vi.fn(),
+      updateCardAgent: vi.fn(),
+      updateCardPriority: vi.fn(),
+      updateCardTitle: vi.fn(),
+      updateCardLabels: vi.fn(),
+      addCardComment: vi.fn(),
+      blockCard: vi.fn(),
+      unblockCard: vi.fn(),
+      promoteCard: vi.fn(),
+      duplicateCard: vi.fn(),
+      deleteCard: vi.fn(),
+      archiveCard: vi.fn(),
+      moveCardMilestone: vi.fn(),
+      moveCardRequirement: vi.fn(),
+      focusRequirement: vi.fn(),
+      clearRequirementFocus: vi.fn(),
+      saveBoardView: vi.fn(),
+      deleteBoardView: vi.fn(),
+      moveCardProject: vi.fn(),
+      updateBoardView: vi.fn(),
+      setGraphMode: vi.fn(),
+      setGraphZoom: vi.fn(),
+      createGraphRelation: vi.fn(),
+      deleteGraphRelation: vi.fn(),
+      selectMoveCardProjectTarget: vi.fn(),
+      reorderProjects: vi.fn(),
+      reorderMilestones: vi.fn(),
+      reorderDocuments: vi.fn(),
+      openDocument: vi.fn(),
+      refreshDocument: vi.fn(),
+      startDocumentEdit: vi.fn(),
+      previewDocumentDraft: vi.fn(),
+      cancelDocumentEdit: vi.fn(),
+      saveDocumentContent: vi.fn(),
+      documentImages: { upload: vi.fn(), resolve: vi.fn() },
+      saveMilestone: vi.fn(),
+      completeMilestone: vi.fn(),
+      archiveMilestone: vi.fn(),
+      saveDocument: vi.fn(),
+      hideDocument: vi.fn(),
+      deleteDocument: vi.fn(),
+      updateCardDelivery: vi.fn(),
+      beginDeliveryEdit: vi.fn(),
+      startCardEdit: vi.fn(),
+      cancelCardEdit: vi.fn(),
+      requestCancelCardEdit: vi.fn(),
+      saveCardEdit: vi.fn(),
+      openCardFile: vi.fn(),
+      prepareCardExecution: vi.fn(),
+      startCardExecution: vi.fn(),
+      refreshCardExecution: vi.fn(),
+      steerCardExecution: vi.fn(),
+      abortCardExecution: vi.fn(),
+      createSourceReference: vi.fn(),
+      updateSourceReference: vi.fn(),
+      deleteSourceReference: vi.fn(),
+      reorderSourceReferences: vi.fn(),
+      addProof: vi.fn(),
+      deleteProof: vi.fn(),
+      addArtifact: vi.fn(),
+      deleteArtifact: vi.fn(),
+      answerQuestions: vi.fn(),
+      withdrawQuestion: vi.fn(),
+      dispatchCardToAgent: vi.fn(),
+      dispatchFeatureToAgent: vi.fn(),
+      dispatchFrontierToAgent: vi.fn(),
+      refreshWorkflowEnv: vi.fn(),
+      selectWorkflowRoute: vi.fn(),
+      selectWorkflowNode: vi.fn(),
+      dispatchSkillToAgent: vi.fn(),
+      openScratchFeatureDoc: vi.fn(),
+      attachCardContext: vi.fn(),
+      copyConversationLink: vi.fn(),
+    } as unknown as TaskfoldProjectViewController;
+
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    // No selection: "New card" is the sole primary CTA
+    render(renderGraph(controller), host);
+    const inspector = host.querySelector(".taskfold-project__graph-inspector")!;
+    const initialNewCardBtn = inspector.querySelector("button.tf-btn--primary");
+    expect(inspector.querySelectorAll("button.tf-btn--primary")).toHaveLength(1);
+    expect(initialNewCardBtn?.textContent?.trim()).toBe("New card");
+
+    // Selected card c1: "Open card" becomes sole primary CTA in an isolated template branch (no reused button transition),
+    // flow canvas receives .selectedId so node c1 displays .tf-is-selected, secondary/add-relation use tf-btn--sm,
+    // and remove uses compact ghost
+    state.graphSelectedId = "c1";
+    render(renderGraph(controller), host);
+    const canvasEl = host.querySelector("taskfold-graph-canvas") as TaskfoldGraphCanvas;
+    await canvasEl.updateComplete;
+    expect(canvasEl.selectedId).toBe("c1");
+    expect(
+      canvasEl.querySelector('.taskfold-project__flow-node[data-id="c1"]')?.classList.contains("tf-is-selected"),
+    ).toBe(true);
+
+    const primaryAfterSelect = inspector.querySelectorAll("button.tf-btn--primary");
+    expect(primaryAfterSelect).toHaveLength(1);
+    expect(primaryAfterSelect[0]?.textContent?.trim()).toBe("Open card");
+    expect(primaryAfterSelect[0]?.classList.contains("tf-btn--sm")).toBe(true);
+    expect(primaryAfterSelect[0]).not.toBe(initialNewCardBtn);
+
+    const secondaryNewCardBtn = [...inspector.querySelectorAll<HTMLButtonElement>(".taskfold-project__graph-inspector-actions button")].find(
+      (btn) => btn.textContent?.trim() === "New card",
+    );
+    expect(secondaryNewCardBtn).not.toBeUndefined();
+    expect(secondaryNewCardBtn).not.toBe(initialNewCardBtn);
+    expect(secondaryNewCardBtn?.classList.contains("tf-btn--primary")).toBe(false);
+
+    const actionButtons = [...inspector.querySelectorAll<HTMLButtonElement>(".taskfold-project__graph-inspector-actions button")];
+    expect(actionButtons.every((btn) => btn.classList.contains("tf-btn") && btn.classList.contains("tf-btn--sm"))).toBe(true);
+
+    // Clearing selection reverts cleanly to a single primary "New card" button
+    state.graphSelectedId = "";
+    render(renderGraph(controller), host);
+    await canvasEl.updateComplete;
+    expect(canvasEl.querySelector('.taskfold-project__flow-node.tf-is-selected')).toBeNull();
+    expect(inspector.querySelectorAll("button.tf-btn--primary")).toHaveLength(1);
+    expect(inspector.querySelector("button.tf-btn--primary")?.textContent?.trim()).toBe("New card");
+
+    // Re-select c1 for relation remove check
+    state.graphSelectedId = "c1";
+    render(renderGraph(controller), host);
+
+    const removeBtn = inspector.querySelector<HTMLButtonElement>(
+      ".taskfold-project__graph-relation-list .taskfold-project__graph-relation-remove",
+    )!;
+    expect(removeBtn.classList.contains("tf-btn--xs")).toBe(true);
+    expect(removeBtn.classList.contains("tf-btn--ghost")).toBe(true);
+    removeBtn.click();
+    expect(controller.deleteGraphRelation).toHaveBeenCalledWith("c1", "c2", "blocks");
   });
 });

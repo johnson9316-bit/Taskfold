@@ -71,6 +71,7 @@ function makeDetailController(
     cardSessionsByCardId?: TaskfoldProjectViewController["state"]["cardSessionsByCardId"];
     cardEditingEnabled?: boolean;
     cardFlowEnabled?: boolean;
+    openCardFileEnabled?: boolean;
   } = {},
 ) {
   const state = createTaskfoldProjectUiState();
@@ -104,7 +105,7 @@ function makeDetailController(
     cardEditingEnabled: options.cardEditingEnabled ?? true,
     projectManagementEnabled: false,
     documentsEnabled: false,
-    openCardFileEnabled: false,
+    openCardFileEnabled: options.openCardFileEnabled ?? false,
     cardFlowEnabled: options.cardFlowEnabled ?? false,
     ...(options.agentBridgeCapabilities ? { agentBridgeCapabilities: options.agentBridgeCapabilities } : {}),
     locale: "en" as const,
@@ -1124,5 +1125,125 @@ describe("<taskfold-app> card detail host interactions", () => {
     expect(notesEl.textContent).not.toContain("https://example.com");
     expect(notesEl.title.length).toBeLessThanOrEqual(160);
     expect(notesEl.title).not.toContain("## ");
+  });
+
+  it("enforces button hierarchy across detail toolbar and inline forms, and keeps activity sub-tabs segmented", async () => {
+    const task = makeCard("t-btn", {
+      title: "Task hierarchy",
+      delivery: {
+        objective: "Ship",
+        implementationState: "in_progress",
+        updatedAt: 1,
+      },
+      metadata: {
+        automation: { boardId: "alpha" },
+        questions: [{ id: "q1", text: "Need review?", status: "open", askedAt: 100 }],
+      },
+    });
+    const req = makeCard("req-btn", { kind: "requirement", title: "Req hierarchy" });
+    const project = makeProject([task, req]);
+
+    const taskView = makeDetailController(project, task.id, {
+      agentBridgeCapabilities: { canDispatchSession: true, canUpdateContext: true },
+      openCardFileEnabled: true,
+      cardFlowEnabled: true,
+    });
+    const toolbar = taskView.container.querySelector(".taskfold-project__detail-toolbar")!;
+    expect(toolbar.querySelectorAll(".tf-btn--primary")).toHaveLength(1);
+    const dispatchBtn = toolbar.querySelector('[data-taskfold-action="agent-dispatch"]')!;
+    expect(dispatchBtn.classList.contains("tf-btn--primary")).toBe(true);
+    expect(dispatchBtn.classList.contains("tf-btn--sm")).toBe(true);
+
+    for (const action of ["edit-card", "agent-dispatch-new"]) {
+      const btn = toolbar.querySelector(`[data-taskfold-action="${action}"]`)!;
+      expect(btn.classList.contains("tf-btn--sm")).toBe(true);
+      expect(btn.classList.contains("tf-btn--primary")).toBe(false);
+      expect(btn.classList.contains("tf-btn--ghost")).toBe(false);
+    }
+    for (const action of ["agent-attach-context", "open-card-file"]) {
+      const btn = toolbar.querySelector(`[data-taskfold-action="${action}"]`)!;
+      expect(btn.classList.contains("tf-btn--ghost")).toBe(true);
+      expect(btn.classList.contains("tf-btn--sm")).toBe(true);
+    }
+
+    // Requirement card keeps focus-requirement as restrained ghost+sm.
+    const reqView = makeDetailController(project, req.id);
+    const focusBtn = reqView.container.querySelector('[data-taskfold-action="focus-requirement"]')!;
+    expect(focusBtn.classList.contains("tf-btn--ghost")).toBe(true);
+    expect(focusBtn.classList.contains("tf-btn--sm")).toBe(true);
+
+    // Block form uses primary+sm submit + ghost+sm cancel.
+    const blockTrigger = [...taskView.container.querySelectorAll<HTMLButtonElement>(".taskfold-project__flow button")].find(
+      (btn) => btn.textContent?.includes("Mark blocked"),
+    )!;
+    expect(blockTrigger.classList.contains("tf-btn--sm")).toBe(true);
+    blockTrigger.click();
+    const blockForm = taskView.container.querySelector(".taskfold-project__flow-block-form")!;
+    expect(blockForm.querySelector('button[type="submit"]')?.classList.contains("tf-btn--primary")).toBe(true);
+    expect(blockForm.querySelector('button[type="submit"]')?.classList.contains("tf-btn--sm")).toBe(true);
+    expect(blockForm.querySelector('button[type="button"]')?.classList.contains("tf-btn--ghost")).toBe(true);
+    expect(blockForm.querySelector('button[type="button"]')?.classList.contains("tf-btn--sm")).toBe(true);
+
+    // Questions section: withdraw uses ghost+sm, submit uses primary+sm.
+    expect(
+      taskView.container.querySelector('[data-taskfold-action="withdraw-question"]')?.classList.contains("tf-btn--ghost"),
+    ).toBe(true);
+    expect(
+      taskView.container.querySelector('[data-taskfold-form="answer-questions"] button[type="submit"]')?.classList.contains(
+        "tf-btn--primary",
+      ),
+    ).toBe(true);
+
+    // Execution tab inline forms use primary+sm submit + ghost+sm cancel, and restrained + Add triggers.
+    taskView.container.querySelector<HTMLButtonElement>('[data-detail-tab="execution"]')!.click();
+    const execPanel = taskView.container.querySelector('[data-detail-tabpanel="execution"]')!;
+    const editDeliveryBtn = [...execPanel.querySelectorAll<HTMLButtonElement>(".taskfold-project__delivery-summary button")].find(
+      (btn) => btn.textContent?.includes("Edit delivery facts"),
+    )!;
+    editDeliveryBtn.click();
+    const deliveryForm = execPanel.querySelector(".taskfold-project__delivery-form")!;
+    expect(deliveryForm.querySelector('button[type="submit"]')?.classList.contains("tf-btn--primary")).toBe(true);
+    expect(deliveryForm.querySelector('button[type="submit"]')?.classList.contains("tf-btn--sm")).toBe(true);
+    expect(deliveryForm.querySelector('button[type="button"]')?.classList.contains("tf-btn--ghost")).toBe(true);
+
+    const addSourceTrigger = [...execPanel.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
+      btn.textContent?.includes("Add source reference"),
+    )!;
+    expect(addSourceTrigger.classList.contains("tf-btn--ghost")).toBe(true);
+    expect(addSourceTrigger.classList.contains("tf-btn--sm")).toBe(true);
+
+    // Activity sub-tabs retain role="tablist", role="tab", and .is-active switching.
+    taskView.container.querySelector<HTMLButtonElement>('[data-detail-tab="activity"]')!.click();
+    const subTablist = taskView.container.querySelector(".taskfold-project__activity-tabs")!;
+    expect(subTablist.getAttribute("role")).toBe("tablist");
+    const subTabs = [...subTablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    expect(subTabs).toHaveLength(2);
+    expect(subTabs[0]?.classList.contains("is-active")).toBe(true);
+    subTabs[1]!.click();
+    expect(subTabs[1]?.classList.contains("is-active")).toBe(true);
+    expect(subTabs[0]?.classList.contains("is-active")).toBe(false);
+  });
+
+  it("keeps taskfold-card-detail.css within 3 font-size tiers and free of raw colors or banned selectors", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const css = fs.readFileSync(
+      path.resolve(process.cwd(), "packages/ui/src/styles/taskfold-card-detail.css"),
+      "utf8",
+    );
+    const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
+
+    expect(stripped).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|:root\b|transition:\s*all\b/);
+    const fontSizes = [...stripped.matchAll(/font-size:\s*([^;]+);/g)].map((match) => match[1]!.trim());
+    expect(fontSizes.length).toBeGreaterThan(0);
+    for (const size of fontSizes) {
+      expect(size).toMatch(/^var\(--tf-text-(title|body|meta)(?:,\s*\d+px)?\)$/);
+    }
+
+    expect(stripped).toContain("border-left: 1px solid var(--border);");
+    expect(stripped).toContain("border-top: 1px solid var(--border);");
+    expect(stripped).toContain("max-width: 68ch;");
+    expect(stripped).not.toMatch(/\.taskfold-detail-composer\s*\{[^}]*position:\s*sticky/);
+    expect(stripped).not.toMatch(/\.taskfold-detail-composer\s*\{[^}]*margin:[^;]*-/);
   });
 });

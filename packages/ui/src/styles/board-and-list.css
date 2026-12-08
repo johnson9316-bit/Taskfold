@@ -36,21 +36,56 @@
   align-items: center;
   color: var(--muted);
   display: flex;
-  font-size: 11.5px;
+  font-size: var(--tf-text-meta);
   gap: 5px;
   white-space: nowrap;
 }
 
+.taskfold-project__board-controls > * {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.taskfold-project__board-controls .taskfold-project__segmented {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.taskfold-project__board-controls .taskfold-project__segmented::-webkit-scrollbar {
+  display: none;
+}
+
+.taskfold-project__board-controls .taskfold-project__segmented button {
+  flex: 0 0 auto;
+}
+
 .taskfold-project__board-controls .tf-btn:not(.tf-btn--xs):not(.taskfold-project__view-icon-btn):not(.taskfold-project__sort-dir) {
   border-radius: var(--tf-radius-control);
-  font-size: 12px;
+  font-size: var(--tf-text-body);
   height: var(--tf-control-height-sm);
   min-height: var(--tf-control-height-sm);
   padding: 0 10px;
   white-space: nowrap;
 }
 
-.taskfold-project__board-controls .tf-btn.tf-is-active {
+.taskfold-project__board-controls .tf-btn.taskfold-project__frontier-filter {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--border) 70%, transparent);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.taskfold-project__board-controls .tf-btn.taskfold-project__frontier-filter:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--text);
+}
+
+.taskfold-project__board-controls .tf-btn.tf-is-active,
+.taskfold-project__board-controls .tf-btn.taskfold-project__frontier-filter.tf-is-active {
   background: color-mix(in srgb, var(--accent) 14%, var(--panel));
   border-color: var(--accent);
   color: var(--accent);
@@ -59,7 +94,7 @@
 
 .taskfold-project__board-controls select {
   border-radius: var(--tf-radius-control);
-  font-size: 12px;
+  font-size: var(--tf-text-body);
   height: var(--tf-control-height-sm);
   min-height: var(--tf-control-height-sm);
   padding: 0 8px;
@@ -68,12 +103,12 @@
 
 .taskfold-project__board-controls .tf-btn.taskfold-project__view-icon-btn {
   align-items: center;
-  background: var(--panel);
-  border: 1px solid var(--border);
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: var(--tf-radius-control);
   color: var(--muted);
   display: inline-flex;
-  font-size: 14px;
+  font-size: var(--tf-text-body);
   height: var(--tf-control-height-sm);
   justify-content: center;
   line-height: 1;
@@ -88,7 +123,7 @@
 
 .taskfold-project__board-controls .tf-btn.taskfold-project__view-icon-btn:hover:not(:disabled) {
   background: var(--panel-strong);
-  border-color: var(--border-strong);
+  border-color: var(--border);
   color: var(--text);
 }
 
@@ -105,9 +140,9 @@
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--tf-radius-control);
-  color: var(--text);
+  color: var(--muted);
   display: inline-flex;
-  font-size: 12px;
+  font-size: var(--tf-text-body);
   height: var(--tf-control-height-sm);
   justify-content: center;
   min-height: var(--tf-control-height-sm);
@@ -115,12 +150,15 @@
   padding: 0 8px;
   transition:
     background-color var(--tf-duration-fast) var(--tf-ease-out),
-    border-color var(--tf-duration-fast) var(--tf-ease-out);
+    border-color var(--tf-duration-fast) var(--tf-ease-out),
+    color var(--tf-duration-fast) var(--tf-ease-out);
   white-space: nowrap;
 }
 
 .taskfold-project__board-controls .tf-btn.taskfold-project__sort-dir:hover:not(:disabled) {
+  background: var(--panel-strong);
   border-color: var(--accent);
+  color: var(--text);
 }
 
 /* 视图切换器（多命名视图）：选择 + 新建 + 设置 */
@@ -139,12 +177,13 @@
 .taskfold-project__question-filter {
   align-items: center;
   background: transparent;
-  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 34%, transparent);
   border-radius: var(--tf-radius-control);
   color: var(--warn);
   cursor: pointer;
   display: inline-flex;
-  font-size: 12px;
+  font-size: var(--tf-text-body);
+  font-variant-numeric: tabular-nums;
   font-weight: 500;
   gap: 4px;
   height: var(--tf-control-height-sm);
@@ -170,12 +209,12 @@
 /* 聚焦条：当前聚焦的需求子树 + 祖先链 + 退出 */
 .taskfold-project__focus-bar {
   align-items: center;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
   border-radius: var(--tf-radius-control);
   display: flex;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: var(--tf-text-body);
   gap: 6px;
   margin-bottom: var(--tf-space-2);
   padding: 6px 10px;
@@ -183,6 +222,7 @@
 
 .taskfold-project__focus-bar strong {
   color: var(--text);
+  font-weight: 600;
 }
 
 .taskfold-project__focus-label {
@@ -190,7 +230,38 @@
   font-size: var(--tf-text-meta);
 }
 
-.taskfold-project__focus-bar > button {
+.taskfold-project__focus-bar .taskfold-project__breadcrumb-entry {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--tf-space-1);
+  min-width: 0;
+}
+
+.taskfold-project__focus-bar .taskfold-project__breadcrumb-entry button {
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 500;
+  max-width: 180px;
+  overflow: hidden;
+  padding: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.taskfold-project__focus-bar .taskfold-project__breadcrumb-entry button:hover {
+  text-decoration: underline;
+}
+
+.taskfold-project__focus-bar .taskfold-project__progress {
+  color: var(--muted);
+  font-size: var(--tf-text-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.taskfold-project__focus-bar > button:first-of-type {
   margin-left: auto;
 }
 
@@ -249,8 +320,8 @@
 /* ---- 看板列 ---- */
 
 .taskfold-project__column {
-  background: color-mix(in srgb, var(--text) 3.5%, var(--bg));
-  border: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
+  background: color-mix(in srgb, var(--text) 3%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
   border-radius: var(--tf-radius-panel);
   display: flex;
   flex-direction: column;
@@ -277,17 +348,18 @@
 
 .taskfold-project__column-header {
   align-items: center;
-  border-bottom: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
   display: flex;
   flex: 0 0 auto;
   gap: 6px;
-  min-height: 38px;
-  padding: 6px 6px 6px 10px;
+  min-height: 36px;
+  padding: 8px 8px 4px 12px;
 }
 
 .taskfold-project__column-header h2 {
+  color: var(--text);
   font-size: var(--tf-text-body);
-  line-height: 1.2;
+  font-weight: 600;
+  line-height: 1.25;
   margin: 0;
   min-width: 0;
   overflow: hidden;
@@ -302,8 +374,8 @@
   cursor: pointer;
   font: inherit;
   font-size: var(--tf-text-body);
-  font-weight: 700;
-  line-height: 1.2;
+  font-weight: 600;
+  line-height: 1.25;
   min-width: 0;
   overflow: hidden;
   padding: 0;
@@ -316,10 +388,16 @@
   color: var(--accent);
 }
 
+.taskfold-project__column-header .tf-btn--xs {
+  flex: 0 0 auto;
+}
+
 .taskfold-project__column-count {
   color: var(--muted);
   flex: 0 0 auto;
   font-size: var(--tf-text-meta);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
 }
 
 .taskfold-project__column-state {
@@ -327,7 +405,8 @@
   border-radius: var(--tf-radius-pill);
   color: var(--muted);
   flex: 0 0 auto;
-  font-size: 10px;
+  font-size: var(--tf-text-meta);
+  font-weight: 500;
   padding: 1px 6px;
 }
 
@@ -358,8 +437,9 @@
 
 .taskfold-project__milestone-progress-text {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: var(--tf-text-meta);
   font-variant-numeric: tabular-nums;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -416,6 +496,7 @@
   border-radius: var(--tf-radius-control);
   color: var(--text);
   cursor: pointer;
+  font-size: var(--tf-text-body);
   padding: 7px 10px;
   text-align: left;
   transition: background-color var(--tf-duration-fast) var(--tf-ease-out);
@@ -441,16 +522,16 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--tf-space-2);
+  padding: var(--tf-space-1) var(--tf-space-2) var(--tf-space-2);
 }
 
 .taskfold-project__card {
   align-items: flex-start;
   background: var(--bg-elevated);
-  border: 1px solid color-mix(in srgb, var(--text) 9%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
   border-radius: var(--tf-radius-card);
   box-shadow: var(--tf-shadow-card, var(--tf-shadow-sm));
   cursor: grab;
@@ -501,7 +582,7 @@
   color: var(--muted);
   cursor: pointer;
   flex: 0 0 auto;
-  font-size: 10px;
+  font-size: var(--tf-text-meta);
   line-height: 1;
   padding: 2px 0 0;
   width: 12px;
@@ -593,7 +674,7 @@
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
   border-radius: var(--tf-radius-tag);
   color: var(--accent);
-  font-size: 10px;
+  font-size: var(--tf-text-meta);
   font-weight: 600;
   line-height: 1.35;
   padding: 1px 5px;
@@ -607,7 +688,7 @@
   border-radius: var(--tf-radius-pill);
   color: var(--text);
   display: inline-flex;
-  font-size: 10.5px;
+  font-size: var(--tf-text-meta);
   font-weight: 500;
   gap: 4px;
   line-height: 1.35;
@@ -650,7 +731,8 @@
 
 .taskfold-project__card-notes {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--tf-text-meta);
+  font-weight: 400;
   line-height: 1.4;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -684,8 +766,8 @@
   color: var(--accent);
   display: inline-flex;
   flex: 0 0 auto;
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--tf-text-meta);
+  font-weight: 600;
   height: 18px;
   justify-content: center;
   line-height: 1;
@@ -708,7 +790,7 @@
   color: var(--muted);
   display: inline-flex;
   flex: 0 0 auto;
-  font-size: 10.5px;
+  font-size: var(--tf-text-meta);
   font-weight: 500;
   gap: 5px;
   line-height: 1.3;
@@ -817,7 +899,8 @@
   border-radius: var(--tf-radius-pill);
   display: inline-flex;
   flex: 0 0 auto;
-  font-size: 10px;
+  font-size: var(--tf-text-meta);
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
   gap: 3px;
   line-height: 1.35;
@@ -892,7 +975,9 @@
   border-radius: var(--tf-radius-tag);
   color: var(--text);
   display: inline-flex;
-  font-size: 10px;
+  font-size: var(--tf-text-meta);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
   gap: 2px;
   line-height: 1.3;
   max-width: 100%;
@@ -927,7 +1012,7 @@
   border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
   border-radius: var(--tf-radius-tag);
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--tf-text-meta);
   line-height: 1.2;
   padding: 2px 5px;
 }
@@ -936,7 +1021,7 @@
   background: color-mix(in srgb, var(--warn) 16%, transparent);
   border-radius: var(--tf-radius-pill);
   color: var(--warn);
-  font-size: 10px;
+  font-size: var(--tf-text-meta);
   font-weight: 600;
   line-height: 1.35;
   padding: 1px 6px;
@@ -946,13 +1031,17 @@
 /* ---- 列底就地新建 ---- */
 
 .taskfold-project__quick-add {
+  align-items: center;
   background: transparent;
-  border: 1px dashed var(--border);
+  border: 1px solid transparent;
   border-radius: var(--tf-radius-control);
   color: var(--muted);
   cursor: pointer;
+  display: inline-flex;
   flex: 0 0 auto;
-  font-size: 12px;
+  font-size: var(--tf-text-body);
+  font-weight: 500;
+  gap: 6px;
   min-height: var(--tf-control-height-sm);
   padding: 5px 8px;
   text-align: left;
@@ -960,11 +1049,17 @@
     background-color var(--tf-duration-fast) var(--tf-ease-out),
     border-color var(--tf-duration-fast) var(--tf-ease-out),
     color var(--tf-duration-fast) var(--tf-ease-out);
+  width: 100%;
 }
 
-.taskfold-project__quick-add:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 4%, transparent);
-  border-color: var(--border-strong);
+.taskfold-project__add-column .taskfold-project__quick-add {
+  background: color-mix(in srgb, var(--text) 2.5%, transparent);
+}
+
+.taskfold-project__quick-add:hover:not(:disabled),
+.taskfold-project__quick-add:focus-visible:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  border-color: color-mix(in srgb, var(--border) 75%, transparent);
   color: var(--text);
 }
 
@@ -983,18 +1078,22 @@
 /* ---- 列表 / 树表格视图 ---- */
 
 .taskfold-project__list {
+  -webkit-overflow-scrolling: touch;
   background: var(--bg-elevated);
-  border: 1px solid color-mix(in srgb, var(--text) 10%, var(--border));
+  border: 1px solid var(--border);
   border-radius: var(--tf-radius-card);
   box-shadow: var(--tf-shadow-card, var(--tf-shadow-sm));
   flex: 1;
+  max-width: 100%;
   min-height: 0;
+  min-width: 0;
   overflow: auto;
 }
 
 .taskfold-project__list table {
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--tf-text-body);
+  font-variant-numeric: tabular-nums;
   width: 100%;
 }
 
@@ -1004,7 +1103,7 @@
   color: var(--muted);
   font-size: var(--tf-text-meta);
   font-weight: 500;
-  padding: 7px 8px;
+  padding: 8px 10px;
   position: sticky;
   text-align: left;
   top: 0;
@@ -1014,8 +1113,13 @@
 
 .taskfold-project__list td {
   border-bottom: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
-  padding: 6px 8px;
+  line-height: 1.45;
+  padding: 7px 10px;
   vertical-align: top;
+}
+
+.taskfold-project__list td:not(.taskfold-project__list-title) {
+  white-space: nowrap;
 }
 
 .taskfold-project__list-row:hover td {
@@ -1030,14 +1134,16 @@
   opacity: 0.55;
 }
 
-.taskfold-project__list-row.tf-is-done .taskfold-project__list-title button {
+.taskfold-project__list-row.tf-is-done .taskfold-project__list-title button:not(.taskfold-project__card-collapse) {
   color: var(--muted);
   font-weight: 400;
   text-decoration: line-through;
 }
 
 .taskfold-project__list-title {
-  padding-left: calc(8px + var(--tf-depth, 0) * 14px);
+  min-width: 220px;
+  overflow-wrap: anywhere;
+  padding-left: calc(10px + var(--tf-depth, 0) * 14px);
 }
 
 .taskfold-project__list-title .taskfold-project__card-collapse {
@@ -1053,10 +1159,14 @@
 .taskfold-project__list-number {
   color: var(--muted);
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: var(--tf-text-meta);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  line-height: 1.7;
   white-space: nowrap;
 }
 
-.taskfold-project__list-title button {
+.taskfold-project__list-title button:not(.taskfold-project__card-collapse) {
   background: transparent;
   border: 0;
   color: var(--text);
@@ -1067,12 +1177,31 @@
   text-align: left;
 }
 
-.taskfold-project__list-title button:hover {
+.taskfold-project__list-title button:not(.taskfold-project__card-collapse):hover {
   color: var(--accent);
 }
 
-.taskfold-project__list-priority {
+.taskfold-project__list-status,
+.taskfold-project__list-priority,
+.taskfold-project__list-milestone,
+.taskfold-project__list-assignee,
+.taskfold-project__list-updated {
   white-space: nowrap;
+}
+
+.taskfold-project__list-milestone,
+.taskfold-project__list-assignee {
+  color: var(--muted);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.taskfold-project__list-updated {
+  color: var(--muted);
+  font-size: var(--tf-text-meta);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.7;
 }
 
 .taskfold-project__list .taskfold-project__priority {
@@ -1115,17 +1244,32 @@
   }
 
   .taskfold-project__board-controls {
-    gap: 5px;
+    gap: 6px;
     margin-bottom: var(--tf-space-2);
   }
 
   .taskfold-project__view-switcher select {
     max-width: 140px;
   }
+
+  .taskfold-project__list-title {
+    min-width: 200px;
+  }
 }
 
 @media (max-width: 519px) {
   .taskfold-project__kanban {
     grid-auto-columns: min(100%, max(248px, 86%));
+  }
+
+  .taskfold-project__view-switcher {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .taskfold-project__view-switcher select {
+    flex: 1 1 auto;
+    max-width: 150px;
+    min-width: 0;
   }
 }

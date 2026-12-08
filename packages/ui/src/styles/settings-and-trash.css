@@ -1,0 +1,179 @@
+/*
+ * Taskfold 项目设置表单与回收站视图样式。
+ * 全部颜色与透明度均通过设计令牌与 color-mix(in srgb, ...) 派生，无硬编码字面量或裸标签选择器。
+ */
+
+.taskfold-project__settings {
+  max-width: 840px;
+  width: 100%;
+}
+
+.taskfold-project__settings .taskfold-project__section-heading > div {
+  min-width: 0;
+}
+
+.taskfold-project__settings .taskfold-project__section-heading code {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border-radius: var(--tf-radius-xs);
+  color: var(--text);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: var(--tf-text-meta);
+  overflow-wrap: anywhere;
+  padding: 1px 6px;
+}
+
+.taskfold-project__settings-form {
+  display: grid;
+  gap: var(--tf-space-4);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.taskfold-project__settings-form label {
+  align-content: start;
+  color: var(--muted);
+  display: grid;
+  font-size: var(--tf-text-meta);
+  font-weight: 500;
+  gap: 6px;
+}
+
+.taskfold-project__settings-form input,
+.taskfold-project__settings-form textarea {
+  font-size: var(--tf-text-body);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.taskfold-project__settings-form textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+
+.taskfold-project__settings-form small {
+  color: var(--muted);
+  font-size: var(--tf-text-meta);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.taskfold-project__wide-field,
+.taskfold-project__form-actions {
+  grid-column: 1 / -1;
+}
+
+.taskfold-project__form-actions {
+  border-top: 1px solid var(--border);
+  display: flex;
+  gap: var(--tf-space-2);
+  justify-content: flex-start;
+  margin-top: var(--tf-space-1);
+  padding-top: var(--tf-space-4);
+}
+
+.taskfold-project__trash {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--tf-space-2);
+  min-height: 0;
+  min-width: 0;
+}
+
+.taskfold-project__trash .taskfold-project__list {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.taskfold-project__trash .taskfold-project__list > .taskfold-project__empty-column {
+  margin: 0;
+  padding: var(--tf-space-4);
+}
+
+.taskfold-project__trash .taskfold-project__list table {
+  font-size: var(--tf-text-body);
+}
+
+.taskfold-project__trash .taskfold-project__list th {
+  font-size: var(--tf-text-meta);
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+
+.taskfold-project__trash .taskfold-project__list td {
+  padding: 7px 12px;
+  vertical-align: middle;
+}
+
+.taskfold-project__trash .taskfold-project__list-title {
+  min-width: 180px;
+  padding-left: 12px;
+}
+
+.taskfold-project__trash-number {
+  color: var(--muted);
+  font-size: var(--tf-text-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  width: 1%;
+}
+
+.taskfold-project__trash-status {
+  color: var(--muted);
+  font-size: var(--tf-text-body);
+  white-space: nowrap;
+  width: 1%;
+}
+
+.taskfold-project__trash-time {
+  color: var(--muted);
+  font-size: var(--tf-text-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  width: 1%;
+}
+
+.taskfold-project__trash-actions-col,
+.taskfold-project__trash-actions {
+  text-align: right;
+  white-space: nowrap;
+  width: 1%;
+}
+
+.taskfold-project__trash-actions-group {
+  align-items: center;
+  display: inline-flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.taskfold-project__trash-delete {
+  color: color-mix(in srgb, var(--danger) 80%, var(--muted));
+}
+
+.taskfold-project__trash-delete:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 10%, var(--panel-strong));
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  color: var(--danger);
+}
+
+@media (max-width: 640px) {
+  .taskfold-project__settings-form {
+    grid-template-columns: 1fr;
+  }
+
+  .taskfold-project__settings-form .taskfold-project__wide-field,
+  .taskfold-project__form-actions {
+    grid-column: auto;
+  }
+
+  .taskfold-project__trash .taskfold-project__list th,
+  .taskfold-project__trash .taskfold-project__list td {
+    padding: 7px 10px;
+  }
+
+  .taskfold-project__trash .taskfold-project__list-title {
+    min-width: 160px;
+    padding-left: 10px;
+  }
+}

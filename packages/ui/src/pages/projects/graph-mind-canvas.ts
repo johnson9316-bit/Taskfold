@@ -25,12 +25,10 @@ const ROOT_ID = "project";
 const CARD = "taskfold-project__mind-card";
 const SVG_PAD = 120;
 const ZOOM_LIMITS: ZoomLimits = { minZoom: 0.1, maxZoom: 2 };
-/** 分支配色（按根下第几个分组循环取色），连线和卡片左侧色条共用。 */
-const BRANCH_COLORS = ["#2f80ed", "#27ae60", "#f2994a", "#bb6bd9", "#eb5757", "#00a3a3", "#a38f00", "#e056a0"];
-const branchColor = (branch: number): string | undefined =>
-  branch >= 0 ? BRANCH_COLORS[branch % BRANCH_COLORS.length] : undefined;
+/** 分支循环槽位数（对应 CSS 中的 `.tf-branch-0..7` 语义色板），连线和卡片左侧色条共用。 */
+const BRANCH_COUNT = 8;
 const branchClass = (branch: number): string =>
-  branch >= 0 ? `tf-branch-${branch % BRANCH_COLORS.length}` : "";
+  branch >= 0 ? `tf-branch-${branch % BRANCH_COUNT}` : "";
 
 const EMPTY_LAYOUT: MindLayoutResult = {
   minX: 0,
@@ -777,7 +775,6 @@ export class TaskfoldGraphMindCanvas extends LitElement {
     if (!pos) return nothing;
     const [w, h] = this.layoutNodeSize;
     const isTemp = this.tempNode?.id === node.id;
-    const color = branchColor(node.branch);
     const branchCls = branchClass(node.branch);
     const selected = node.id === this.selectedId;
     const dropTarget = node.id === this.dropTargetId;
@@ -797,7 +794,6 @@ export class TaskfoldGraphMindCanvas extends LitElement {
       "--tf-y": `${pos.y}px`,
       "--tf-w": `${w}px`,
       "--tf-h": `${h}px`,
-      "--tf-branch": color,
     });
 
     if (isTemp) {
