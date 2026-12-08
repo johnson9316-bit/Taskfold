@@ -1,7 +1,7 @@
 ---
 id: CARD-28
 title: VS Code：Webview 前置验证（CSP 内联 style、window.confirm）
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:49'
 updated_date: '2026-10-08 10:16'

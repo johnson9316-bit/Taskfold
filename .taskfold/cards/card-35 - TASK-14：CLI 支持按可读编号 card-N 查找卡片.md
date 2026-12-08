@@ -1,7 +1,7 @@
 ---
 id: CARD-35
 title: CLI 支持按可读编号 card-N 查找卡片
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:49'
 updated_date: '2026-10-08 10:16'

@@ -1,7 +1,7 @@
 ---
 id: CARD-55
 title: worker 拿不到 taskfold 工具：宿主能力缺口与 43 个工具冒烟
-status: todo
+status: ready-for-agent
 assignee: []
 created_date: '2026-10-08 09:34'
 updated_date: '2026-10-22 03:28'

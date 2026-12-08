@@ -8,9 +8,7 @@ import type {
   TaskfoldProjectDocumentRead,
   TaskfoldProjectView,
   TaskfoldStatus,
-  TaskfoldStatusDefinition,
 } from "@taskfold/core/contract/index.js";
-import type { TaskfoldStatusMigrationReport } from "@taskfold/core/status-migration.js";
 import type { TaskfoldDeliveryReport } from "@taskfold/core/delivery-verify.js";
 import {
   taskfoldHost,
@@ -81,7 +79,6 @@ const VALID_TASKFOLD_SCREENS = new Set<TaskfoldScreen>([
   "graph",
   "workflow",
   "settings",
-  "statuses",
   "documents",
   "trash",
 ]);
@@ -460,9 +457,6 @@ class TaskfoldProjectHost extends LitElement {
     this.state.documentPreviewError = null;
     this.state.documentEditing = false;
     this.state.documentDraft = null;
-    this.state.statusDraft = null;
-    this.state.statusError = null;
-    this.state.statusMigration = null;
     this.workflowEnvGeneration += 1;
     this.workflowScopeKey = null;
     this.state.workflowEnv = null;
@@ -1211,8 +1205,9 @@ class TaskfoldProjectHost extends LitElement {
       if (projectMode === "existing" && !workspacePath) {
         throw new Error(i18n.t("taskfoldProject.existingWorkspaceRequired"));
       }
+      const explicitId = data.id?.trim();
       const response = await taskfoldHost().request<ProjectResponse>("taskfold.projects.create", {
-        id: data.id,
+        ...(explicitId ? { id: explicitId } : {}),
         name: data.name,
         projectMode,
         ...(projectMode === "existing"
@@ -1431,94 +1426,6 @@ class TaskfoldProjectHost extends LitElement {
     void this.mutate(async () => {
       const result = await taskfoldHost().request("taskfold.cards.promote", { id });
       this.syncCardDraftRevision(result, id, prevRevision);
-    }, { closeModal: false });
-  }
-
-  private statusBoardId(): string | undefined {
-    return this.state.project?.board.id;
-  }
-
-  /** 保存状态设置页里改好的整份状态集；成功后丢掉草稿。 */
-  private saveStatuses(statuses: TaskfoldStatusDefinition[]) {
-    const boardId = this.statusBoardId();
-    if (!boardId) {
-      return;
-    }
-    this.state.statusError = null;
-    void this.mutate(async () => {
-      try {
-        await taskfoldHost().request("taskfold.statuses.save", { boardId, statuses });
-      } catch (error) {
-        this.state.statusError = errorMessage(error);
-        throw error;
-      }
-      this.state.statusDraft = null;
-      this.state.statusMigration = null;
-    }, { closeModal: false });
-  }
-
-  /** 删除一个状态：用它的卡先移到 `moveCardsTo`（没有卡在用就不需要）；移卡与删除在后端一起做。 */
-  private deleteStatus(id: string, moveCardsTo?: string) {
-    const boardId = this.statusBoardId();
-    if (!boardId) {
-      return;
-    }
-    this.state.statusError = null;
-    void this.mutate(async () => {
-      try {
-        const cardsUsing = this.state.project?.cards.filter((card) => card.status === id).length ?? 0;
-        if (cardsUsing > 0 && !moveCardsTo) {
-          throw new Error(i18n.t("taskfoldProject.statusSettings.pickTarget"));
-        }
-        await taskfoldHost().request("taskfold.statuses.delete", {
-          boardId,
-          id,
-          ...(moveCardsTo ? { moveCardsTo } : {}),
-        });
-      } catch (error) {
-        this.state.statusError = errorMessage(error);
-        throw error;
-      }
-      this.state.statusDraft = null;
-      this.state.statusMigration = null;
-    });
-  }
-
-  /** 迁移预览（dry-run）：不写任何东西，只告诉用户会改什么。 */
-  private previewStatusMigration() {
-    const boardId = this.statusBoardId();
-    if (!boardId) {
-      return;
-    }
-    this.state.statusError = null;
-    void this.mutate(async () => {
-      try {
-        this.state.statusMigration = await taskfoldHost().request<TaskfoldStatusMigrationReport>(
-          "taskfold.statuses.migrate",
-          { boardId, dryRun: true },
-        );
-      } catch (error) {
-        this.state.statusError = errorMessage(error);
-        throw error;
-      }
-    }, { closeModal: false });
-  }
-
-  private migrateStatuses() {
-    const boardId = this.statusBoardId();
-    if (!boardId) {
-      return;
-    }
-    this.state.statusError = null;
-    void this.mutate(async () => {
-      try {
-        await taskfoldHost().request("taskfold.statuses.migrate", { boardId });
-      } catch (error) {
-        this.state.statusError = errorMessage(error);
-        throw error;
-      }
-      this.state.statusDraft = null;
-      this.state.statusMigration = null;
     }, { closeModal: false });
   }
 
@@ -2495,10 +2402,6 @@ class TaskfoldProjectHost extends LitElement {
       blockCard: (id, reason) => this.blockCard(id, reason),
       unblockCard: (id) => this.unblockCard(id),
       promoteCard: (id) => this.promoteCard(id),
-      saveStatuses: (statuses) => this.saveStatuses(statuses),
-      deleteStatus: (id, moveCardsTo) => this.deleteStatus(id, moveCardsTo),
-      previewStatusMigration: () => this.previewStatusMigration(),
-      migrateStatuses: () => this.migrateStatuses(),
       duplicateCard: (id) => this.duplicateCard(id),
       deleteCard: (id) => this.deleteCard(id),
       archiveCard: (id, archived) => this.archiveCard(id, archived),

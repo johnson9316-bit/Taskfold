@@ -163,9 +163,9 @@ export async function readTextSource(source: string, run: RunCliOptions, flag: s
 // 人读文本
 // ---------------------------------------------------------------------------
 
-/** 阻塞 / 已派发 / 定时未到：这三种阶段在状态列里看不出来，行尾标出。 */
+/** 阻塞 / 已派发 / 定时未到 / 待核验：这四种阶段在状态列里看不出来，行尾标出。 */
 export function phaseNote(phase: string): string {
-  return phase === "blocked" || phase === "ready" || phase === "scheduled" ? `  (${phase})` : "";
+  return phase === "blocked" || phase === "ready" || phase === "scheduled" || phase === "review" ? `  (${phase})` : "";
 }
 
 export function cardLine(
@@ -177,7 +177,7 @@ export function cardLine(
   const view = toCardSummary(card, displayIds, registry);
   const labels = view.labels.length ? `  [${view.labels.join(", ")}]` : "";
   const archived = view.archived ? "  (archived)" : "";
-  return `${out.dim(view.displayId ?? view.shortId)}  ${out.status(view.status, 9)} ${view.priority.padEnd(6)}  ${view.boardId}  ${view.title}${labels}${phaseNote(view.phase)}${archived}`;
+  return `${out.dim(view.displayId ?? view.shortId)}  ${out.status(view.status, 15)} ${view.priority.padEnd(6)}  ${view.boardId}  ${view.title}${labels}${phaseNote(view.phase)}${archived}`;
 }
 
 export function milestoneLine(out: CliOutput, milestone: TaskfoldMilestone): string {
@@ -294,11 +294,11 @@ export function assertKnownStatuses(registry: TaskfoldStatusRegistry, statuses: 
 }
 
 /**
- * CLI 是 AI 写卡片的通道（card-89）：agent 不能用 `--status` 直接把卡改成完成类状态或 review，
- * 只能 `taskfold submit` 附证据申请完成，由人在看板上批准。`card` 为 `undefined` 时是新建卡片。
+ * CLI 是 AI 写卡片的通道（card-89）：agent 不能用 `--status` 直接把卡改成完成态（resolved / done）
+ * 或 review，只能 `taskfold submit` 附证据申请完成，由人在看板上批准。`card` 为 `undefined` 时是新建卡片。
  */
 export function assertNotCompletingDirectly(registry: TaskfoldStatusRegistry, status: string, card: string | undefined): void {
-  const isReview = registry.has(status) && registry.get(status)?.role === "review";
+  const isReview = status.trim().toLowerCase() === "review";
   if (!registry.isCompleted(status) && !isReview) {
     return;
   }

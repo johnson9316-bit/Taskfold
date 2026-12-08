@@ -1,7 +1,7 @@
 ---
 id: CARD-77
 title: 图谱：依赖图层与画布直接连线
-status: backlog
+status: needs-triage
 assignee: []
 created_date: '2026-10-16 06:16'
 updated_date: '2026-12-05 10:36'

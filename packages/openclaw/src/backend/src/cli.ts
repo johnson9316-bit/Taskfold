@@ -1,4 +1,5 @@
 import type { TaskfoldCard } from "@taskfold/core/contract/index.js";
+import { matchesTaskfoldStatusFilter } from "@taskfold/core/card-phase.js";
 import { acceptsStatusInput } from "@taskfold/core/status-registry.js";
 import { cardBoardId } from "@taskfold/core/store-card-helpers.js";
 // Taskfold plugin module implements cli behavior.
@@ -63,7 +64,7 @@ function formatCardLine(card: TaskfoldCard): string {
   const boardId = card.metadata?.automation?.boardId ?? "default";
   const milestone = card.milestoneId ? `/${card.milestoneId.slice(0, 8)}` : "/unassigned";
   const agent = card.agentId ? ` ${card.agentId}` : "";
-  return `${card.id.slice(0, 8)}  ${card.status.padEnd(8)}  ${card.priority.padEnd(6)}  ${boardId}${milestone}${agent}  ${card.title}`;
+  return `${card.id.slice(0, 8)}  ${card.status.padEnd(15)}  ${card.priority.padEnd(6)}  ${boardId}${milestone}${agent}  ${card.title}`;
 }
 
 function redactDispatchResult(result: TaskfoldDispatchResult): TaskfoldDispatchResult {
@@ -162,7 +163,16 @@ export function registerTaskfoldCli(params: {
           cards = cards.filter((card) => !card.metadata?.archivedAt);
         }
         if (options.status) {
-          cards = cards.filter((card) => card.status === options.status);
+          const registry = await params.store.statusRegistryFor();
+          if (
+            !acceptsStatusInput(registry, options.status) &&
+            options.status.trim().toLowerCase() !== "review"
+          ) {
+            throw new Error(`--status must be one of: ${registry.ids.join(", ")}.`);
+          }
+          cards = cards.filter((card) =>
+            matchesTaskfoldStatusFilter(card, options.status!, registry),
+          );
         }
         writeCards(cards, options);
       },
@@ -173,7 +183,7 @@ export function registerTaskfoldCli(params: {
     .argument("<title...>", "Card title")
     .description("Create a Taskfold card")
     .option("--notes <text>", "Card notes")
-    .option("--status <status>", "Initial status", "todo")
+    .option("--status <status>", "Initial status", "ready-for-agent")
     .option("--priority <priority>", "Priority", "normal")
     .option("--agent <id>", "Assigned agent id")
     .option("--board <id>", "Board id")
@@ -393,7 +403,7 @@ export function registerTaskfoldCli(params: {
 
   taskfold
     .command("statuses")
-    .description("List a project's statuses (fixed categories, project-defined names)")
+    .description("List Taskfold's unified mattpocock statuses")
     .option("--board <id>", "Board id (default project when omitted)")
     .option("--json", "Print JSON", false)
     .action(async (options: JsonOptions & { board?: string }) => {
@@ -404,31 +414,7 @@ export function registerTaskfoldCli(params: {
       }
       for (const status of statuses) {
         const flags = [status.role ? `role=${status.role}` : "", status.default ? "default" : ""].filter(Boolean);
-        writeLine(`${status.id.padEnd(14)} ${status.category.padEnd(10)} ${status.name ?? ""} ${flags.join(" ")}`.trimEnd());
-      }
-    });
-
-  taskfold
-    .command("migrate")
-    .description("Migrate a project to the status model (writes its statuses, rewrites legacy ready/scheduled/blocked cards)")
-    .option("--board <id>", "Board id (default project when omitted)")
-    .option("--dry-run", "Only print what would change", false)
-    .option("--json", "Print JSON", false)
-    .action(async (options: JsonOptions & { board?: string; dryRun?: boolean }) => {
-      const report = await params.store.migrateStatusModel(options.board, { dryRun: options.dryRun === true });
-      if (options.json) {
-        writeJson(report);
-        return;
-      }
-      writeLine(`${report.boardId}: ${report.total} cards, ${report.rewrites.length} to rewrite${report.dryRun ? " (dry run)" : ""}`);
-      for (const rewrite of report.rewrites) {
-        writeLine(`  ${rewrite.cardId.slice(0, 8)} ${rewrite.from} -> ${rewrite.to}`);
-      }
-      if (report.backupDir) {
-        writeLine(`Backup: ${report.backupDir}`);
-      }
-      if (!report.dryRun && !report.changed) {
-        writeLine("Already migrated; nothing to change.");
+        writeLine(`${status.id.padEnd(16)} ${status.category.padEnd(10)} ${status.name ?? ""} ${flags.join(" ")}`.trimEnd());
       }
     });
 

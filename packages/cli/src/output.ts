@@ -14,6 +14,13 @@ export function shouldUseColor(stream: CliWritable, env: NodeJS.ProcessEnv): boo
 }
 
 const STATUS_COLORS: Record<string, number> = {
+  "needs-triage": 90,
+  "needs-info": 33,
+  "ready-for-agent": 34,
+  "ready-for-human": 35,
+  claimed: 36,
+  resolved: 32,
+  wontfix: 90,
   triage: 90,
   backlog: 90,
   todo: 34,

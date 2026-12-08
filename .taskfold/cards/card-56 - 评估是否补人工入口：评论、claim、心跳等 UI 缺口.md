@@ -1,7 +1,7 @@
 ---
 id: CARD-56
 title: 评估是否补人工入口：评论、claim、心跳等 UI 缺口
-status: triage
+status: needs-triage
 assignee: []
 created_date: '2026-10-08 09:34'
 updated_date: '2026-10-08 10:16'

@@ -16,9 +16,9 @@ import {
   type TaskfoldEvidence,
 } from "@taskfold/core/card-evidence.js";
 import { cardPhase } from "@taskfold/core/card-phase.js";
-import type { TaskfoldCard, TaskfoldStatusDefinition } from "@taskfold/core/contract/index.js";
+import type { TaskfoldCard } from "@taskfold/core/contract/index.js";
 import { createTaskfoldFileStores } from "@taskfold/core/file-store.js";
-import { resolveStatusRegistry } from "@taskfold/core/status-registry.js";
+import { UNCONFIGURED_STATUS_REGISTRY } from "@taskfold/core/status-registry.js";
 import { TaskfoldStore } from "../packages/openclaw/src/backend/src/store.js";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -167,73 +167,56 @@ afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 
-/** 有 review 状态但没有 role=review 之外的任何特殊之处的自定义集：删掉了 review role。 */
-const NO_REVIEW: TaskfoldStatusDefinition[] = [
-  { id: "todo", category: "unstarted", default: true },
-  { id: "doing", category: "started" },
-  { id: "shipped", category: "completed" },
-  { id: "dropped", category: "cancelled" },
-];
-/** review role 落在一个自定义名字的状态上。 */
-const QA_REVIEW: TaskfoldStatusDefinition[] = [
-  { id: "todo", category: "unstarted", default: true },
-  { id: "doing", category: "started" },
-  { id: "qa", category: "started", role: "review" },
-  { id: "shipped", category: "completed" },
-  { id: "dropped", category: "cancelled" },
-];
-
-async function setup(statuses?: TaskfoldStatusDefinition[]) {
+async function setup() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "taskfold-card-evidence-"));
   roots.push(root);
   const store = TaskfoldStore.fromStores(createTaskfoldFileStores({ dataDir: path.join(root, "repo", ".taskfold") }));
-  if (statuses) await store.saveStatuses(undefined, statuses);
-  const registry = resolveStatusRegistry(statuses);
-  const phase = (card: TaskfoldCard) => cardPhase(card, registry);
+  const phase = (card: TaskfoldCard) => cardPhase(card, UNCONFIGURED_STATUS_REGISTRY);
   return { store, phase };
 }
 
 const COMMIT: TaskfoldEvidence = { kind: "commit", sha: SHA };
 
-describe("requestCompletion：目标状态", () => {
-  it("默认状态集有 review role：卡进 review 阶段（不是完成），返回 target=review", async () => {
+describe("requestCompletion：目标状态与交付标记", () => {
+  it("提交完成把卡放入 claimed 并标 code_complete（phase=review，不是直接完成）", async () => {
     const { store, phase } = await setup();
     const card = await store.create({ title: "A" });
     const { card: submitted, target } = await store.requestCompletion(card.id, { evidence: [COMMIT] });
     expect(target).toBe("review");
-    expect(submitted.status).toBe("review");
+    expect(submitted.status).toBe("claimed");
+    expect(submitted.delivery?.implementationState).toBe("code_complete");
+    expect(submitted.delivery?.verificationState).toBe("human_required");
     expect(phase(submitted)).toBe("review");
     expect(submitted.completedAt).toBeUndefined();
     expect(submitted.revision).toBe(card.revision + 1);
-    expect((await store.get(card.id))?.status).toBe("review");
+    const reloaded = await store.get(card.id);
+    expect(reloaded?.status).toBe("claimed");
+    expect(reloaded?.delivery?.implementationState).toBe("code_complete");
   });
 
-  it("自定义状态集里 review role 在别的名字上：进那个状态", async () => {
-    const { store, phase } = await setup(QA_REVIEW);
+  it("已验证通过（verificationState=passed）的卡提交完成时保留 passed 核验态", async () => {
+    const { store, phase } = await setup();
     const card = await store.create({ title: "A" });
+    await store.update(card.id, {
+      status: "claimed",
+      delivery: { implementationState: "in_progress", verificationState: "passed", updatedAt: 1000 },
+    });
     const { card: submitted, target } = await store.requestCompletion(card.id, { evidence: [COMMIT] });
     expect(target).toBe("review");
-    expect(submitted.status).toBe("qa");
+    expect(submitted.status).toBe("claimed");
+    expect(submitted.delivery?.implementationState).toBe("code_complete");
+    expect(submitted.delivery?.verificationState).toBe("passed");
     expect(phase(submitted)).toBe("review");
   });
 
-  it("项目没有 review role：直接进第一个完成类状态，记 completedAt，返回 target=done", async () => {
-    const { store, phase } = await setup(NO_REVIEW);
+  it("进行中的卡也能提交；待核验卡可以再提交一次补证据（仍在 review 阶段）", async () => {
+    const { store, phase } = await setup();
     const card = await store.create({ title: "A" });
-    const { card: submitted, target } = await store.requestCompletion(card.id, { evidence: [COMMIT] });
-    expect(target).toBe("done");
-    expect(submitted.status).toBe("shipped");
-    expect(phase(submitted)).toBe("done");
-    expect(submitted.completedAt).toBeTypeOf("number");
-  });
-
-  it("进行中的卡也能提交；review 里的卡可以再提交一次补证据（仍在 review）", async () => {
-    const { store } = await setup();
-    const card = await store.create({ title: "A" });
-    await store.update(card.id, { status: "running" });
+    await store.update(card.id, { status: "claimed" });
     await store.requestCompletion(card.id, { evidence: [COMMIT] });
     const again = await store.requestCompletion(card.id, { evidence: [{ kind: "url", url: "https://example.com/pr/1" }] });
     expect(again.target).toBe("review");
+    expect(phase(again.card)).toBe("review");
     expect(again.card.metadata?.proof).toHaveLength(2);
     // 重复提交已记过的证据不再追加一条；同一摘要也只记一次评论。
     const repeated = await store.requestCompletion(card.id, { evidence: [COMMIT, { kind: "url", url: "https://example.com/pr/2" }], summary: "same" });
@@ -305,7 +288,7 @@ describe("requestCompletion：拒绝（整体拒绝，卡一个字都不改）",
     for (const evidence of [[], undefined, null, "HEAD", { kind: "commit", sha: SHA }]) {
       await expect(store.requestCompletion(card.id, { evidence }), JSON.stringify(evidence)).rejects.toThrow(/evidence is required/);
     }
-    await expectUntouched(store, card.id, card.revision, "todo");
+    await expectUntouched(store, card.id, card.revision, "ready-for-agent");
   });
 
   it("任何一条证据形状不合法就整体拒绝（短 SHA、非 ./ 路径、非 http URL、未知 kind），合法的那几条也不写", async () => {
@@ -325,7 +308,7 @@ describe("requestCompletion：拒绝（整体拒绝，卡一个字都不改）",
         /evidence is required/,
       );
     }
-    await expectUntouched(store, card.id, card.revision, "todo");
+    await expectUntouched(store, card.id, card.revision, "ready-for-agent");
   });
 
   it(`最多 ${MAX_SUBMIT_EVIDENCE} 条：${MAX_SUBMIT_EVIDENCE} 条通过，${MAX_SUBMIT_EVIDENCE + 1} 条拒绝`, async () => {
@@ -334,7 +317,7 @@ describe("requestCompletion：拒绝（整体拒绝，卡一个字都不改）",
       Array.from({ length: count }, (_, index) => ({ kind: "url" as const, url: `https://example.com/${index}` }));
     const over = await store.create({ title: "over" });
     await expect(store.requestCompletion(over.id, { evidence: evidence(MAX_SUBMIT_EVIDENCE + 1) })).rejects.toThrow(/at most 10/);
-    await expectUntouched(store, over.id, over.revision, "todo");
+    await expectUntouched(store, over.id, over.revision, "ready-for-agent");
 
     const exact = await store.create({ title: "exact" });
     const { card } = await store.requestCompletion(exact.id, { evidence: evidence(MAX_SUBMIT_EVIDENCE) });
@@ -345,7 +328,7 @@ describe("requestCompletion：拒绝（整体拒绝，卡一个字都不改）",
     const { store } = await setup();
     const card = await store.create({ title: "A" });
     await expect(store.requestCompletion(card.id, { evidence: [COMMIT], summary: "x".repeat(2001) })).rejects.toThrow(/summary/);
-    await expectUntouched(store, card.id, card.revision, "todo");
+    await expectUntouched(store, card.id, card.revision, "ready-for-agent");
   });
 
   it("卡不存在 → card not found", async () => {
@@ -353,22 +336,14 @@ describe("requestCompletion：拒绝（整体拒绝，卡一个字都不改）",
     await expect(store.requestCompletion("no-such-card", { evidence: [COMMIT] })).rejects.toThrow(/card not found/);
   });
 
-  it("已完成或已取消的卡 → 拒绝（默认集与自定义集都一样）", async () => {
+  it("已完成或已取消的卡 → 拒绝", async () => {
     const { store } = await setup();
     const done = await store.create({ title: "done" });
-    await store.update(done.id, { status: "done" });
+    await store.update(done.id, { status: "resolved" });
     await expect(store.requestCompletion(done.id, { evidence: [COMMIT] })).rejects.toThrow(/already done or cancelled/);
     const cancelled = await store.create({ title: "cancelled" });
-    await store.update(cancelled.id, { status: "cancelled" });
+    await store.update(cancelled.id, { status: "wontfix" });
     await expect(store.requestCompletion(cancelled.id, { evidence: [COMMIT] })).rejects.toThrow(/already done or cancelled/);
-
-    const custom = await setup(NO_REVIEW);
-    const first = await custom.store.create({ title: "A" });
-    await custom.store.requestCompletion(first.id, { evidence: [COMMIT] });
-    await expect(custom.store.requestCompletion(first.id, { evidence: [COMMIT] })).rejects.toThrow(/already done or cancelled/);
-    const dropped = await custom.store.create({ title: "B" });
-    await custom.store.update(dropped.id, { status: "dropped" });
-    await expect(custom.store.requestCompletion(dropped.id, { evidence: [COMMIT] })).rejects.toThrow(/already done or cancelled/);
   });
 
   it("已归档的卡 → card is archived", async () => {
@@ -376,7 +351,7 @@ describe("requestCompletion：拒绝（整体拒绝，卡一个字都不改）",
     const card = await store.create({ title: "A" });
     const archived = await store.archive(card.id, true);
     await expect(store.requestCompletion(card.id, { evidence: [COMMIT] })).rejects.toThrow(/archived/);
-    await expectUntouched(store, card.id, archived.revision, "todo");
+    await expectUntouched(store, card.id, archived.revision, "ready-for-agent");
   });
 
   it("有未答问题 → 拒绝；回答之后可以提交", async () => {
@@ -385,7 +360,7 @@ describe("requestCompletion：拒绝（整体拒绝，卡一个字都不改）",
     const { question } = await store.askQuestion(card.id, { text: "用 Redis 还是内存缓存？" });
     const asked = await store.get(card.id);
     await expect(store.requestCompletion(card.id, { evidence: [COMMIT] })).rejects.toThrow(/unanswered questions/);
-    await expectUntouched(store, card.id, asked!.revision, "todo");
+    await expectUntouched(store, card.id, asked!.revision, "ready-for-agent");
 
     await store.answerQuestions(card.id, { answers: [{ questionId: question.id, answer: "内存缓存" }] });
     const { target } = await store.requestCompletion(card.id, { evidence: [COMMIT] });
@@ -401,20 +376,18 @@ describe("requestCompletion：拒绝（整体拒绝，卡一个字都不改）",
     expect(target).toBe("review");
   });
 
-  it("依赖（前置卡）未完成 → 拒绝；前置完成后可以提交（review 与直接完成两种项目一样）", async () => {
-    for (const statuses of [undefined, NO_REVIEW]) {
-      const { store } = await setup(statuses);
-      const prerequisite = await store.create({ title: "前置" });
-      const card = await store.create({ title: "依赖前置" });
-      await store.createGraphRelation(prerequisite.id, card.id, "parent");
-      const linked = await store.get(card.id);
-      await expect(store.requestCompletion(card.id, { evidence: [COMMIT] })).rejects.toThrow(/dependencies are not done/);
-      await expectUntouched(store, card.id, linked!.revision, "todo");
+  it("依赖（前置卡）未完成 → 拒绝；前置完成后可以提交", async () => {
+    const { store } = await setup();
+    const prerequisite = await store.create({ title: "前置" });
+    const card = await store.create({ title: "依赖前置" });
+    await store.createGraphRelation(prerequisite.id, card.id, "parent");
+    const linked = await store.get(card.id);
+    await expect(store.requestCompletion(card.id, { evidence: [COMMIT] })).rejects.toThrow(/dependencies are not done/);
+    await expectUntouched(store, card.id, linked!.revision, "ready-for-agent");
 
-      await store.update(prerequisite.id, { status: statuses ? "shipped" : "done" });
-      const { target } = await store.requestCompletion(card.id, { evidence: [COMMIT] });
-      expect(target).toBe(statuses ? "done" : "review");
-    }
+    await store.update(prerequisite.id, { status: "resolved" });
+    const { target } = await store.requestCompletion(card.id, { evidence: [COMMIT] });
+    expect(target).toBe("review");
   });
 
   it("拒绝之后再用合法证据提交仍然成功（失败不留半截状态）", async () => {

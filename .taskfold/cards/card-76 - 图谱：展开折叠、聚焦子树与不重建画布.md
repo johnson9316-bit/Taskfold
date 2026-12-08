@@ -1,7 +1,7 @@
 ---
 id: CARD-76
 title: 图谱：展开折叠、聚焦子树与不重建画布
-status: todo
+status: ready-for-agent
 assignee: []
 created_date: '2026-10-16 06:16'
 updated_date: '2026-12-05 10:36'

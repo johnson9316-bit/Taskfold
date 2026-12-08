@@ -1,7 +1,7 @@
 ---
 id: CARD-8
 title: 项目、里程碑和资料排序界面
-status: done
+status: resolved
 assignee: []
 created_date: '2026-07-29 03:46'
 updated_date: '2026-10-08 10:16'

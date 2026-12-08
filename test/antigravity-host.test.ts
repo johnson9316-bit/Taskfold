@@ -878,10 +878,9 @@ describe("Taskfold UI fixes & Antigravity compatibility", () => {
               milestones: [],
               cards: [],
               statuses: [
-                { id: "todo", name: "To do", category: "unstarted", default: true },
-                { id: "done", name: "Done", category: "completed" },
+                { id: "ready-for-agent", category: "unstarted", default: true },
+                { id: "resolved", category: "completed" },
               ],
-              statusesConfigured: true,
             },
           });
         }
@@ -1020,7 +1019,7 @@ describe("Taskfold UI fixes & Antigravity compatibility", () => {
     ).toBe("https://...");
   });
 
-  it("shows displayId and Board ID label in card detail, validates project id pattern under /v, removes Gateway copy, and gates promote on executionEnabled", async () => {
+  it("shows displayId and Board ID label in card detail, omits project id input in new project modal, removes Gateway copy, and gates promote on executionEnabled", async () => {
     stubDomForBoardRender();
     const { client } = createFakeAppClient({
       hostCapabilities: { message: { text: {} }, updateModelContext: { text: {} } },
@@ -1058,10 +1057,9 @@ describe("Taskfold UI fixes & Antigravity compatibility", () => {
                 },
               ],
               statuses: [
-                { id: "todo", name: "To do", category: "unstarted", default: true },
-                { id: "done", name: "Done", category: "completed" },
+                { id: "ready-for-agent", category: "unstarted", default: true },
+                { id: "resolved", category: "completed" },
               ],
-              statusesConfigured: true,
             },
           });
         }
@@ -1107,7 +1105,7 @@ describe("Taskfold UI fixes & Antigravity compatibility", () => {
     expect(detailPanel.querySelector(".taskfold-project__flow")?.textContent).toContain("Mark blocked");
     expect(detailPanel.querySelector(".taskfold-project__flow")?.textContent).not.toContain("Queue for dispatch");
 
-    // 2. 切到 settings 检查 defaultWorkspaceHelp 无 Gateway 字样，新建项目弹窗 id pattern 在 /v 下合法
+    // 2. 切到 settings 检查 defaultWorkspaceHelp 无 Gateway 字样；从项目切换器打开新建项目弹窗时不再要求填写项目 ID
     detailPanel.querySelector<HTMLButtonElement>('header button[aria-label="Close"]')!.click();
     await appEl.updateComplete;
     const settingsBtn = [...appEl.querySelectorAll<HTMLButtonElement>(".taskfold-project__tabs button")].find(
@@ -1117,13 +1115,15 @@ describe("Taskfold UI fixes & Antigravity compatibility", () => {
     await appEl.updateComplete;
     expect(appEl.textContent).not.toContain("Gateway");
 
-    const newProjBtn = [...appEl.querySelectorAll<HTMLButtonElement>(".taskfold-project__topbar-actions button")].find(
-      (btn) => btn.textContent?.trim() === "New project",
-    );
-    newProjBtn!.click();
+    const switcherTrigger = appEl.querySelector<HTMLButtonElement>(".taskfold-project__switcher-trigger")!;
+    expect(switcherTrigger.textContent).toContain("Alpha");
+    switcherTrigger.click();
     await appEl.updateComplete;
-    const projIdInput = appEl.querySelector<HTMLInputElement>('openclaw-modal-dialog input[name="id"]')!;
-    expect(() => new RegExp(`^(?:${projIdInput.pattern})$`, "v")).not.toThrow();
+    const newProjBtn = appEl.querySelector<HTMLButtonElement>(".taskfold-project__switcher-create")!;
+    newProjBtn.click();
+    await appEl.updateComplete;
+    expect(appEl.querySelector('openclaw-modal-dialog input[name="id"]')).toBeNull();
+    expect(appEl.querySelector('openclaw-modal-dialog input[name="name"]')).not.toBeNull();
 
     // 3. 断连后提示不含 Gateway
     mounted.host.disconnect();
@@ -1155,10 +1155,9 @@ describe("Taskfold UI fixes & Antigravity compatibility", () => {
         },
       ],
       statuses: [
-        { id: "todo", name: "To do", category: "unstarted", default: true },
-        { id: "done", name: "Done", category: "completed" },
+        { id: "ready-for-agent", category: "unstarted", default: true },
+        { id: "resolved", category: "completed" },
       ],
-      statusesConfigured: true,
     };
     state.modal = { kind: "card-detail", cardId: "card-uuid-7" };
     const noop = () => {};
@@ -1193,10 +1192,6 @@ describe("Taskfold UI fixes & Antigravity compatibility", () => {
       blockCard: noop,
       unblockCard: noop,
       promoteCard: noop,
-      saveStatuses: noop,
-      deleteStatus: noop,
-      previewStatusMigration: noop,
-      migrateStatuses: noop,
       duplicateCard: noop,
       deleteCard: noop,
       archiveCard: noop,

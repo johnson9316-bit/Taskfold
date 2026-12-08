@@ -41,7 +41,6 @@ import { deliveryStateLabel } from "./card-detail-sections.ts";
 import { renderQuestionBadge, renderQuestionFilter } from "./card-questions-section.ts";
 import { renderDeliveryCheckBadge } from "./delivery-check-view.ts";
 import {
-  boardName,
   boardView,
   isArchivedCard,
   isSafeCssColor,
@@ -1216,7 +1215,7 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
         sort: sorted,
         collapsed: state.collapsedCardIds,
       });
-      const progress = requirementProgress(tree, requirement.id, statusRegistryOf(project));
+      const progress = requirementProgress(tree, requirement.id, statusRegistry);
       columns.push({
         id: requirement.id,
         title: requirement.title,
@@ -1278,7 +1277,6 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
       });
     }
   } else {
-    const statusRegistry = statusRegistryOf(project);
     const byStatus = new Map<TaskfoldStatus, TaskfoldCard[]>();
     for (const card of cards) {
       const status = displayStatusId(card, statusRegistry);
@@ -1303,72 +1301,9 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
   const hasActiveFilters =
     frontierCount > 0 || state.frontierFilter || waitingCount > 0 || state.questionFilter;
   const showCardStatus = view.groupBy !== "status";
+  const showBoardActions = !project.board.archivedAt || controller.projectManagementEnabled;
   return html`
     <section class="taskfold-project__board">
-      <div class="taskfold-project__section-heading">
-        <div class="taskfold-project__heading-title">
-          <h1>${boardName(project.board)}</h1>
-          <p>${project.board.currentObjective || project.board.description || project.board.id}</p>
-        </div>
-        <div class="taskfold-project__heading-actions">
-          ${project.board.archivedAt
-            ? controller.projectManagementEnabled
-              ? html`
-                  <button class="tf-btn" type="button" @click=${() => controller.archiveProject(false)}>
-                    ${t("taskfoldProject.restoreProject")}
-                  </button>
-                `
-              : nothing
-            : html`
-                ${controller.agentBridgeCapabilities
-                  ? html`
-                      <button
-                        class="tf-btn"
-                        type="button"
-                        data-taskfold-action="agent-run-frontier"
-                        ?disabled=${state.agentActionBusy || !controller.connected || frontierCount === 0}
-                        @click=${() => controller.dispatchFrontierToAgent?.("current")}
-                      >
-                        ${t("taskfoldProject.agentBridge.runNextFrontier")}
-                      </button>
-                    `
-                  : nothing}
-                ${layout === "board" && view.groupBy === "milestone"
-                  ? html`
-                      <button
-                        class="tf-btn"
-                        type="button"
-                        ?disabled=${!controller.connected}
-                        @click=${() => controller.openModal({ kind: "milestone" })}
-                      >
-                        ${t("taskfoldProject.newMilestone")}
-                      </button>
-                    `
-                  : nothing}
-                ${view.groupBy === "requirement"
-                  ? html`
-                      <button
-                        class="tf-btn"
-                        type="button"
-                        ?disabled=${!controller.connected}
-                        @click=${() =>
-                          controller.openModal({ kind: "card", cardKind: "requirement" })}
-                      >
-                        ${t("taskfoldProject.newRequirement")}
-                      </button>
-                    `
-                  : nothing}
-                <button
-                  class="tf-btn tf-btn--primary"
-                  type="button"
-                  ?disabled=${!controller.connected}
-                  @click=${() => controller.openModal({ kind: "card" })}
-                >
-                  ${t("taskfoldProject.newCard")}
-                </button>
-              `}
-        </div>
-      </div>
       <div class="taskfold-project__board-controls">
         ${renderBoardViewSwitcher(controller, settings, view)}
         ${hasActiveFilters
@@ -1452,6 +1387,66 @@ export function renderBoard(controller: TaskfoldProjectViewController) {
               )}
           >${view.sortDirection === "asc" ? "↑" : "↓"}</button>
         </div>
+        ${showBoardActions
+          ? html`
+              <div class="taskfold-project__heading-actions">
+                ${project.board.archivedAt
+                  ? html`
+                      <button class="tf-btn" type="button" @click=${() => controller.archiveProject(false)}>
+                        ${t("taskfoldProject.restoreProject")}
+                      </button>
+                    `
+                  : html`
+                      ${controller.agentBridgeCapabilities
+                        ? html`
+                            <button
+                              class="tf-btn"
+                              type="button"
+                              data-taskfold-action="agent-run-frontier"
+                              ?disabled=${state.agentActionBusy || !controller.connected || frontierCount === 0}
+                              @click=${() => controller.dispatchFrontierToAgent?.("current")}
+                            >
+                              ${t("taskfoldProject.agentBridge.runNextFrontier")}
+                            </button>
+                          `
+                        : nothing}
+                      ${layout === "board" && view.groupBy === "milestone"
+                        ? html`
+                            <button
+                              class="tf-btn"
+                              type="button"
+                              ?disabled=${!controller.connected}
+                              @click=${() => controller.openModal({ kind: "milestone" })}
+                            >
+                              ${t("taskfoldProject.newMilestone")}
+                            </button>
+                          `
+                        : nothing}
+                      ${view.groupBy === "requirement"
+                        ? html`
+                            <button
+                              class="tf-btn"
+                              type="button"
+                              ?disabled=${!controller.connected}
+                              @click=${() =>
+                                controller.openModal({ kind: "card", cardKind: "requirement" })}
+                            >
+                              ${t("taskfoldProject.newRequirement")}
+                            </button>
+                          `
+                        : nothing}
+                      <button
+                        class="tf-btn tf-btn--primary"
+                        type="button"
+                        ?disabled=${!controller.connected}
+                        @click=${() => controller.openModal({ kind: "card" })}
+                      >
+                        ${t("taskfoldProject.newCard")}
+                      </button>
+                    `}
+              </div>
+            `
+          : nothing}
       </div>
       ${project.board.archivedAt
         ? html`<div class="tf-callout">${t("taskfoldProject.projectArchived")}</div>`

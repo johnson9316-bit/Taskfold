@@ -237,13 +237,22 @@ describe("taskfold verify --json", () => {
     expect(resultOf(viaMain, card).state).toBe("merged");
   });
 
-  it("没有 review role 的项目：submit 直接完成的卡（阶段 done）同样被核对", async () => {
+  it("已批准完成（status: resolved, phase: done）且带提交证据的卡同样被核对", async () => {
     const { repo } = await newRepo();
-    await runJson(bundle, ["statuses", "edit", "review", "--role", "none"], { cwd: repo });
     const card = await createCard(repo, "Completed directly");
     git(repo, "checkout", "-q", "-b", "feat");
     const sha = commit(repo, "direct completion");
     await submit(repo, card, "HEAD");
+    // 模拟人工在看板上批准完成（移入 resolved）
+    const cardUuid = (await runJson(bundle, ["show", card], { cwd: repo })).card.id as string;
+    const { createTaskfoldFileStores } = await import("@taskfold/core/file-store.js");
+    const { TaskfoldProjectStore } = await import("@taskfold/core/store-projects.js");
+    const stores = createTaskfoldFileStores({ dataDir: path.join(repo, ".taskfold") });
+    try {
+      await new TaskfoldProjectStore(stores.cards, stores).move(cardUuid, "resolved", undefined);
+    } finally {
+      stores.close();
+    }
     git(repo, "checkout", "-q", "main");
     const result = resultOf(await runJson(bundle, ["verify"], { cwd: repo }), card);
     expect(result).toMatchObject({ phase: "done", state: "unmerged", commits: [{ sha, inBase: false }] });

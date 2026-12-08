@@ -1,7 +1,7 @@
 ---
 id: CARD-20
 title: BUG：项目、里程碑、资料和列内卡片缺少排序 UI
-status: done
+status: resolved
 assignee: []
 created_date: '2026-07-29 03:48'
 updated_date: '2026-07-30 07:00'

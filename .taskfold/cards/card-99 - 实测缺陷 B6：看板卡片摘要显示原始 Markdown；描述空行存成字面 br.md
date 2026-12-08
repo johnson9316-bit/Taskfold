@@ -1,7 +1,7 @@
 ---
 id: CARD-99
 title: 实测缺陷 B6：看板卡片摘要显示原始 Markdown；描述空行存成字面 <br />
-status: review
+status: claimed
 assignee: []
 created_date: '2026-10-23 07:24'
 updated_date: '2026-12-07 04:04'
@@ -28,6 +28,11 @@ ordinal: 9000
   "position": 9000,
   "createdAt": 1792740262540,
   "notes": "## 现象\n1. 看板卡片的描述摘要直接显示原始 Markdown：`## `、`<br />` 等都露出来，悬停还会弹出整段原文。\n2. 在描述编辑器里连敲两次回车留空行，存盘后的 Markdown 变成字面的 `<br />`（CLI `show` 可见）。\n\n## 复现线索\n新建卡片，描述里写一个 `## 标题`、一个有序列表，中间空一行 → 看看板卡片摘要与 `taskfold show`。\n\n## 期望\n摘要渲染成纯文本；空行存成标准 Markdown 空行，不产生 `<br />`。\n\n来源：需求/27-竞品实测-缺陷看板 第五节 P0（2026-10-23 用 vmcloud 的 10 个真实缺陷回放时撞到）。\n注意：现象来自 AI 子代理通过浏览器扩展的自动化操作，部分可能被自动化放大；修之前先人工复现，复现不了就记录后关闭。现场数据在 vmcloud 仓库 `.taskfold/`（card-4～card-13）。",
+  "delivery": {
+    "implementationState": "code_complete",
+    "verificationState": "human_required",
+    "updatedAt": 1796638409227
+  },
   "startedAt": 1796616260926,
   "metadata": {
     "comments": [

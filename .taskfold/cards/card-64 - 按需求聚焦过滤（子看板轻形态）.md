@@ -1,7 +1,7 @@
 ---
 id: CARD-64
 title: 按需求聚焦过滤（子看板轻形态）
-status: done
+status: resolved
 assignee: []
 created_date: '2026-10-14 10:38'
 updated_date: '2026-10-15 02:03'

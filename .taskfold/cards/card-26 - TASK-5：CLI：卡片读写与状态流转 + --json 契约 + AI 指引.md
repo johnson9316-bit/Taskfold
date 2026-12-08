@@ -1,7 +1,7 @@
 ---
 id: CARD-26
 title: CLI：卡片读写与状态流转 + --json 契约 + AI 指引
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:49'
 updated_date: '2026-10-08 10:16'

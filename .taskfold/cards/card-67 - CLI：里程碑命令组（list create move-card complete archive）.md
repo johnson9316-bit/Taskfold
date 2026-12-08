@@ -1,7 +1,7 @@
 ---
 id: CARD-67
 title: CLI：里程碑命令组（list/create/move-card/complete/archive）
-status: done
+status: resolved
 assignee: []
 created_date: '2026-10-14 10:46'
 updated_date: '2026-10-22 03:14'

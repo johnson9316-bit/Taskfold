@@ -35,3 +35,15 @@ await esbuild.build({
   logLevel: "warning",
 });
 await fs.chmod(outfile, 0o755);
+
+// 仅在构建默认 `packages/cli/dist/taskfold.js` 时顺带复制 `app.html`，保持 `--outfile` 测试构建路径轻量快速。
+if (!values.outfile) {
+  const antigravityAppHtml = path.resolve(PACKAGE_DIR, "..", "antigravity", "dist", "app.html");
+  const cliAppHtml = path.join(path.dirname(outfile), "app.html");
+  try {
+    await fs.access(antigravityAppHtml);
+    await fs.copyFile(antigravityAppHtml, cliAppHtml);
+  } catch {
+    // 尚未构建 @taskfold/antigravity 时跳过；`taskfold mcp` 运行期仍会回退探测或报错。
+  }
+}

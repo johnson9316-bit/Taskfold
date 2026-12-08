@@ -1,7 +1,7 @@
 ---
 id: CARD-60
 title: 评估是否补人工入口：评论、claim、心跳等 UI 缺口（副本）
-status: cancelled
+status: wontfix
 assignee: []
 created_date: '2026-10-14 08:54'
 updated_date: '2026-10-22 03:28'

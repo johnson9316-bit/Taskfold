@@ -154,7 +154,7 @@ describe("Taskfold native card execution", () => {
         options,
       }),
     ).rejects.toThrow(`card ${card.id} changed since revision ${prepared.expectedRevision}`);
-    expect(changed.status).toBe("done");
+    expect(changed.status).toBe("resolved");
     expect((options.runtime.worktrees.create as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(0);
     runId = "run-2";
   });
@@ -183,7 +183,7 @@ describe("Taskfold native card execution", () => {
 
     expect(started.card).toMatchObject({
       id: card.id,
-      status: "done",
+      status: "resolved",
       execution: { status: "running", sessionKey: started.sessionKey, runId: "run-1" },
       metadata: {
         automation: {
@@ -254,7 +254,7 @@ describe("Taskfold native card execution", () => {
       expectedRunId: currentRunId,
     });
     expect(stopped.card).toMatchObject({
-      status: "done",
+      status: "resolved",
       execution: { status: "blocked", runId: "run-2" },
     });
     expect(stopped.card.metadata?.claim).toBeUndefined();
@@ -296,7 +296,7 @@ describe("Taskfold native card execution", () => {
     // startTaskfoldCardExecution 对任意状态卡片重跑执行的路径（claimExecution() 不改
     // status），卡片进入时就是 `done`，且这条路径明确不改变卡片业务状态，所以启动失败
     // 也必须保持 `done`，不能被一次 Run 的失败冒充成 Card 状态。
-    expect(failed?.status).toBe("done");
+    expect(failed?.status).toBe("resolved");
     expect(failed?.sessionKey).toBeUndefined();
     expect(failed?.runId).toBeUndefined();
     expect(failed?.execution).toBeUndefined();
@@ -344,7 +344,7 @@ describe("Taskfold native card execution", () => {
     });
     expect(completed).toMatchObject({
       id: card.id,
-      status: "todo",
+      status: "ready-for-agent",
       execution: { status: "done", runId: "run-1" },
     });
     expect(completed?.metadata?.claim).toBeUndefined();

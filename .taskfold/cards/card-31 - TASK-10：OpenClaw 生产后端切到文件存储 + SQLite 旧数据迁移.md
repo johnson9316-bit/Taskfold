@@ -1,7 +1,7 @@
 ---
 id: CARD-31
 title: OpenClaw 生产后端切到文件存储 + SQLite 旧数据迁移
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:49'
 updated_date: '2026-10-14 07:51'

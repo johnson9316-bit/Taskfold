@@ -66,7 +66,8 @@ describe("scratch-store and lazy .taskfold/ dual-source adapter", () => {
       version: 1,
       card: {
         ...card1,
-        status: "review",
+        status: "claimed",
+        delivery: { implementationState: "code_complete", verificationState: "human_required", updatedAt: 1000 },
         priority: "high",
         updatedAt: Date.now(),
         metadata: {
@@ -80,7 +81,8 @@ describe("scratch-store and lazy .taskfold/ dual-source adapter", () => {
     expect(readFormatVersion(path.join(dataDir, "config.yml"))).toBe(TASKFOLD_FORMAT_VERSION);
 
     const afterWrite = await stores.cards.lookup(card1.id);
-    expect(afterWrite?.card.status).toBe("review");
+    expect(afterWrite?.card.status).toBe("claimed");
+    expect(afterWrite?.card.delivery?.implementationState).toBe("code_complete");
     expect(afterWrite?.card.priority).toBe("high");
     expect(afterWrite?.card.metadata?.questions).toHaveLength(1);
     // .scratch file stays clean: no TASKFOLD sentinel blocks!
@@ -129,7 +131,7 @@ describe("scratch-store and lazy .taskfold/ dual-source adapter", () => {
     expect(v2).not.toBe(v1);
 
     const afterExternalEdit = (await stores.cards.lookup(before.id))!.card;
-    expect(afterExternalEdit.status).toBe("running");
+    expect(afterExternalEdit.status).toBe("claimed");
     expect(afterExternalEdit.revision).toBeGreaterThan(before.revision + 1);
     expect(afterExternalEdit.priority).toBe("urgent");
 

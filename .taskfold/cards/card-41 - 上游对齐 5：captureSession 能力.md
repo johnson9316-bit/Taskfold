@@ -1,7 +1,7 @@
 ---
 id: CARD-41
 title: captureSession 能力
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:51'
 updated_date: '2026-10-08 10:16'

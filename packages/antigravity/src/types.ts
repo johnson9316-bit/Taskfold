@@ -11,7 +11,6 @@ export type TaskfoldScreen =
   | "graph"
   | "workflow"
   | "settings"
-  | "statuses"
   | "documents"
   | "trash";
 

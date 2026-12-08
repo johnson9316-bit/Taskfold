@@ -3,7 +3,8 @@
 // 就地换成新版本的块。
 import fs from "node:fs";
 import path from "node:path";
-import { TASKFOLD_PRIORITIES, TASKFOLD_STATUS_CATEGORIES } from "@taskfold/core/contract/index.js";
+import { TASKFOLD_PRIORITIES } from "@taskfold/core/contract/index.js";
+import { MATTPOCOCK_STATUS_IDS } from "@taskfold/core/status-registry.js";
 import { TASKFOLD_CLI_EXIT_CODES } from "./errors.js";
 import { TaskfoldCliError } from "./errors.js";
 import { TASKFOLD_CLI_SCHEMA_VERSION, TASKFOLD_CLI_VERSION } from "./version.js";
@@ -16,6 +17,26 @@ const BLOCK_PATTERN = /<!-- TASKFOLD GUIDELINES START(?: v[^\s>]*)? -->[\s\S]*?<
 /** 默认注入的文件（相对仓库根）：AGENTS.md 给 Codex 等，CLAUDE.md 给 Claude Code。 */
 export const DEFAULT_GUIDELINE_FILES = ["AGENTS.md", "CLAUDE.md"] as const;
 
+export const GUIDELINE_TARGETS = ["claude", "codex", "vscode", "antigravity", "dsh"] as const;
+export type GuidelineTarget = (typeof GUIDELINE_TARGETS)[number];
+
+const TARGET_GUIDELINE_FILE: Record<GuidelineTarget, string> = {
+  claude: "CLAUDE.md",
+  codex: "AGENTS.md",
+  vscode: path.join(".github", "copilot-instructions.md"),
+  antigravity: "AGENTS.md",
+  dsh: "AGENTS.md",
+};
+
+/** 把客户端目标映射为仓库内的指引文件路径（`all` 去重并按 AGENTS / CLAUDE / Copilot 顺序返回）。 */
+export function resolveGuidelineTargetFiles(repoRoot: string, target: GuidelineTarget | "all"): string[] {
+  const relatives =
+    target === "all"
+      ? [...new Set([TARGET_GUIDELINE_FILE.codex, TARGET_GUIDELINE_FILE.claude, TARGET_GUIDELINE_FILE.vscode])]
+      : [TARGET_GUIDELINE_FILE[target]];
+  return relatives.map((rel) => path.join(repoRoot, rel));
+}
+
 export function renderGuidelinesBlock(version: string = TASKFOLD_CLI_VERSION): string {
   return [
     `${START_PREFIX} v${version} -->`,
@@ -23,13 +44,12 @@ export function renderGuidelinesBlock(version: string = TASKFOLD_CLI_VERSION): s
     "",
     "This repository tracks its tasks with Taskfold; the cards live under `.taskfold/`.",
     "",
-    "- **Writes go through the `taskfold` CLI**, which takes cross-process locks and checks",
-    "  revisions. AI agents must use it; humans may hand-edit the Markdown, but keep the",
+    "- **Prefer Taskfold MCP tools (`taskfold_*`, `open_board`)** when connected; otherwise use the",
+    "  **`taskfold` CLI**, which takes cross-process locks and checks revisions.",
+    "  AI agents must use it; humans may hand-edit the Markdown, but keep the",
     "  `TASKFOLD` marker blocks intact and don't edit while a board or an agent is writing.",
-    "- Run `taskfold instructions` for the full usage before you first work with cards, or",
-    "  whenever you are unsure how a command behaves.",
-    '- Quick reference: `taskfold brief`, `taskfold show <id>`, `taskfold create "<title>"`; finish',
-    "  with `taskfold submit <id> --evidence <commit|./path|url>`. Add `--json` to parse output.",
+    "- Run `taskfold instructions` for full CLI usage, or start with `taskfold brief` (`--json` to parse).",
+    '- Quick CLI: `taskfold show <id>`, `taskfold create "<title>"`, `taskfold submit <id> --evidence <commit|./path|url>`.',
     "- Name projects/boards by purpose and milestones/phases by concrete goals or deliverables.",
     "  Avoid numbered names or prefixes (M1, M2, Phase 1, 阶段一); preserve user-specified names.",
     END_MARKER,
@@ -98,6 +118,7 @@ export function writeGuidelines(files: readonly string[]): GuidelinesFileResult[
     }
     const { content, action } = upsertGuidelinesBlock(existing);
     if (action !== "unchanged") {
+      fs.mkdirSync(path.dirname(absolute), { recursive: true });
       fs.writeFileSync(absolute, content);
     }
     results.push({ path: absolute, action });
@@ -129,11 +150,24 @@ export function renderInstructions(): string {
   return `# Taskfold CLI instructions (v${TASKFOLD_CLI_VERSION})
 
 Taskfold keeps task cards as Markdown files under \`.taskfold/\` at the root of the
-repository's main checkout. **AI agents: read and write cards only through the \`taskfold\` CLI.**
-It takes cross-process locks and checks card revisions; direct file writes bypass both and
-can silently overwrite a concurrent write. Hand edits are supported — the store detects
-them and bumps the card's revision — but keep the \`TASKFOLD\` marker block intact and
-never edit a file while a board or an agent is writing it.
+repository's main checkout. **AI agents: prefer the Taskfold MCP tools (\`open_board\` and
+\`taskfold_list/read/create/update/move/claim/complete\`) when connected, or use the \`taskfold\`
+CLI otherwise.** Both take cross-process locks and check card revisions; direct file writes
+bypass both and can silently overwrite a concurrent write. Hand edits are supported — the
+store detects them and bumps the card's revision — but keep the \`TASKFOLD\` marker block intact
+and never edit a file while a board or an agent is writing it.
+
+## MCP & agent integrations
+
+- **MCP server**: run \`taskfold mcp\` (or \`taskfold mcp serve\`) over stdio, or configure clients
+  with \`taskfold mcp install [--client claude|codex|vscode|antigravity|dsh|all] [--scope project|user]\`.
+- **Host-neutral skill**: install the \`taskfold-board\` skill with
+  \`taskfold skill install [--target claude|codex|vscode|antigravity|dsh|all] [--scope project|user]\`.
+- **Targeted guidelines**: \`taskfold guidelines --target <claude|codex|vscode|antigravity|dsh|all>\`
+  writes the Taskfold block into \`AGENTS.md\`, \`CLAUDE.md\`, or \`.github/copilot-instructions.md\`.
+- **PreToolUse / SessionStart / Stop hooks**: \`taskfold hooks install --target claude|codex|all\`
+  configures Claude Code (\`.claude/settings.local.json\`) and/or Codex (\`.codex/hooks.json\`,
+  including \`apply_patch\` write protection).
 
 ## Basics
 
@@ -172,8 +206,8 @@ user and do not rename existing items unless asked.
 | \`taskfold create <title...> [--notes t \\| --notes-file f] [--status s] [--priority p] [--labels a,b] [--agent id] [--board id] [--kind requirement] [--requirement <id>] [--milestone <id>]\` | creates a card |
 | \`taskfold update <id> [--title t] [--status s] [--priority p] [--add-label l] [--remove-label l] [--agent id] [--requirement <id>] [--milestone <id>] [--append-notes t \\| --append-notes-file f]\` | changes only the fields you pass |
 | \`taskfold update <id> --notes t --expect-revision N\` (or \`--notes-file f\`) | replaces the whole notes body |
-| \`taskfold submit <id> --evidence <commit-sha\\|./path\\|https://url> [--summary t]\` | asks for completion: records the evidence and moves the card to review for a human to approve |
-| \`taskfold verify [id] [--base ref] [--all]\` | reads cards and git history: are done / in-review cards' commits on the main branch? |
+| \`taskfold submit <id> --evidence <commit-sha\\|./path\\|url> [--summary t]\` | asks for completion: records evidence and marks delivery pending review (\`claimed\`) for a human to approve |
+| \`taskfold verify [id] [--base ref] [--all]\` | reads cards and git history: are resolved / in-review cards' commits on the main branch? |
 | \`taskfold delete <id>\` | deletes a card permanently (and its images) |
 | \`taskfold attach <id> <file...> [--append-notes]\` | stores image(s) in the card's folder and prints the Markdown to reference them |
 | \`taskfold boards\` | reads boards and card counts |
@@ -184,22 +218,21 @@ user and do not rename existing items unless asked.
 | \`taskfold milestone [list \\| create \\| move-card \\| complete \\| archive \\| restore]\` | reads or changes a board's milestones (\`.taskfold/milestones/\`) |
 | \`taskfold source [list \\| add \\| update \\| remove] <card>\` | reads or changes a card's source references |
 | \`taskfold docs [list \\| register \\| update \\| hide \\| restore \\| delete]\` | reads or changes the project's document library (\`.taskfold/documents/\`) |
-| \`taskfold statuses [list \\| add \\| edit \\| move \\| remove]\` | shows or changes the project's statuses (\`.taskfold/config.yml\`) |
-| \`taskfold migrate [--dry-run]\` | moves a project to the status model: writes its statuses, rewrites legacy ready / scheduled / blocked cards (backs up first) |
 | \`taskfold instructions\` | prints this text |
-| \`taskfold guidelines [file...]\` | writes the short Taskfold block into AGENTS.md / CLAUDE.md |
-| \`taskfold hooks [install \\| uninstall \\| status]\` | Claude Code hooks in \`.claude/settings.local.json\`: block direct edits of \`.taskfold/\` files, print \`brief\` at session start, remind once to record progress |
+| \`taskfold mcp [serve]\` | runs the Taskfold MCP stdio server (\`open_board\` + \`taskfold_*\` tools) |
+| \`taskfold mcp [install \\| uninstall \\| status] [--client <id\\|all>] [--scope <project\\|user>]\` | writes or inspects MCP client config across Claude, Codex, VS Code, Antigravity, and DSH |
+| \`taskfold skill [install \\| uninstall \\| status] [--target <id\\|all>] [--scope <project\\|user>]\` | installs or inspects the host-neutral \`taskfold-board\` skill |
+| \`taskfold guidelines [file...] [--target <id\\|all>]\` | writes the short Taskfold block into \`AGENTS.md\`, \`CLAUDE.md\`, or \`.github/copilot-instructions.md\` |
+| \`taskfold hooks [install \\| uninstall \\| status] [--target <claude\\|codex\\|all>]\` | hooks in \`.claude/settings.local.json\` / \`.codex/hooks.json\`: block direct edits of \`.taskfold/\` files, print \`brief\` at session start, remind once to record progress |
 
 Run \`taskfold <command> --help\` for every flag and more examples.
 
-- Statuses belong to the project: run \`taskfold statuses\` to see them. Every status sits in one of four
-  fixed categories (${TASKFOLD_STATUS_CATEGORIES.join(", ")}); a new project starts with todo, running,
-  review, done and cancelled, and new cards start in the project's default (normally \`todo\`). Pass a status id
-  to \`--status\`; an id that is not one of the project's statuses is an INVALID_ARGUMENT error.
+- Unified \`mattpocock\` statuses (${MATTPOCOCK_STATUS_IDS.join(", ")}). New cards default to
+  \`ready-for-agent\`. Legacy aliases (\`triage\`, \`backlog\`, \`todo\`, \`running\`, \`review\`, \`done\`,
+  \`cancelled\`) and retired marks (\`ready\`, \`blocked\`, \`scheduled\`) are accepted as input / read aliases.
 - Blocked, queued-for-dispatch and scheduled are **marks on a card, not statuses**. \`phase\` in the JSON
-  (and the \`(blocked)\` / \`(ready)\` / \`(scheduled)\` note in text output) shows them. The old
-  \`--status ready\` / \`blocked\` / \`scheduled\` still work: \`update --status ready\` queues a card for dispatch,
-  and \`list --status blocked\` lists blocked cards.
+  (and the \`(blocked)\` / \`(ready)\` / \`(scheduled)\` note in text output) shows them. Pass \`--status ready\` /
+  \`blocked\` to queue/list marks.
 - Priorities: ${TASKFOLD_PRIORITIES.join(", ")}.
 - Images: \`taskfold attach <id> shot.png\` copies the file to \`.taskfold/attachments/<card uuid>/\`
   and prints \`![shot](../attachments/<card uuid>/<name>.png)\`; paste that line into the notes
@@ -239,8 +272,8 @@ Run \`taskfold <command> --help\` for every flag and more examples.
    new body, and retry with the new revision.
 4. On LOCKED, wait about a second and rerun the same command. Nothing was written.
 5. **Finishing a card needs evidence.** Run \`taskfold submit <id> --evidence <commit-sha|./path|https://url>
-   --summary "<what changed>"\` (repeat \`--evidence\`; \`HEAD\` works). The card moves to review and a human
-   approves it on the board; in a project without a review status it is completed directly. Commits are
+   --summary "<what changed>"\` (repeat \`--evidence\`; \`HEAD\` works). The card stays in \`claimed\` with
+   delivery marked pending review until a human approves it on the board (\`resolved\`). Commits are
    checked with git, paths must exist in the repository. Put the card in the commit subject
    (\`card-12: ...\`) so \`taskfold verify\` can tie commits to cards.
 
@@ -251,7 +284,7 @@ Run \`taskfold <command> --help\` for every flag and more examples.
 | \`card\` | show, create, update, milestone move-card | \`card\`: id, shortId, displayId, title, status, phase, priority, labels, agentId, boardId, milestoneId, archived, revision, createdAt, updatedAt, notes, comments (id, shortId, body, createdAt, updatedAt), sourceReferences (id, shortId, label, target, note, position, createdAt, updatedAt), questions (the \`question\` fields below) |
 | \`card-list\` | list | \`boardId\` (null = all boards), \`cards\`: the same fields as \`card\` without notes |
 | \`card-deleted\` | delete | \`id\` |
-| \`submission\` | submit | \`target\` (review / done), \`evidence\`: kind (commit / path / url), value; \`card\` (the \`card\` fields) |
+| \`submission\` | submit | \`target\` (\`review\`), \`evidence\`: kind (commit / path / url), value; \`card\` (the \`card\` fields) |
 | \`card-images\` | attach | \`cardId\`, \`images\`: file, name, ref, markdown, mimeType, byteSize; \`card\` (the updated card with \`--append-notes\`, otherwise null) |
 | \`brief\` | brief | \`agentId\`, \`total\`, \`sections\`: waiting, inProgress, blocked, mine, next -- each \`total\` and \`cards\` (the \`card-list\` fields plus \`detail\`) |
 | \`delivery-check\` | verify | \`repoRoot\`, \`base\` (ref, sha; null without a main branch), \`reason\` (null / not-a-repository / no-base), \`results\`: cardId, displayId, title, phase, state (merged / unmerged / missing / none / unknown), staleEvidence, commits (sha, subject, sources, exists, inBase) |
@@ -267,12 +300,12 @@ Run \`taskfold <command> --help\` for every flag and more examples.
 | \`document-list\` | docs list | \`boardId\`, \`documents\`: id, shortId, boardId, key, section, source, type, title, summary, target, content, position, hidden, system, createdAt, updatedAt |
 | \`document\` | docs register, update, hide, restore | \`document\`: the same fields |
 | \`document-deleted\` | docs delete | \`id\` |
-| \`status-list\` | statuses (and its subcommands) | \`configured\` (false = the built-in defaults are in use), \`statuses\`: id, name?, category, color?, role?, default?; \`moved\` (remove only) |
-| \`migration\` | migrate | \`dryRun\`, \`changed\`, \`statuses\`, \`total\`, \`usage\`, \`rewrites\`: cardId, from, to; \`backupDir\`, \`conflicts\` |
 | \`init\` | init | \`dataDir\`, \`created\`, \`formatVersion\` |
 | \`guidelines\` | guidelines | \`version\`, \`files\`: path, action (created / inserted / updated / unchanged) |
 | \`instructions\` | instructions | \`version\`, \`text\` |
-| \`hooks\` | hooks install, uninstall, status | \`path\`, \`action\` (created / updated / removed / unchanged / status), \`hooks\`: pre-tool-use, session-start, stop (the installed command or null), \`gitIgnored\` |
+| \`mcp\` | mcp install, uninstall, status | \`scope\`, \`dryRun\`, \`results\`: client, scope, path, action, configured, note |
+| \`skill\` | skill install, uninstall, status | \`scope\`, \`targets\`, \`files\`: path, targets, action |
+| \`hooks\` | hooks install, uninstall, status | \`path\`, \`action\` (created / updated / removed / unchanged / status), \`hooks\`: pre-tool-use, session-start, stop (the installed command or null), \`gitIgnored\` (\`--target all\` wraps \`target: "all"\`, \`targets: [...]\`) |
 | \`error\` | any failure, on stderr | \`error\`: code, message, details |
 
 ## Error codes
@@ -286,7 +319,7 @@ ${errorCodeRows()}
 \`\`\`sh
 taskfold list --json
 taskfold create "Write the release notes" --labels docs --json      # note card.id
-taskfold update 1a2b3c4d --status running --json
+taskfold update 1a2b3c4d --status claimed --json
 taskfold update 1a2b3c4d --append-notes "Drafted the summary section." --json
 taskfold show 1a2b3c4d --json                                         # note card.revision, e.g. 4
 taskfold update 1a2b3c4d --notes-file notes.md --expect-revision 4 --json

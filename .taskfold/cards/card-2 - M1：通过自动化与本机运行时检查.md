@@ -1,7 +1,7 @@
 ---
 id: CARD-2
 title: 自动化与本机运行时检查
-status: done
+status: resolved
 assignee: []
 created_date: '2026-07-29 03:46'
 updated_date: '2026-09-28 09:56'

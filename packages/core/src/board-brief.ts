@@ -4,8 +4,11 @@
 import { cardPhase, type TaskfoldCardPhase } from "./card-phase.js";
 import { openQuestions } from "./card-questions.js";
 import type { TaskfoldCard, TaskfoldPriority } from "./contract/index.js";
-import type { TaskfoldStatusRegistry } from "./status-registry.js";
-import { cardBlockedByLinkIds } from "./board-frontier.js";
+import {
+  resolveCanonicalTaskfoldStatus,
+  type TaskfoldStatusRegistry,
+} from "./status-registry.js";
+import { cardBlockedByLinkIds, hasActiveClaim } from "./board-frontier.js";
 import { cardBoardId, cardParentIds, isRequirementCard } from "./store-card-helpers.js";
 
 /** 段的输出顺序；归段的优先级见 {@link buildTaskfoldBrief}。 */
@@ -38,11 +41,6 @@ const DEFAULT_LIMITS: Record<TaskfoldBriefSectionId, number> = {
 
 const PRIORITY_RANK: Record<TaskfoldPriority, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 
-function hasActiveClaim(card: TaskfoldCard, now: number): boolean {
-  const claim = card.metadata?.claim;
-  return Boolean(claim && (claim.expiresAt === undefined || claim.expiresAt > now));
-}
-
 /**
  * 现在能开工吗：未开始（todo / ready 阶段，不含 triage 与定时未到）、没被阻塞、没有未答问题、
  * 父卡都存在且已完成（与 store 的依赖判断一致：`byId` 要含归档与其他看板的卡）、不是需求卡（需求卡
@@ -65,7 +63,13 @@ export function isCardStartableNow(
     return false;
   }
   const labels = card.labels ?? [];
-  if (labels.includes("needs-info") || labels.includes("ready-for-human")) {
+  const canonical = resolveCanonicalTaskfoldStatus(card.status);
+  if (
+    canonical === "needs-info" ||
+    canonical === "ready-for-human" ||
+    labels.includes("needs-info") ||
+    labels.includes("ready-for-human")
+  ) {
     return false;
   }
   const blockedLinks = cardBlockedByLinkIds(card);
@@ -161,9 +165,11 @@ export function buildTaskfoldBrief(
       buckets.next.push({ card, phase });
     }
   }
+  const isDefaultStatus = (status: string) =>
+    status === registry.defaultStatus || resolveCanonicalTaskfoldStatus(status) === registry.defaultStatus;
   const queueOrder = (left: TaskfoldBriefItem, right: TaskfoldBriefItem) =>
     Number(right.phase === "ready") - Number(left.phase === "ready") ||
-    Number(right.card.status === registry.defaultStatus) - Number(left.card.status === registry.defaultStatus) ||
+    Number(isDefaultStatus(right.card.status)) - Number(isDefaultStatus(left.card.status)) ||
     PRIORITY_RANK[left.card.priority] - PRIORITY_RANK[right.card.priority] ||
     left.card.position - right.card.position ||
     left.card.createdAt - right.card.createdAt;

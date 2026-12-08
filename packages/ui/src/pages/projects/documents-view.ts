@@ -9,7 +9,6 @@ import type {
 import { t } from "../../i18n/index.ts";
 import { hydrateMarkdownImages, renderTaskfoldMarkdown } from "../../lib/markdown.ts";
 import {
-  boardName,
   renderOrderControls,
   reorderVisibleItemIds,
 } from "./project-view-helpers.ts";
@@ -227,12 +226,8 @@ export function renderDocuments(controller: TaskfoldProjectViewController) {
   });
   return html`
     <section class="taskfold-project__documents">
-      <div class="taskfold-project__section-heading">
-        <div>
-          <h1>${t("taskfoldProject.documentLibrary")}</h1>
-          <p>${boardName(project.board)}</p>
-        </div>
-        <div class="taskfold-project__heading-actions">
+      <div class="taskfold-project__documents-controls">
+        <div class="taskfold-project__documents-filters">
           <label class="taskfold-project__document-search">
             <span class="taskfold-project__sr-only">${t("taskfoldProject.searchDocuments")}</span>
             <input
@@ -272,6 +267,8 @@ export function renderDocuments(controller: TaskfoldProjectViewController) {
             />
             ${t("taskfoldProject.showHidden")}
           </label>
+        </div>
+        <div class="taskfold-project__heading-actions">
           <button
             class="tf-btn tf-btn--primary"
             type="button"

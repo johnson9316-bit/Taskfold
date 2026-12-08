@@ -1,7 +1,7 @@
 ---
 id: CARD-3
 title: Control UI 原生注入与实机冒烟验收
-status: done
+status: resolved
 assignee: []
 created_date: '2026-07-29 03:46'
 updated_date: '2026-10-08 10:16'

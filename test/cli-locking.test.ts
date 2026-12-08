@@ -64,11 +64,11 @@ describe("taskfold 锁冲突与 revision 冲突", () => {
       details: { id: card.id, reason: "lock-timeout", expectedRevision: card.revision },
     });
     expect((await runJson(bundle, ["show", card.id], { cwd: repo })).card).toMatchObject({
-      status: "todo",
+      status: "ready-for-agent",
       revision: card.revision,
     });
     const retried = await runJson(bundle, ["update", card.id, "--status", "running"], { cwd: repo });
-    expect(retried.card).toMatchObject({ status: "running", revision: card.revision + 1 });
+    expect(retried.card).toMatchObject({ status: "claimed", revision: card.revision + 1 });
   }, 30_000);
 
   it("revision 正确、只是锁被占着：整体替换正文报 LOCKED，不是 CONFLICT", async () => {

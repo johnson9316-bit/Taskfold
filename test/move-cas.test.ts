@@ -86,7 +86,7 @@ describe("move with expectedRevision", () => {
     const store = createStore();
     const { card } = await seed(store);
     const moved = await store.move(card.id, "review", undefined, undefined, { expectedRevision: card.revision });
-    expect(moved.status).toBe("review");
+    expect(moved.status).toBe("claimed");
     expect(moved.revision).toBeGreaterThan(card.revision);
   });
 
@@ -98,7 +98,7 @@ describe("move with expectedRevision", () => {
       store.move(card.id, "review", undefined, undefined, { expectedRevision: card.revision }),
     ).rejects.toBeInstanceOf(TaskfoldRevisionConflictError);
     const after = await store.get(card.id);
-    expect(after).toMatchObject({ status: "todo", revision: other.revision, title: "changed elsewhere" });
+    expect(after).toMatchObject({ status: "ready-for-agent", revision: other.revision, title: "changed elsewhere" });
   });
 
   it("does not retry a CAS lost to a concurrent write when a revision is given", async () => {
@@ -109,7 +109,7 @@ describe("move with expectedRevision", () => {
     await expect(
       store.move(card.id, "review", undefined, undefined, { expectedRevision: card.revision }),
     ).rejects.toBeInstanceOf(TaskfoldRevisionConflictError);
-    expect((await store.get(card.id))?.status).toBe("todo");
+    expect((await store.get(card.id))?.status).toBe("ready-for-agent");
   });
 
   it("without the option still re-reads and retries a lost CAS, as before", async () => {
@@ -118,7 +118,7 @@ describe("move with expectedRevision", () => {
     const { card } = await seed(store);
     cards.arm();
     const moved = await store.move(card.id, "review", undefined);
-    expect(moved).toMatchObject({ status: "review", title: "written concurrently" });
+    expect(moved).toMatchObject({ status: "claimed", title: "written concurrently" });
   });
 });
 
@@ -173,7 +173,7 @@ describe("OpenClaw gateway does not forward expectedRevision to move / moveMiles
       expectedRevision: card.revision,
     });
     expect(response.ok).toBe(true);
-    expect(response.payload.card).toMatchObject({ status: "review", title: "changed elsewhere" });
+    expect(response.payload.card).toMatchObject({ status: "claimed", title: "changed elsewhere" });
   });
 
   it("taskfold.cards.moveMilestone ignores a stale expectedRevision in the request", async () => {
@@ -198,7 +198,7 @@ describe("OpenClaw gateway does not forward expectedRevision to move / moveMiles
     cards.arm();
     const response = await call("taskfold.cards.move", { id: card.id, status: "review" });
     expect(response.ok).toBe(true);
-    expect(response.payload.card).toMatchObject({ status: "review", title: "written concurrently" });
+    expect(response.payload.card).toMatchObject({ status: "claimed", title: "written concurrently" });
   });
 
   it("taskfold.cards.moveMilestone still retries a CAS lost to a concurrent write", async () => {

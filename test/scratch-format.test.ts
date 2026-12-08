@@ -159,8 +159,7 @@ describe("scratch-format parser and lossless writer", () => {
     expect(parsed.title).toBe("Implement session refresh");
     expect(parsed.displayId).toBe("auth#02");
     expect(parsed.issueNumber).toBe(2);
-    expect(parsed.status).toBe("todo");
-    expect(parsed.labels).toContain("ready-for-agent");
+    expect(parsed.status).toBe("ready-for-agent");
     expect(parsed.labels).toContain("wayfinder:research");
     expect(parsed.typeTag).toBe("research");
     expect(parsed.blockedBy).toEqual([
@@ -209,7 +208,7 @@ describe("scratch-format parser and lossless writer", () => {
       registry: UNCONFIGURED_STATUS_REGISTRY,
     });
 
-    expect(parsed.status).toBe("todo");
+    expect(parsed.status).toBe("ready-for-agent");
     expect(parsed.labels).toEqual([]);
     expect(parsed.blockedBy).toEqual([]);
 
@@ -227,16 +226,16 @@ describe("scratch-format parser and lossless writer", () => {
   it("maps statuses bidirectionally including needs-triage, needs-info, ready-for-human, resolved, and wontfix", () => {
     expect(
       mapScratchStatusToTaskfold("needs-triage", { registry: UNCONFIGURED_STATUS_REGISTRY }).status,
-    ).toBe("triage");
+    ).toBe("needs-triage");
     expect(
       mapScratchStatusToTaskfold("needs-info", { registry: UNCONFIGURED_STATUS_REGISTRY }),
-    ).toMatchObject({ status: "triage", labels: ["needs-info"] });
+    ).toMatchObject({ status: "needs-info", labels: [] });
     expect(
       mapScratchStatusToTaskfold("ready-for-human", { registry: UNCONFIGURED_STATUS_REGISTRY }),
-    ).toMatchObject({ status: "todo", labels: ["ready-for-human"] });
+    ).toMatchObject({ status: "ready-for-human", labels: [] });
     expect(
       mapScratchStatusToTaskfold("wontfix", { registry: UNCONFIGURED_STATUS_REGISTRY }).status,
-    ).toBe("cancelled");
+    ).toBe("wontfix");
 
     expect(
       mapTaskfoldStatusToScratch("done", [], { registry: UNCONFIGURED_STATUS_REGISTRY }),
@@ -245,7 +244,7 @@ describe("scratch-format parser and lossless writer", () => {
       mapTaskfoldStatusToScratch("cancelled", [], { registry: UNCONFIGURED_STATUS_REGISTRY }),
     ).toBe("wontfix");
     expect(
-      mapTaskfoldStatusToScratch("todo", ["ready-for-human"], {
+      mapTaskfoldStatusToScratch("ready-for-human", [], {
         registry: UNCONFIGURED_STATUS_REGISTRY,
       }),
     ).toBe("ready-for-human");

@@ -1,7 +1,7 @@
 ---
 id: CARD-37
 title: 看板「分列方式/排序方式」下拉框重渲染后显示第一项
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:49'
 updated_date: '2026-10-08 10:16'

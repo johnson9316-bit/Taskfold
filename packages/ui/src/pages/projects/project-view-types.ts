@@ -12,10 +12,8 @@ import type {
   TaskfoldProjectDocumentType,
   TaskfoldProjectView,
   TaskfoldStatus,
-  TaskfoldStatusDefinition,
 } from "@taskfold/core/contract/index.js";
 import type { TaskfoldDeliveryReport } from "@taskfold/core/delivery-verify.js";
-import type { TaskfoldStatusMigrationReport } from "@taskfold/core/status-migration.js";
 import type {
   TaskfoldAgentDispatchOptions,
   TaskfoldAgentDispatchTarget,
@@ -43,8 +41,6 @@ export type TaskfoldProjectModal =
   | { kind: "board-view"; viewId?: string; requirementId?: string }
   | { kind: "document"; document?: TaskfoldProjectDocument; documentType?: TaskfoldProjectDocumentType }
   | { kind: "card-detail"; cardId: string }
-  /** 删除一个状态：用这个状态的卡要先选个去处。 */
-  | { kind: "status-delete"; statusId: string }
   | { kind: "execution-start"; cardId: string }
   | {
       kind: "move-project";
@@ -161,12 +157,6 @@ export type TaskfoldProjectUiState = {
   tabsMoreOpen: boolean;
   /** 顶栏语言切换菜单是否展开。 */
   languageMenuOpen: boolean;
-  /** 状态设置页的草稿（改名 / 改类别 / 排序…尚未保存）；null 表示没改过，直接显示项目的状态。 */
-  statusDraft: TaskfoldStatusDefinition[] | null;
-  /** 状态设置页提交 / 迁移失败的原因，显示在页内。 */
-  statusError: string | null;
-  /** 迁移预览（dry-run）的结果；null 表示还没预览。 */
-  statusMigration: TaskfoldStatusMigrationReport | null;
   graphMode: "mindmap" | "flow";
   /** 导图「展开到几级」：0 = 默认规则，1～3，Infinity = 全部。 */
   graphLevel: number;
@@ -280,11 +270,6 @@ export type TaskfoldProjectViewController = {
   blockCard: (id: string, reason: string) => void;
   unblockCard: (id: string) => void;
   promoteCard: (id: string) => void;
-  /** 状态设置：整体保存状态集、删除一个状态（卡先移走）、预览 / 执行迁移。 */
-  saveStatuses: (statuses: TaskfoldStatusDefinition[]) => void;
-  deleteStatus: (id: string, moveCardsTo?: string) => void;
-  previewStatusMigration: () => void;
-  migrateStatuses: () => void;
   duplicateCard: (id: string) => void;
   deleteCard: (id: string) => void;
   archiveCard: (id: string, archived: boolean) => void;
@@ -427,9 +412,6 @@ export function createTaskfoldProjectUiState(): TaskfoldProjectUiState {
     projectMenuOpen: false,
     tabsMoreOpen: false,
     languageMenuOpen: false,
-    statusDraft: null,
-    statusError: null,
-    statusMigration: null,
     graphMode: "mindmap",
     graphLevel: 0,
     graphZoom: 1,

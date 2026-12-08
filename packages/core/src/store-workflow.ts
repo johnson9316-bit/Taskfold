@@ -11,7 +11,12 @@ import type {
   TaskfoldRunAttempt,
   TaskfoldStatus,
 } from "./contract/index.js";
-import { cardPhase, isStartablePhase, phasePatch } from "./card-phase.js";
+import {
+  cardPhase,
+  isStartablePhase,
+  pendingReviewDeliveryPatch,
+  phasePatch,
+} from "./card-phase.js";
 import { hasOpenQuestions } from "./card-questions.js";
 import {
   evidenceToProofInput,
@@ -68,13 +73,14 @@ import {
   normalizeArtifact,
   normalizeAutomation,
   normalizeBoundedString,
+  normalizeDelivery,
   normalizeOptionalString,
   normalizeProofInput,
   normalizeStringList,
   optionalStatusInput,
   removeUndefinedMetadataFields,
 } from "./store-normalizers.js";
-import { TaskfoldRevisionConflictError } from "./store-core.js";
+import { resetPendingReviewDelivery, TaskfoldRevisionConflictError } from "./store-core.js";
 import { TaskfoldPromoteStore } from "./store-promote.js";
 
 function assertClaimIdentity(claim: TaskfoldClaim, input: TaskfoldHeartbeatInput): void {
@@ -127,6 +133,28 @@ function preparedLaunchMatchesCard(card: TaskfoldCard, expected: TaskfoldPrepare
     card.execution?.sessionKey === expected.requestedSessionKey &&
     card.execution?.runId === expected.provisionalRunId
   );
+}
+
+const RUNNING_EXECUTION_STATUS: TaskfoldExecution["status"] = "running";
+
+function buildRunningExecution(
+  existing: TaskfoldCard,
+  input: { sessionKey: string; runId?: string; engine?: string; model?: string; now: number },
+): TaskfoldExecution {
+  const engine = input.engine ?? existing.execution?.engine;
+  const model = input.model ?? existing.execution?.model;
+  return {
+    id: existing.execution?.id ?? `${existing.id}:agent-session`,
+    kind: "agent-session",
+    mode: existing.execution?.mode ?? "autonomous",
+    status: RUNNING_EXECUTION_STATUS,
+    ...(engine ? { engine } : {}),
+    ...(model ? { model } : {}),
+    sessionKey: input.sessionKey,
+    ...(input.runId ? { runId: input.runId } : {}),
+    startedAt: existing.execution?.startedAt ?? existing.startedAt ?? input.now,
+    updatedAt: input.now,
+  };
 }
 
 type TaskfoldExecutionAssociationInput = {
@@ -341,18 +369,11 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
         preparedAt: now,
         preparedBy: taskfoldInstanceId(),
       };
-      const execution: TaskfoldExecution = {
-        id: existing.execution?.id ?? `${existing.id}:agent-session`,
-        kind: "agent-session",
-        mode: existing.execution?.mode ?? "autonomous",
-        status: "running",
-        ...(existing.execution?.engine ? { engine: existing.execution.engine } : {}),
-        ...(existing.execution?.model ? { model: existing.execution.model } : {}),
+      const execution = buildRunningExecution(existing, {
         sessionKey: requestedSessionKey,
         runId: provisionalRunId,
-        startedAt: existing.execution?.startedAt ?? existing.startedAt ?? now,
-        updatedAt: now,
-      };
+        now,
+      });
       const card = await this.updateCard(
         id,
         {
@@ -432,20 +453,13 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
           return undefined;
         }
         const now = Date.now();
-        const nextEngine = engine ?? existing.execution?.engine;
-        const nextModel = model ?? existing.execution?.model;
-        const execution: TaskfoldExecution = {
-          id: existing.execution?.id ?? `${existing.id}:agent-session`,
-          kind: "agent-session",
-          mode: existing.execution?.mode ?? "autonomous",
-          status: "running",
-          ...(nextEngine ? { engine: nextEngine } : {}),
-          ...(nextModel ? { model: nextModel } : {}),
+        const execution = buildRunningExecution(existing, {
           sessionKey,
-          ...(runId ? { runId } : {}),
-          startedAt: existing.execution?.startedAt ?? existing.startedAt ?? now,
-          updatedAt: now,
-        };
+          runId,
+          engine,
+          model,
+          now,
+        });
         const launch: TaskfoldLaunchState = {
           ...expectedLaunch,
           phase: "accepted",
@@ -464,10 +478,18 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
         if (!patch) {
           return undefined;
         }
-        return await this.updateCard(id, patch, {
-          allowAutomationLaunch: true,
-          expectedRevision: existing.revision,
-        });
+        const resetDelivery = resetPendingReviewDelivery(existing.delivery, "in_progress", now);
+        return await this.updateCard(
+          id,
+          {
+            ...patch,
+            ...(resetDelivery ? { delivery: resetDelivery } : {}),
+          },
+          {
+            allowAutomationLaunch: true,
+            expectedRevision: existing.revision,
+          },
+        );
       });
     });
   }
@@ -784,11 +806,13 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
     const running = isStartablePhase(cardPhase(card, registry))
       ? phasePatch(card, "running", registry)
       : undefined;
+    const resetDelivery = resetPendingReviewDelivery(card.delivery, "in_progress", Date.now());
     return await this.updateCard(
       card.id,
       {
         status: running?.status ?? card.status,
         agentId: card.agentId ?? ownerId,
+        ...(resetDelivery ? { delivery: resetDelivery } : {}),
         ...(running ? { metadata: { ...card.metadata, ...running.flags } } : {}),
       },
       { expectedRevision: card.revision },
@@ -843,7 +867,7 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
         throw new Error(`card not found: ${id}`);
       }
       // 状态交给 updateCard 校验 / 翻译（已退役的 ready 等旧值也能用）。
-      const status = optionalStatusInput(input.status) ?? existing.status;
+      const requestedStatus = optionalStatusInput(input.status);
       const claim = existing.metadata?.claim;
       if (claim) {
         assertClaimIdentity(claim, input);
@@ -851,10 +875,10 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
       return await this.updateCard(
         id,
         {
-          status,
+          ...(requestedStatus !== undefined ? { status: requestedStatus } : {}),
           metadata: { ...existing.metadata, claim: undefined },
         },
-        { enforceStatusHolds: input.status !== undefined, expectedRevision: existing.revision },
+        { enforceStatusHolds: requestedStatus !== undefined, expectedRevision: existing.revision },
       );
     }));
   }
@@ -970,14 +994,14 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
   }
 
   /**
-   * agent 申请完成（card-89）：带上证据（commit / 文件 / 链接，见 card-evidence.ts），项目有 review
-   * 状态就把卡移到 review 等人批准，没有就直接完成。证据追加为 proof，摘要记为评论。有未答问题、
-   * 已结束、依赖未完成时拒绝。人在看板上完成卡片不经过这里。
+   * agent 申请完成（card-89）：带上证据（commit / 文件 / 链接，见 card-evidence.ts），将卡片置为
+   * `claimed` 并把 `delivery.implementationState` 设为 `code_complete`（待人核验 / verify 通过后进入 `resolved`）。
+   * 证据追加为 proof，摘要记为评论。有未答问题、已结束、依赖未完成时拒绝。人在看板上直接完成卡片不经过这里。
    */
   async requestCompletion(
     id: string,
     input: TaskfoldCompletionRequestInput,
-  ): Promise<{ card: TaskfoldCard; target: "review" | "done" }> {
+  ): Promise<{ card: TaskfoldCard; target: "review" }> {
     const evidence = Array.isArray(input.evidence)
       ? input.evidence.map(normalizeEvidence).filter((entry): entry is TaskfoldEvidence => entry !== undefined)
       : [];
@@ -1004,20 +1028,26 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
         throw new Error(UNANSWERED_QUESTIONS_MESSAGE);
       }
       const now = Date.now();
-      const target = registry.withRole("review") === undefined ? "done" : "review";
-      const patch = phasePatch(existing, target, registry, { now });
+      const target = "review" as const;
+      const patch = phasePatch(existing, "review", registry, { now });
       const metadata = clearDiagnostics(existing.metadata, ["missing_proof"]);
-      // 重复提交（例如已在 review 时补证据）不重复记同一条证据。
+      // 重复提交（例如已在待核验时补证据）不重复记同一条证据。
       const recorded = new Set(
         (metadata.proof ?? []).map((proof) => JSON.stringify(parseEvidenceProof(proof) ?? null)),
       );
       const proofs = evidence
         .filter((entry) => !recorded.has(JSON.stringify(entry)))
         .map((entry) => normalizeProofInput(evidenceToProofInput(entry), now));
+      const delivery = normalizeDelivery(
+        pendingReviewDeliveryPatch(existing.delivery, now),
+        existing.delivery,
+        now,
+      );
       const card = await this.updateCard(
         id,
         {
           status: patch.status,
+          ...(delivery ? { delivery } : {}),
           metadata: {
             ...metadata,
             ...patch.flags,
@@ -1090,7 +1120,7 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
             ),
           },
         },
-        { expectedRevision: existing.revision },
+        { expectedRevision: existing.revision, phaseFlags: blockedPatch.flags },
       );
     }));
   }
@@ -1108,7 +1138,7 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
       return await this.updateCard(
         id,
         { status: todo.status, metadata: { ...metadata, ...todo.flags, stale: null } },
-        { expectedRevision: existing.revision },
+        { expectedRevision: existing.revision, phaseFlags: todo.flags },
       );
     }));
   }
@@ -1126,7 +1156,7 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
       assertCanMutateClaimedCard(existing, scope === null ? undefined : scope);
       const agentId =
         input.agentId === undefined ? existing.agentId : normalizeOptionalString(input.agentId);
-      const status = optionalStatusInput(input.status) ?? existing.status;
+      const requestedStatus = optionalStatusInput(input.status);
       const reason = normalizeBoundedString(input.reason, undefined, 1000, "reassign reason");
       const shouldResetFailures = input.resetFailures !== false;
       const baseMetadata = shouldResetFailures
@@ -1144,7 +1174,11 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
       };
       return await this.updateCard(
         id,
-        { agentId, status, metadata },
+        {
+          agentId,
+          ...(requestedStatus !== undefined ? { status: requestedStatus } : {}),
+          metadata,
+        },
         { enforceStatusHolds: true, expectedRevision: existing.revision },
       );
     }));
@@ -1170,11 +1204,11 @@ export class TaskfoldWorkflowStore extends TaskfoldPromoteStore {
         input.status === undefined && cardPhase(existing, registry, now) === "running"
           ? phasePatch(existing, "ready", registry, { now })
           : undefined;
-      const targetStatus = requeued?.status ?? optionalStatusInput(input.status) ?? existing.status;
+      const requestedStatus = requeued?.status ?? optionalStatusInput(input.status);
       const reclaimed = await this.updateCard(
         id,
         {
-          status: targetStatus,
+          ...(requestedStatus !== undefined ? { status: requestedStatus } : {}),
           execution: existing.execution?.status === "running" ? null : existing.execution,
           metadata: {
             ...existing.metadata,

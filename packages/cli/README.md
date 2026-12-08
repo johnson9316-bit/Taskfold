@@ -53,8 +53,8 @@ and `.gitignore`; the rest is created on demand.
 | `taskfold create <title...> [--notes t \| --notes-file f] [--status s] [--priority p] [--labels a,b] [--agent id] [--board id] [--milestone id]` | writes a new card |
 | `taskfold update <id> [--title t] [--status s] [--priority p] [--add-label l] [--remove-label l] [--agent id] [--milestone id] [--append-notes t \| --append-notes-file f]` | writes the fields you pass |
 | `taskfold update <id> --notes t --expect-revision N` (or `--notes-file f`) | replaces the whole body |
-| `taskfold submit <id> --evidence <commit-sha\|./path\|https://url> [--summary t]` | asks for completion: records the evidence and moves the card to review (done if the project has no review status) |
-| `taskfold verify [id] [--base ref] [--all]` | reads cards and git history: are done / in-review cards' commits on the main branch? |
+| `taskfold submit <id> --evidence <commit-sha\|./path\|https://url> [--summary t]` | asks for completion: records evidence and marks delivery pending review (`claimed`) for human approval |
+| `taskfold verify [id] [--base ref] [--all]` | reads cards and git history: are resolved / in-review cards' commits on the main branch? |
 | `taskfold ask <id> <question...> [--from name] [--wait]` | records a question on a card for a human to answer |
 | `taskfold wait <id> [--question q] [--timeout s]` | waits (polling, no lock) until the card's questions are answered |
 | `taskfold answer <id> [answer...] [--question q] [--text-file f]` | answers a question |
@@ -65,11 +65,12 @@ and `.gitignore`; the rest is created on demand.
 | `taskfold milestone [list \| create \| move-card \| complete \| archive \| restore]` | reads or writes a board's milestones (`.taskfold/milestones/`) |
 | `taskfold source [list \| add \| update \| remove] <card>` | reads or writes a card's source references |
 | `taskfold docs [list \| register \| update \| hide \| restore \| delete]` | reads or writes the project's document library (`.taskfold/documents/`) |
-| `taskfold statuses [list \| add \| edit \| move \| remove]` | shows or changes the project's statuses (`.taskfold/config.yml`) |
-| `taskfold migrate [--dry-run]` | moves a project to the status model (writes its statuses, rewrites legacy `ready` / `scheduled` / `blocked` cards; backs up first) |
 | `taskfold instructions` | prints the detailed guide for AI agents |
-| `taskfold guidelines [file...]` | writes the Taskfold block into AGENTS.md / CLAUDE.md |
-| `taskfold hooks [install \| uninstall \| status]` | Claude Code hooks in `.claude/settings.local.json` (see below) |
+| `taskfold mcp [serve] [--data-dir <dir>] [--app-html <file>] [--cwd <dir>]` | runs the Taskfold MCP stdio server (`open_board` + `taskfold_*` tools) |
+| `taskfold mcp [install \| uninstall \| status] [--client <id\|all>] [--scope <project\|user>] [--data-dir <dir>] [--dry-run]` | configures MCP client integration for `claude`, `codex`, `vscode`, `antigravity`, and `dsh` |
+| `taskfold skill [install \| uninstall \| status] [--target <id\|all>] [--scope <project\|user>]` | installs or inspects the host-neutral `taskfold-board` skill |
+| `taskfold guidelines [file...] [--target <id\|all>]` | writes the Taskfold block into `AGENTS.md`, `CLAUDE.md`, or `.github/copilot-instructions.md` |
+| `taskfold hooks [install \| uninstall \| status] [--target <claude\|codex\|all>]` | Claude Code / Codex hooks in `.claude/settings.local.json` / `.codex/hooks.json` (see below) |
 
 Every command's `--help` lists its flags, what it reads and writes, and examples.
 
@@ -116,21 +117,14 @@ it a card before using those id-only commands on its milestones or documents.
 
 ## Statuses
 
-Statuses belong to the project and live in `.taskfold/config.yml` (`statuses:`). Every
-status sits in one of four fixed categories — `unstarted`, `started`, `completed`,
-`cancelled` — and only the category (plus two optional roles, `review` and `intake`) matters
-to Taskfold; names, order and colours are yours. A project that has not saved its own list uses
-the built-in five: `todo`, `running` (shown as "In progress"), `review`, `done`, `cancelled`.
+Taskfold uses the unified 7-status `mattpocock/skills` model directly:
 
-- `taskfold statuses` lists them; `add`, `edit`, `move` and `remove` change them
-  (`remove --move-cards-to <id>` moves the cards that use a status before deleting it).
+`needs-triage`, `needs-info`, `ready-for-agent` (default), `ready-for-human`, `claimed`, `resolved`, `wontfix`.
+
+- Legacy aliases (`triage`, `backlog`, `todo`, `running`, `review`, `done`, `cancelled`) are still accepted as read/filter aliases and normalized on write.
 - **Blocked, queued for dispatch and scheduled are marks on a card, not statuses.** They show up
   as `phase` in `--json` and as `(blocked)` / `(ready)` / `(scheduled)` in text output.
   `--status ready|blocked|scheduled` still works as input and as a `list` filter.
-- Saving statuses (or the first write that uses a mark or a new status) upgrades the project to
-  `format_version: 4`; older Taskfold versions then open it read-only. `taskfold migrate` does
-  the whole move in one go and backs up `cards/`, `milestones/` and `config.yml` to
-  `.taskfold/.runtime/backup-<time>/` first. It is safe to rerun.
 
 ## Questions, completion and delivery
 
@@ -141,11 +135,11 @@ These keep the split between agents (who use this CLI) and humans (who use the b
   `taskfold wait <card>` polls the file until it is answered (default timeout 100 s, then
   `TIMEOUT`, exit 9; it never takes a lock). A card with an unanswered question cannot be claimed
   or dispatched. The first question upgrades the project to `format_version: 5`.
-- **Completion needs evidence**: `update` / `create` refuse done-type and review statuses
+- **Completion needs evidence**: `update` / `create` refuse done-type (`resolved` / `done`) and `review` statuses
   (`REJECTED`, with the exact `taskfold submit` command in `details.fix`). `taskfold submit <card>
   --evidence <commit|./path|url>` checks the evidence (commits with git, paths must exist in the
-  repository), records it as proof and moves the card to review for a human to approve on the
-  board. Humans completing cards on the board are not affected.
+  repository), records it as proof, keeps the card in `claimed` and marks delivery pending review
+  until a human approves it on the board. Humans completing cards on the board are not affected.
 - **Delivery check**: `taskfold verify` asks git whether done / in-review cards really shipped:
   their submit-evidence commits, plus commits whose **subject** mentions `card-N`, must be on the
   main branch (`--base`, else `origin/HEAD`, `main`, `master`). It writes nothing and exits 0.
@@ -185,18 +179,18 @@ These keep the split between agents (who use this CLI) and humans (who use the b
 | `document-list` | docs list | `boardId`, `documents`: id, shortId, boardId, key, section, source, type, title, summary, target, content, position, hidden, system, createdAt, updatedAt |
 | `document` | docs register, update, hide, restore | `document`: the same fields |
 | `document-deleted` | docs delete | `id` |
-| `status-list` | statuses (and its subcommands) | `configured`, `statuses`: id, name?, category, color?, role?, default?; `moved` (remove only) |
-| `migration` | migrate | `dryRun`, `changed`, `statuses`, `total`, `usage`, `rewrites` (cardId, from, to), `backupDir`, `conflicts` |
 | `init` | init | `dataDir`, `created`, `formatVersion` |
 | `guidelines` | guidelines | `version`, `files`: path, action |
 | `instructions` | instructions | `version`, `text` |
+| `mcp` | mcp install, uninstall, status | `scope`, `dryRun`, `results`: client, scope, path, action, configured, note |
+| `skill` | skill install, uninstall, status | `scope`, `targets`, `files`: path, targets, action |
 | `brief` | brief | `agentId`, `total`, `sections`: waiting, inProgress, blocked, mine, next (each `total`, `cards`: card-list fields plus `detail`) |
-| `submission` | submit | `target` (review / done), `evidence` (kind, value), `card` |
+| `submission` | submit | `target` (`review`), `evidence` (kind, value), `card` |
 | `delivery-check` | verify | `repoRoot`, `base` (ref, sha), `reason`, `results`: cardId, displayId, title, phase, state, staleEvidence, commits (sha, subject, sources, exists, inBase) |
 | `question` | ask, answer, questions withdraw | `question`: id, shortId, cardId, displayId, text, status, askedAt, askedBy, answer, answeredAt, answeredBy, withdrawnAt |
 | `question-list` | questions list | `questions`: the same fields |
 | `question-wait` | wait, ask --wait | `card` (card-list fields), `questions`, `waitedMs` |
-| `hooks` | hooks install, uninstall, status | `path`, `action`, `hooks` (pre-tool-use, session-start, stop: command or null), `gitIgnored` |
+| `hooks` | hooks install, uninstall, status | `path`, `action`, `hooks` (pre-tool-use, session-start, stop: command or null), `gitIgnored` (`--target all` wraps `target: "all"`, `targets: [...]`) |
 
 Absent values are `null`, `[]`, `""` or `false`; keys are never omitted.
 
@@ -227,28 +221,37 @@ smaller shape would save little and double the contract to keep stable.
 
 ## Guidance for AI agents
 
-`taskfold guidelines [file...]` inserts a short block into `AGENTS.md` and `CLAUDE.md` at
-the repository root (or the files you name), between
-`<!-- TASKFOLD GUIDELINES START v<version> -->` and `<!-- TASKFOLD GUIDELINES END -->`.
-The block tells agents never to edit files under `.taskfold/` directly and to run
-`taskfold instructions` for the full usage. Rerunning replaces the block in place (a
-symlinked `CLAUDE.md` is followed, not replaced); nothing else in the file changes. The
-block version, the `instructions` header and `taskfold --version` are all the CLI version.
+`taskfold mcp` exposes the Taskfold MCP App (`open_board` plus `taskfold_list`, `taskfold_read`,
+`taskfold_create`, `taskfold_update`, `taskfold_move`, `taskfold_claim`, `taskfold_complete`) over
+stdio. Use `taskfold mcp install --client <claude|codex|vscode|antigravity|dsh|all> --scope <project|user>`
+to write or update host MCP configuration, and `taskfold skill install --target <claude|codex|vscode|antigravity|dsh|all> --scope <project|user>`
+to install the host-neutral `taskfold-board` skill.
 
-`taskfold hooks install` (Claude Code) turns the written rule into an enforced one. It merges
-three hooks into `.claude/settings.local.json` at the main checkout's root, each running this CLI
-by absolute path (machine-specific, so keep that file out of Git):
+`taskfold guidelines [file...]` (or `--target <claude|codex|vscode|antigravity|dsh|all>`) inserts a
+short block into `AGENTS.md`, `CLAUDE.md`, or `.github/copilot-instructions.md` at the repository
+root (or the files you name), between `<!-- TASKFOLD GUIDELINES START v<version> -->` and
+`<!-- TASKFOLD GUIDELINES END -->`. The block tells agents to prefer Taskfold MCP tools when
+connected or the `taskfold` CLI otherwise, never to edit files under `.taskfold/` directly, and
+to run `taskfold instructions` for the full usage. Rerunning replaces the block in place (a
+symlinked `CLAUDE.md` is followed, not replaced); nothing else in the file changes. The block
+version, the `instructions` header and `taskfold --version` are all the CLI version.
 
-- **PreToolUse**: an agent's Edit / Write / MultiEdit / NotebookEdit on a Taskfold-managed file
-  (`cards/`, `milestones/`, `config.yml`, `documents/*.json`, `.runtime/`, `.locks/`,
+`taskfold hooks install [--target <claude|codex|all>]` turns the written rule into an enforced one.
+It merges three hooks into `.claude/settings.local.json` (Claude Code) and/or `.codex/hooks.json`
+(Codex, including `apply_patch` interception) at the main checkout's root, each running this CLI
+by absolute path (machine-specific, so keep those files out of Git):
+
+- **PreToolUse**: an agent's `apply_patch` / Edit / Write / MultiEdit / NotebookEdit on a Taskfold-managed file
+  (`cards/`, `milestones/`, `config.yml`, `documents/*.json`, `scratch-meta/`, `.runtime/`, `.locks/`,
   `attachments/`) is blocked with the CLI command to use instead. Document bodies under
-  `documents/` stay editable. Writes through the shell (`sed -i`, redirects) are not caught.
+  `documents/` and `.scratch/` Markdown stay editable. Writes through the shell (`sed -i`, redirects) are not caught.
 - **SessionStart**: prints `taskfold brief` at the start of every session.
-- **Stop**: once per session, if the agent changed files outside `.taskfold/` but wrote no card,
+- **Stop**: once per session, if the agent changed files outside `.taskfold/` (and `.scratch/`) but wrote no card,
   reminds it to record progress (`update --append-notes`, `submit`).
 
 Rerunning `install` refreshes the commands in place; `uninstall` removes only Taskfold's entries;
-`status` shows what is installed. If the CLI bundle or Node moves, rerun `install`.
+`status` shows what is installed. Passing `--target all` operates on both Claude Code and Codex
+together (`{ target: "all", targets: [...] }` with `--json`). If the CLI bundle or Node moves, rerun `install`.
 
 ## Not supported
 

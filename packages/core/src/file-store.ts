@@ -21,7 +21,6 @@ import type {
   PersistedTaskfoldNotificationSubscription,
   TaskfoldCompareAndSwapFailure,
   TaskfoldKeyedStore,
-  TaskfoldStatusConfigPort,
 } from "./persistence-types.js";
 import {
   ensureTaskfoldDataDirectories,
@@ -34,7 +33,11 @@ import {
   assertTaskfoldFormatWritable,
   ensureTaskfoldFormatVersion,
   isTaskfoldFormatWritable,
+  TASKFOLD_STATUS_MODEL_FORMAT_VERSION,
+  taskfoldFormatVersionAtLeast,
+  upgradeTaskfoldFormatVersion,
 } from "./file-store-format.js";
+import { withTaskfoldGlobalLock } from "./file-store-locks.js";
 import {
   createTaskfoldFileChangeSource,
   ensureFileChangeEpoch,
@@ -56,7 +59,6 @@ import { createTaskfoldFileSubscriptionStore } from "./file-store-subscriptions.
 import { createTaskfoldFileAttachmentStore } from "./file-store-attachments.js";
 import { createTaskfoldFileBoardStore } from "./file-store-boards.js";
 import { createTaskfoldFileCardImageStore } from "./file-store-card-images.js";
-import { createTaskfoldFileStatusConfigStore, upgradeFormatForStatusModelWrites } from "./file-store-statuses.js";
 import { upgradeFormatForQuestionWrites } from "./file-store-questions-format.js";
 import { createTaskfoldScratchStore } from "./scratch-store.js";
 import { isScratchVirtualMilestoneId } from "./scratch-paths.js";
@@ -107,6 +109,63 @@ export type TaskfoldFileStoresOptions = {
  * so `ReturnType<typeof createTaskfoldFileStores>` is interchangeable with
  * `ReturnType<typeof createTaskfoldSqliteStores>` at every call site that matters --
  * chiefly store.ts's `TaskfoldStore.fromSqliteStores`. */
+const LEGACY_NINE_STATUSES = new Set([
+  "triage",
+  "backlog",
+  "todo",
+  "scheduled",
+  "ready",
+  "running",
+  "review",
+  "blocked",
+  "done",
+]);
+
+function needsStatusModelFormat(value: PersistedTaskfoldCard): boolean {
+  const card = value?.card;
+  return Boolean(
+    card && (!LEGACY_NINE_STATUSES.has(card.status) || card.metadata?.blocked || card.metadata?.dispatchReady),
+  );
+}
+
+function upgradeFormatForStatusModelWrites(
+  options: { configPath: string; locksDir: string },
+  store: TaskfoldKeyedStore<PersistedTaskfoldCard>,
+): TaskfoldKeyedStore<PersistedTaskfoldCard> {
+  const { configPath, locksDir } = options;
+  const ensure = async (value: PersistedTaskfoldCard) => {
+    if (
+      !needsStatusModelFormat(value) ||
+      taskfoldFormatVersionAtLeast(configPath, TASKFOLD_STATUS_MODEL_FORMAT_VERSION)
+    ) {
+      return;
+    }
+    assertTaskfoldFormatWritable(configPath);
+    await withTaskfoldGlobalLock(locksDir, (guard) => {
+      upgradeTaskfoldFormatVersion(configPath, guard.assertHeld, TASKFOLD_STATUS_MODEL_FORMAT_VERSION);
+    });
+  };
+  return {
+    ...store,
+    register: async (key, value) => {
+      await ensure(value);
+      await store.register(key, value);
+    },
+    compareAndSwap: async (key, expectedRevision, value, onReject) => {
+      await ensure(value);
+      return await store.compareAndSwap(key, expectedRevision, value, onReject);
+    },
+    ...(store.registerIfAbsent
+      ? {
+          registerIfAbsent: async (key: string, value: PersistedTaskfoldCard) => {
+            await ensure(value);
+            return await store.registerIfAbsent!(key, value);
+          },
+        }
+      : {}),
+  };
+}
+
 export function createTaskfoldFileStores(options: TaskfoldFileStoresOptions) {
   const layout: TaskfoldFileStoreLayout = resolveTaskfoldFileStoreLayout({
     dataDir: resolveTaskfoldMainCheckoutPath(options.dataDir),
@@ -137,24 +196,6 @@ export function createTaskfoldFileStores(options: TaskfoldFileStoresOptions) {
 
   const cardCodec = withProjectPaths(options.cardCodec ?? createMarkdownCardCodec(), projectRoot);
   const milestoneCodec = options.milestoneCodec ?? createMarkdownMilestoneCodec();
-
-  // 状态定义：单项目后端，`boardId` 无关紧要（OpenClaw 的多项目路由在 project-routed-stores.ts）。
-  const statusConfigStore = createTaskfoldFileStatusConfigStore({
-    configPath: layout.configPath,
-    locksDir: layout.locksDir,
-  });
-  const statusConfig: TaskfoldStatusConfigPort = {
-    scope: "project",
-    read: async () => (isDataDirPresent() ? statusConfigStore.read() : undefined),
-    write: async (_boardId, definitions) => {
-      ensureInitialized();
-      return await statusConfigStore.write(definitions);
-    },
-    backup: async (_boardId, label) => {
-      ensureInitialized();
-      return await statusConfigStore.backup(label);
-    },
-  };
 
   // 需求/16 R4：既是"要不要广播一下"的目录级 mtime 信号，也是"外部改动过后重盖
   // revision"的探测器与执行者（file-store-reconcile.ts）。
@@ -235,7 +276,6 @@ export function createTaskfoldFileStores(options: TaskfoldFileStoresOptions) {
     runtimeScratchDir: layout.runtimeScratchDir,
     locksDir: layout.locksDir,
     configPath: layout.configPath,
-    statusConfig,
     isDataDirPresent,
     ensureInitialized,
     canWrite,
@@ -403,7 +443,6 @@ export function createTaskfoldFileStores(options: TaskfoldFileStoresOptions) {
     subscriptions,
     attachments,
     cardImages: cardImagesWithInit,
-    statusConfig,
     dataVersion: combinedDataVersion,
     changeEpoch,
     reserveChangeRevisions: (count: number) => {

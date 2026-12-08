@@ -1,7 +1,7 @@
 ---
 id: CARD-74
 title: 图谱：技术 Spike（G6 卡片节点 / React Flow / tldraw）
-status: done
+status: resolved
 assignee: []
 created_date: '2026-10-16 06:16'
 updated_date: '2026-12-05 10:36'

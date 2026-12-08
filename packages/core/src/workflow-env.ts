@@ -13,12 +13,10 @@ import type {
   TaskfoldClaim,
   TaskfoldLink,
   TaskfoldPriority,
-  TaskfoldStatus,
 } from "./contract/index.js";
 import { listFileNamesSafe, readFileIfExists } from "./file-store-atomic.js";
 import { resolveTaskfoldMainCheckoutPath } from "./file-store-path-resolver.js";
 import { resolveTaskfoldFileStoreLayout } from "./file-store-paths.js";
-import { parseTaskfoldStatusesConfig } from "./file-store-statuses.js";
 import {
   parseScratchFeatureOverview,
   parseScratchIssueMarkdown,
@@ -33,7 +31,6 @@ import {
   scratchMilestoneId,
 } from "./scratch-paths.js";
 import {
-  createStatusRegistry,
   UNCONFIGURED_STATUS_REGISTRY,
   type TaskfoldStatusRegistry,
 } from "./status-registry.js";
@@ -185,22 +182,8 @@ function inferTrackerKind(content: string): TaskfoldWorkflowTrackerKind {
   return "custom";
 }
 
-function readStatusRegistryReadOnly(configPath: string): TaskfoldStatusRegistry {
-  const raw = readFileIfExists(configPath);
-  if (raw === undefined) {
-    return UNCONFIGURED_STATUS_REGISTRY;
-  }
-  try {
-    const defs = parseTaskfoldStatusesConfig(raw);
-    return defs && defs.length > 0 ? createStatusRegistry(defs) : UNCONFIGURED_STATUS_REGISTRY;
-  } catch {
-    return UNCONFIGURED_STATUS_REGISTRY;
-  }
-}
-
 type ScratchSidecarMetaSnapshot = {
   uuid?: string;
-  statusOverride?: TaskfoldStatus;
   priority?: TaskfoldPriority;
   position?: number;
   archivedAt?: number;
@@ -339,7 +322,7 @@ function scanScratchCardsReadOnly(
       displayId: parsed.displayId,
       title: parsed.title,
       notes: parsed.notes,
-      status: meta?.statusOverride ?? parsed.status,
+      status: parsed.status,
       priority: meta?.priority ?? "normal",
       labels: parsed.labels,
       milestoneId: scratchMilestoneId(parsed.feature),
@@ -444,11 +427,7 @@ export function inspectTaskfoldWorkflowEnv(
   const taskfoldLayout = isExistingDirectory(mainTaskfoldDir)
     ? resolveTaskfoldFileStoreLayout({ dataDir: mainTaskfoldDir })
     : undefined;
-  const statusRegistry =
-    options.statusRegistry ??
-    (taskfoldLayout
-      ? readStatusRegistryReadOnly(taskfoldLayout.configPath)
-      : UNCONFIGURED_STATUS_REGISTRY);
+  const statusRegistry = options.statusRegistry ?? UNCONFIGURED_STATUS_REGISTRY;
 
   let features: TaskfoldWorkflowScratchFeatureSummary[] = [];
   if (scratchRootInfo) {

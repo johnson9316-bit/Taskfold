@@ -11,9 +11,8 @@ import {
 } from "@taskfold/core/board-brief.js";
 import type { TaskfoldCard, TaskfoldLink, TaskfoldQuestion } from "@taskfold/core/contract/index.js";
 import {
-  createStatusRegistry,
+  MATTPOCOCK_STATUSES,
   UNCONFIGURED_STATUS_REGISTRY,
-  validateStatusDefinitions,
 } from "@taskfold/core/status-registry.js";
 
 const NOW = 1_800_000_000_000;
@@ -28,7 +27,7 @@ function mk(id: string, overrides: Partial<TaskfoldCard> = {}): TaskfoldCard {
   return {
     id,
     title: id,
-    status: "todo",
+    status: "ready-for-agent",
     priority: "normal",
     labels: [],
     position: sequence,
@@ -74,14 +73,16 @@ describe("buildTaskfoldBrief：归段", () => {
   it("五段分类正确，每张卡只出现一次", () => {
     const cards = [
       meta(mk("wait"), { questions: [openQuestion("Keep the old route?")] }),
-      mk("run", { status: "running" }),
-      mk("rev", { status: "review" }),
+      mk("run", { status: "claimed" }),
+      mk("rev", { status: "claimed", delivery: { implementationState: "code_complete", updatedAt: NOW } }),
       meta(mk("blk"), { blocked: { at: NOW - MINUTE, reason: "CI is red" } }),
       mk("mine-todo", { agentId: "agent-a" }),
       mk("next-todo"),
-      mk("next-backlog", { status: "backlog" }),
-      mk("fin", { status: "done" }),
-      mk("can", { status: "cancelled" }),
+      mk("triage-backlog", { status: "backlog" }),
+      mk("needs-info-card", { status: "needs-info" }),
+      mk("needs-human-card", { status: "ready-for-human" }),
+      mk("fin", { status: "resolved" }),
+      mk("can", { status: "wontfix" }),
     ];
     const result = brief(cards, { agentId: "agent-a" });
 
@@ -89,11 +90,11 @@ describe("buildTaskfoldBrief：归段", () => {
     expect(ids(result, "inProgress").toSorted()).toEqual(["rev", "run"]);
     expect(ids(result, "blocked")).toEqual(["blk"]);
     expect(ids(result, "mine")).toEqual(["mine-todo"]);
-    expect(ids(result, "next").toSorted()).toEqual(["next-backlog", "next-todo"]);
+    expect(ids(result, "next").toSorted()).toEqual(["next-todo"]);
 
     const shown = allIds(result);
     expect(new Set(shown).size).toBe(shown.length);
-    expect(shown.toSorted()).toEqual(["blk", "mine-todo", "next-backlog", "next-todo", "rev", "run", "wait"]);
+    expect(shown.toSorted()).toEqual(["blk", "mine-todo", "next-todo", "rev", "run", "wait"]);
     expect(result.agentId).toBe("agent-a");
     for (const id of TASKFOLD_BRIEF_SECTIONS) {
       expect(result.sections[id].total).toBe(result.sections[id].items.length);
@@ -300,13 +301,16 @@ describe("buildTaskfoldBrief：可开工判定", () => {
     const startable = (card: TaskfoldCard, reg = registry, lookup = byId) => isCardStartableNow(card, lookup, reg, NOW);
 
     expect(startable(mk("plain"))).toBe(true);
-    expect(startable(mk("backlog", { status: "backlog" }))).toBe(true);
+    expect(startable(mk("rfa", { status: "ready-for-agent" }))).toBe(true);
     expect(startable(meta(mk("ready"), { dispatchReady: true }))).toBe(true);
-    expect(startable(mk("triage", { status: "triage" }))).toBe(false);
-    expect(startable(mk("running", { status: "running" }))).toBe(false);
+    expect(startable(mk("triage", { status: "needs-triage" }))).toBe(false);
+    expect(startable(mk("backlog", { status: "backlog" }))).toBe(false);
+    expect(startable(mk("needs-info", { status: "needs-info" }))).toBe(false);
+    expect(startable(mk("ready-for-human", { status: "ready-for-human" }))).toBe(false);
+    expect(startable(mk("running", { status: "claimed" }))).toBe(false);
     expect(startable(mk("review", { status: "review" }))).toBe(false);
-    expect(startable(mk("done", { status: "done" }))).toBe(false);
-    expect(startable(mk("cancelled", { status: "cancelled" }))).toBe(false);
+    expect(startable(mk("done", { status: "resolved" }))).toBe(false);
+    expect(startable(mk("cancelled", { status: "wontfix" }))).toBe(false);
     expect(startable(meta(mk("blocked"), { blocked: { at: NOW } }))).toBe(false);
     expect(startable(meta(mk("archived"), { archivedAt: NOW - 1 }))).toBe(false);
     expect(startable(mk("req", { kind: "requirement" }))).toBe(false);
@@ -332,32 +336,26 @@ describe("buildTaskfoldBrief：与 store 的依赖判定保持一致", () => {
 });
 
 describe("buildTaskfoldBrief：next 的排序", () => {
-  it("派发标记（ready 阶段）在前 → 默认状态先于其它未开始状态 → 优先级 → position", () => {
+  it("派发标记（ready 阶段）在前 → 优先级 → position", () => {
     const cards = [
       mk("backlog-urgent", { status: "backlog", priority: "urgent", position: 1 }),
-      mk("todo-normal-late", { priority: "normal", position: 5 }),
-      meta(mk("ready-low", { priority: "low", position: 9 }), { dispatchReady: true }),
-      mk("todo-high", { priority: "high", position: 7 }),
-      mk("todo-normal-early", { priority: "normal", position: 2 }),
-      meta(mk("ready-backlog-urgent", { status: "backlog", priority: "urgent", position: 3 }), { dispatchReady: true }),
-      mk("backlog-low", { status: "backlog", priority: "low", position: 1 }),
-      mk("todo-urgent", { priority: "urgent", position: 99 }),
-      mk("todo-low", { priority: "low", position: 0 }),
+      mk("todo-normal-late", { status: "ready-for-agent", priority: "normal", position: 5 }),
+      meta(mk("ready-low", { status: "ready-for-agent", priority: "low", position: 9 }), { dispatchReady: true }),
+      mk("todo-high", { status: "ready-for-agent", priority: "high", position: 7 }),
+      mk("todo-normal-early", { status: "ready-for-agent", priority: "normal", position: 2 }),
+      mk("todo-urgent", { status: "ready-for-agent", priority: "urgent", position: 99 }),
+      mk("todo-low", { status: "ready-for-agent", priority: "low", position: 0 }),
     ];
     const result = brief(cards, { limits: { next: 20 } });
     expect(ids(result, "next")).toEqual([
-      // ready 阶段：先默认状态，再其它状态
+      // ready 阶段在前
       "ready-low",
-      "ready-backlog-urgent",
-      // 默认状态 todo：priority 优先于 position
+      // 默认状态 ready-for-agent：priority 优先于 position
       "todo-urgent",
       "todo-high",
       "todo-normal-early",
       "todo-normal-late",
       "todo-low",
-      // 其它未开始状态
-      "backlog-urgent",
-      "backlog-low",
     ]);
   });
 
@@ -369,17 +367,17 @@ describe("buildTaskfoldBrief：next 的排序", () => {
     expect(ids(result, "next")).toEqual(["earlier", "later"]);
   });
 
-  it("mine 与 next 同一套排序", () => {
+  it("mine 与 next 同一套排序（待分诊/非直接开工状态排在可执行卡之后）", () => {
     const result = brief(
       [
         mk("mine-low", { agentId: "agent-a", priority: "low", position: 1 }),
         mk("mine-high", { agentId: "agent-a", priority: "high", position: 2 }),
         meta(mk("mine-ready", { agentId: "agent-a", priority: "low", position: 3 }), { dispatchReady: true }),
-        mk("mine-backlog-urgent", { agentId: "agent-a", status: "backlog", priority: "urgent", position: 4 }),
+        mk("mine-triage-urgent", { agentId: "agent-a", status: "needs-triage", priority: "urgent", position: 4 }),
       ],
       { agentId: "agent-a" },
     );
-    expect(ids(result, "mine")).toEqual(["mine-ready", "mine-high", "mine-low", "mine-backlog-urgent"]);
+    expect(ids(result, "mine")).toEqual(["mine-ready", "mine-high", "mine-low", "mine-triage-urgent"]);
   });
 });
 
@@ -460,67 +458,63 @@ describe("buildTaskfoldBrief：agentId", () => {
   });
 });
 
-describe("buildTaskfoldBrief：自定义状态名的项目", () => {
-  // 引擎只认类别、role 与卡片标记，不看状态名。
-  const custom = createStatusRegistry(
-    validateStatusDefinitions([
-      { id: "idea", category: "unstarted", role: "intake" },
-      { id: "later", category: "unstarted" },
-      { id: "queued", category: "unstarted", default: true },
-      { id: "doing", category: "started" },
-      { id: "qa", category: "started", role: "review" },
-      { id: "shipped", category: "completed" },
-      { id: "dropped", category: "cancelled" },
-    ]),
-  );
-
-  it("按类别与 role 归段：qa 的卡阶段为 review，已完成 / 取消的状态不出现", () => {
-    const result = brief(
-      [
-        mk("q", { status: "queued" }),
-        mk("l", { status: "later" }),
-        mk("i", { status: "idea" }),
-        mk("d", { status: "doing" }),
-        mk("qa", { status: "qa" }),
-        mk("s", { status: "shipped" }),
-        mk("x", { status: "dropped" }),
-      ],
-      {},
-      custom,
-    );
-    expect(ids(result, "inProgress").toSorted()).toEqual(["d", "qa"]);
-    expect(result.sections.inProgress.items.find((item) => item.card.id === "d")?.phase).toBe("running");
-    expect(result.sections.inProgress.items.find((item) => item.card.id === "qa")?.phase).toBe("review");
-    // idea 是 intake 角色（triage 阶段），不可开工
-    expect(allIds(result).toSorted()).toEqual(["d", "l", "q", "qa"]);
-    // 默认状态 queued 排在同类的 later 前面，即便 later 在状态列表里更靠前
-    expect(ids(result, "next")).toEqual(["q", "l"]);
-    expect(result.total).toBe(7);
+  it("支持标准 7 态、别名状态及交付阶段（review 阶段由 delivery 推导）", () => {
+    const result = brief([
+      mk("rfa", { status: "ready-for-agent" }),
+      mk("ni", { status: "needs-info" }),
+      mk("rfh", { status: "ready-for-human" }),
+      mk("nt", { status: "needs-triage" }),
+      mk("cl", { status: "claimed" }),
+      mk("rev", { status: "claimed", delivery: { implementationState: "code_complete", updatedAt: NOW } }),
+      mk("res", { status: "resolved" }),
+      mk("wf", { status: "wontfix" }),
+      // 历史别名同样被兼容归类
+      mk("legacy-done", { status: "done" }),
+      mk("legacy-cancelled", { status: "cancelled" }),
+    ]);
+    expect(ids(result, "inProgress").toSorted()).toEqual(["cl", "rev"]);
+    expect(result.sections.inProgress.items.find((item) => item.card.id === "cl")?.phase).toBe("running");
+    expect(result.sections.inProgress.items.find((item) => item.card.id === "rev")?.phase).toBe("review");
+    // needs-triage / needs-info / ready-for-human 均不可被 agent 直接开工
+    expect(allIds(result).toSorted()).toEqual(["cl", "rev", "rfa"]);
+    expect(ids(result, "next")).toEqual(["rfa"]);
+    expect(result.total).toBe(10);
   });
 
-  it("自定义状态下的阻塞、等待、派发标记照常生效", () => {
-    const result = brief(
-      [
-        meta(mk("blocked-qa", { status: "qa" }), { blocked: { at: NOW, reason: "waiting on design" } }),
-        meta(mk("asked-doing", { status: "doing" }), { questions: [openQuestion("scope?")] }),
-        meta(mk("ready-later", { status: "later" }), { dispatchReady: true }),
-        mk("queued-urgent", { status: "queued", priority: "urgent" }),
-      ],
-      {},
-      custom,
-    );
-    expect(ids(result, "blocked")).toEqual(["blocked-qa"]);
-    expect(ids(result, "waiting")).toEqual(["asked-doing"]);
-    expect(ids(result, "next")).toEqual(["ready-later", "queued-urgent"]);
+  it("标准状态与阻塞、等待、派发标记照常生效", () => {
+    const result = brief([
+      meta(mk("blocked-rev", { status: "claimed", delivery: { implementationState: "code_complete", updatedAt: NOW } }), {
+        blocked: { at: NOW, reason: "waiting on design" },
+      }),
+      meta(mk("asked-claimed", { status: "claimed" }), { questions: [openQuestion("scope?")] }),
+      meta(mk("ready-rfa", { status: "ready-for-agent" }), { dispatchReady: true }),
+      mk("urgent-rfa", { status: "ready-for-agent", priority: "urgent" }),
+    ]);
+    expect(ids(result, "blocked")).toEqual(["blocked-rev"]);
+    expect(ids(result, "waiting")).toEqual(["asked-claimed"]);
+    expect(ids(result, "next")).toEqual(["ready-rfa", "urgent-rfa"]);
   });
 
-  it("父卡所在状态的类别决定是否完成：shipped 完成，dropped 不算", () => {
-    const child = meta(mk("child", { status: "queued" }), { links: [parentLink("p")] });
-    expect(ids(brief([mk("p", { status: "shipped" }), child], {}, custom), "next")).toEqual(["child"]);
-    expect(ids(brief([mk("p", { status: "dropped" }), child], {}, custom), "next")).toEqual([]);
-    expect(ids(brief([mk("p", { status: "doing" }), child], {}, custom), "next")).toEqual([]);
+  it("父卡状态决定子卡是否解锁：resolved（或别名 done）算完成，wontfix 不算", () => {
+    const child = meta(mk("child", { status: "ready-for-agent" }), { links: [parentLink("p")] });
+    expect(ids(brief([mk("p", { status: "resolved" }), child]), "next")).toEqual(["child"]);
+    expect(ids(brief([mk("p", { status: "done" }), child]), "next")).toEqual(["child"]);
+    expect(ids(brief([mk("p", { status: "wontfix" }), child]), "next")).toEqual([]);
+    expect(ids(brief([mk("p", { status: "claimed" }), child]), "next")).toEqual([]);
   });
-});
+
+  it("固定 7 态注册表默认未开始态为 ready-for-agent", () => {
+    expect(MATTPOCOCK_STATUSES.map((s) => s.id)).toEqual([
+      "needs-triage",
+      "needs-info",
+      "ready-for-agent",
+      "ready-for-human",
+      "claimed",
+      "resolved",
+      "wontfix",
+    ]);
+    expect(registry.defaultStatus).toBe("ready-for-agent");
+  });
 
 describe("buildTaskfoldBrief：limits", () => {
   it("items 数不超过 limit，total 保留真实数量", () => {

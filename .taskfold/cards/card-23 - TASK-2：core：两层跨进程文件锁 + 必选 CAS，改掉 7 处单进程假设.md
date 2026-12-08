@@ -1,7 +1,7 @@
 ---
 id: CARD-23
 title: core：两层跨进程文件锁 + 必选 CAS，改掉 7 处单进程假设
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:49'
 updated_date: '2026-10-08 10:16'

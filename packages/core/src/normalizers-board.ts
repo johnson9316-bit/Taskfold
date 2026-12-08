@@ -149,6 +149,37 @@ export function normalizeBoardIdRequired(value: unknown): string {
   return normalizeBoardId(value) ?? "default";
 }
 
+/** 将目录名或项目名清洗为合法的看板 ID 前缀；无可用 ASCII 字符时返回 undefined。 */
+export function toTaskfoldBoardIdSlug(raw: string): string | undefined {
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^[^a-z0-9]+|[-_.]+$/g, "")
+    .slice(0, 64)
+    .replace(/[-_.]+$/g, "");
+  return cleaned && isValidTaskfoldBoardId(cleaned) ? cleaned : undefined;
+}
+
+/** 从本地目录名或项目名称派生在 usedIds 中唯一的合法看板 ID。 */
+export function deriveUniqueTaskfoldBoardId(params: {
+  name: string;
+  workspacePath?: string;
+  usedIds: ReadonlySet<string>;
+}): string {
+  const rawWorkspace = params.workspacePath?.trim().replace(/[\\/]+$/, "");
+  const folderName = rawWorkspace ? (rawWorkspace.split(/[\\/]/).pop() ?? "") : "";
+  const base =
+    (folderName ? toTaskfoldBoardIdSlug(folderName) : undefined) ??
+    toTaskfoldBoardIdSlug(params.name) ??
+    "project";
+  let candidate = base;
+  for (let suffix = 2; params.usedIds.has(candidate); suffix += 1) {
+    const stem = base.slice(0, 72).replace(/[-_.]+$/g, "") || "project";
+    candidate = `${stem}-${suffix}`;
+  }
+  return candidate;
+}
+
 export function normalizeWorkspace(
   value: unknown,
   fallback?: TaskfoldWorkspace,

@@ -1,7 +1,7 @@
 ---
 id: CARD-21
 title: 提交git
-status: done
+status: resolved
 assignee: []
 created_date: '2026-07-29 05:33'
 updated_date: '2026-10-08 09:35'

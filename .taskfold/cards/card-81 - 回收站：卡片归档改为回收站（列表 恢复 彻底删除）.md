@@ -1,7 +1,7 @@
 ---
 id: CARD-81
 title: 回收站：卡片归档改为回收站（列表 / 恢复 / 彻底删除）
-status: done
+status: resolved
 assignee: []
 created_date: '2026-10-16 07:07'
 updated_date: '2026-12-05 10:36'

@@ -1,7 +1,7 @@
 ---
 id: CARD-25
 title: core：主 checkout 定位、changes.log 迁 .runtime、格式版本
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:49'
 updated_date: '2026-10-08 10:16'

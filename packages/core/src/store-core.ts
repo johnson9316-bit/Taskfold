@@ -4,6 +4,7 @@ import type {
   TaskfoldBoardMetadata,
   TaskfoldChange,
   TaskfoldCard,
+  TaskfoldDelivery,
   TaskfoldSourceReference,
   TaskfoldMetadata,
   TaskfoldStatus,
@@ -18,7 +19,6 @@ import type {
   PersistedTaskfoldProjectDocument,
   TaskfoldCompareAndSwapFailure,
   TaskfoldKeyedStore,
-  TaskfoldStatusConfigPort,
 } from "./persistence-types.js";
 import {
   isBlockedCard,
@@ -27,9 +27,10 @@ import {
   type TaskfoldPhaseFlags,
   type TaskfoldPhasePatch,
 } from "./card-phase.js";
-import type { TaskfoldStatusMigrationReport } from "./status-migration.js";
 import {
   isRetiredTaskfoldStatusId,
+  MATTPOCOCK_STATUSES,
+  UNCONFIGURED_STATUS_REGISTRY,
   type TaskfoldStatusRegistry,
 } from "./status-registry.js";
 import type { TaskfoldCardImageStore } from "./file-store-card-images.js";
@@ -112,16 +113,6 @@ import {
   syncExecutionSessionKey,
   trimMetadataToBudget,
 } from "./store-normalizers.js";
-import {
-  deleteStatus,
-  hasStatusConfig,
-  initializeProjectStatuses,
-  listStatuses,
-  migrateStatusModel,
-  saveStatuses,
-  statusRegistryFor,
-  type StatusServiceContext,
-} from "./store-status-service.js";
 
 /** Raised when a compare-and-swap loses to a concurrent write. */
 export class TaskfoldRevisionConflictError extends Error {
@@ -141,6 +132,53 @@ export class TaskfoldRevisionConflictError extends Error {
 }
 
 const CARD_CAS_MAX_ATTEMPTS = 3;
+
+function isPlainDeliveryPatch(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+/**
+ * 卡片离开待核验（`code_complete`）重新开工或退回未开始时，复位交付实现态与
+ * `human_required` 核验标记，避免 `cardPhase()` 继续粘滞在 `"review"`。
+ */
+export function resetPendingReviewDelivery(
+  existing: TaskfoldDelivery | undefined,
+  implementationState: "not_started" | "in_progress",
+  now: number,
+  patch?: unknown,
+): TaskfoldDelivery | undefined {
+  if (existing?.implementationState !== "code_complete" || patch === null) {
+    return undefined;
+  }
+  if (patch !== undefined) {
+    if (!isPlainDeliveryPatch(patch) || patch.implementationState !== undefined) {
+      return undefined;
+    }
+    return normalizeDelivery(
+      {
+        ...existing,
+        ...patch,
+        implementationState,
+        ...(existing.verificationState === "human_required" && patch.verificationState === undefined
+          ? { verificationState: "not_started" }
+          : {}),
+      },
+      existing,
+      now,
+    );
+  }
+  return normalizeDelivery(
+    {
+      ...existing,
+      implementationState,
+      ...(existing.verificationState === "human_required"
+        ? { verificationState: "not_started" }
+        : {}),
+    },
+    existing,
+    now,
+  );
+}
 
 /**
  * Advances `revision` on every card write. Wrapping the store means no call site
@@ -206,11 +244,8 @@ export class TaskfoldCoreStore {
   protected readonly attachmentStore: TaskfoldKeyedStore<PersistedTaskfoldAttachment>;
   /** 卡片图片（`attachments/<卡 uuid>/`）；只有文件后端提供，内存 store 等没有。 */
   protected readonly cardImageStore: TaskfoldCardImageStore | undefined;
-  /** 项目的状态定义；没有（内存 store 等）时所有项目用过渡默认集。 */
-  protected readonly statusConfig: TaskfoldStatusConfigPort | undefined;
   protected readonly workspaceRoot: string | undefined;
   protected readonly isDataDirPresent: (() => boolean) | undefined;
-  private readonly statusContext: StatusServiceContext;
   private readonly linkContext: LinkServiceContext;
 
   constructor(
@@ -222,7 +257,6 @@ export class TaskfoldCoreStore {
       subscriptions?: TaskfoldKeyedStore<PersistedTaskfoldNotificationSubscription>;
       attachments?: TaskfoldKeyedStore<PersistedTaskfoldAttachment>;
       cardImages?: TaskfoldCardImageStore;
-      statusConfig?: TaskfoldStatusConfigPort;
       dataDir?: string;
       workspaceRoot?: string;
       isDataDirPresent?: () => boolean;
@@ -258,7 +292,6 @@ export class TaskfoldCoreStore {
     this.attachmentStore =
       stores.attachments ?? (store as unknown as TaskfoldKeyedStore<PersistedTaskfoldAttachment>);
     this.cardImageStore = stores.cardImages;
-    this.statusConfig = stores.statusConfig;
     this.isDataDirPresent = stores.isDataDirPresent;
     this.workspaceRoot =
       stores.workspaceRoot ??
@@ -267,17 +300,6 @@ export class TaskfoldCoreStore {
           ? path.dirname(stores.dataDir)
           : stores.dataDir
         : undefined);
-    this.statusContext = {
-      statusConfig: this.statusConfig,
-      list: async (options) => await this.list(options),
-      get: async (id) => await this.get(id),
-      enqueueMutation: async (run) => await this.enqueueMutation(run),
-      updateCardStatus: async (id, targetStatus) =>
-        await this.updateCard(id, { status: targetStatus }, {}),
-      persistCard: async (card, expectedRevision) => await this.persistCard(card, expectedRevision),
-      recordChange: async () => await this.changes.recordChange(),
-      isRevisionConflict: (error) => error instanceof TaskfoldRevisionConflictError,
-    };
     this.linkContext = {
       get: async (id) => await this.get(id),
       list: async (options) => await this.list(options),
@@ -291,56 +313,14 @@ export class TaskfoldCoreStore {
     };
   }
 
-  /** 该项目当前生效的状态注册表；`config.yml` 里的 `statuses` 不合法时抛 {@link TaskfoldStatusConfigError}。 */
-  async statusRegistryFor(boardId?: string): Promise<TaskfoldStatusRegistry> {
-    return await statusRegistryFor(this.statusContext, boardId);
+  /** 固定使用的 mattpocock 状态注册表。 */
+  async statusRegistryFor(_boardId?: string): Promise<TaskfoldStatusRegistry> {
+    return UNCONFIGURED_STATUS_REGISTRY;
   }
 
-  /**
-   * 新项目一开始就有自己的状态集（默认 5 个），不继承"未配置"时的 triage / backlog 两列。
-   * 数据目录里已经有状态配置或已有卡片（接管一个现成的仓库）时不动。尽力而为：写不了（例如
-   * 数据格式比本版新）就保持"未配置"，项目照常可用。
-   */
-  protected async initializeProjectStatuses(boardId: string): Promise<void> {
-    await initializeProjectStatuses(this.statusContext, boardId);
-  }
-
-  /**
-   * 删除一个状态：还有卡在用时必须给 `moveCardsTo`，先把这些卡移过去再从列表里删掉。分两步（先移卡、
-   * 再保存），第二步失败时卡已经移走、状态还在，重跑即可。移卡是管理员式的重新归类，不检查依赖 /
-   * 定时约束（卡的依赖状态不变，只是换列）。
-   */
-  async deleteStatus(
-    boardId: string | undefined,
-    statusId: string,
-    options: { moveCardsTo?: string } = {},
-  ): Promise<{ statuses: TaskfoldStatusDefinition[]; moved: number }> {
-    return await deleteStatus(this.statusContext, boardId, statusId, options);
-  }
-
-  /** 项目是否有自己配置过的状态集（`config.yml` 里有 `statuses`）；没有就在用"未配置"默认集。 */
-  async hasStatusConfig(boardId?: string): Promise<boolean> {
-    return await hasStatusConfig(this.statusContext, boardId);
-  }
-
-  /**
-   * 该项目的状态定义，按看板列顺序（界面的列与下拉）。项目还没有自己的状态集时，只列默认 5 个加上
-   * 实际有卡在用的 triage / backlog——与迁移之后得到的一致，不会凭空多出两列空的旧状态；接受什么
-   * 输入仍由 {@link statusRegistryFor} 决定（那里不看卡片，旧值照常能用）。
-   */
-  async listStatuses(boardId?: string): Promise<TaskfoldStatusDefinition[]> {
-    return await listStatuses(this.statusContext, boardId);
-  }
-
-  /**
-   * 整体保存该项目的状态定义。还有卡片在用、却不在新列表里的状态时拒绝（先把卡移走），这样
-   * 不会留下"状态不存在"的孤儿卡。需要项目已有可写的 `.taskfold/`（格式版本比本版新时拒绝）。
-   */
-  async saveStatuses(
-    boardId: string | undefined,
-    definitions: readonly TaskfoldStatusDefinition[],
-  ): Promise<TaskfoldStatusDefinition[]> {
-    return await saveStatuses(this.statusContext, boardId, definitions);
+  /** 固定 7 态状态定义（按看板列顺序）。 */
+  async listStatuses(_boardId?: string): Promise<TaskfoldStatusDefinition[]> {
+    return [...MATTPOCOCK_STATUSES];
   }
 
   announceChangeEpoch(): void {
@@ -535,21 +515,6 @@ export class TaskfoldCoreStore {
       }
       return { deleted: await this.boardStore.delete(boardId) };
     });
-  }
-
-  /**
-   * 状态模型迁移（需求/22-状态模型 第 3 步）：把项目的状态集写进 `.taskfold/config.yml`（升到格式版本 4），
-   * 并把磁盘上已退役的 ready / scheduled / blocked 换成新表示。幂等：迁移过的项目再跑是空操作；
-   * 中途中断（崩溃、有卡输给并发写入）重跑即可补完。`dryRun` 只返回计划，什么都不写。
-   *
-   * 顺序：备份 → 写状态集（同时把旧版 core 挡进只读）→ 逐卡重写（保持更新时间、不记历史事件）。
-   * 先升格式再改卡，是为了不让旧版 core 在卡片已经半转换时还能写。
-   */
-  async migrateStatusModel(
-    boardId: string | undefined,
-    options: { dryRun?: boolean; now?: number } = {},
-  ): Promise<TaskfoldStatusMigrationReport> {
-    return await migrateStatusModel(this.statusContext, boardId, options);
   }
 
   async stats(input: TaskfoldListOptions = {}, now = Date.now()): Promise<TaskfoldStatsResult> {
@@ -1033,6 +998,22 @@ export class TaskfoldCoreStore {
         options,
       );
     }
+    const resetDelivery =
+      !options.phaseFlags &&
+      retiredInput?.flags.blocked === undefined &&
+      effectivePatch.status !== undefined
+        ? statusRegistry.isUnstarted(status)
+          ? resetPendingReviewDelivery(existing.delivery, "not_started", now, effectivePatch.delivery)
+          : statusRegistry.isStarted(status)
+            ? resetPendingReviewDelivery(existing.delivery, "in_progress", now, effectivePatch.delivery)
+            : undefined
+        : undefined;
+    const delivery =
+      resetDelivery !== undefined
+        ? resetDelivery
+        : effectivePatch.delivery === undefined
+          ? existing.delivery
+          : normalizeDelivery(effectivePatch.delivery, existing.delivery, now);
     const next = removeUndefinedCardFields({
       ...existing,
       title:
@@ -1066,10 +1047,7 @@ export class TaskfoldCoreStore {
           ? existing.sourceUrl
           : normalizeOptionalString(effectivePatch.sourceUrl),
       execution,
-      delivery:
-        effectivePatch.delivery === undefined
-          ? existing.delivery
-          : normalizeDelivery(effectivePatch.delivery, existing.delivery, now),
+      delivery,
       metadata:
         effectivePatch.templateId === undefined
           ? metadata

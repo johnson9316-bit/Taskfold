@@ -279,7 +279,6 @@ export function createTaskfoldVscodeMethods(deps: {
           milestones: view.milestones.map((milestone) => presentMilestone(project, milestone)),
           cards: view.cards.map((card) => presentCard(project, card)),
           statuses: view.statuses,
-          statusesConfigured: view.statusesConfigured,
         },
       };
     },

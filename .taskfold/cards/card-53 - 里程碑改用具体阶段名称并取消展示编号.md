@@ -1,7 +1,7 @@
 ---
 id: CARD-53
 title: 里程碑改用具体阶段名称并取消展示编号
-status: done
+status: resolved
 assignee: []
 created_date: '2026-10-08 09:34'
 updated_date: '2026-10-08 09:34'

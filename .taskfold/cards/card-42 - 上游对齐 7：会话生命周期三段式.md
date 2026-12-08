@@ -1,7 +1,7 @@
 ---
 id: CARD-42
 title: 会话生命周期三段式
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:51'
 updated_date: '2026-10-08 10:16'

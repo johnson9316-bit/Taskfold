@@ -1,7 +1,7 @@
 ---
 id: CARD-68
 title: CLI：来源资料命令组（list/add/update/remove）
-status: done
+status: resolved
 assignee: []
 created_date: '2026-10-14 10:46'
 updated_date: '2026-10-22 03:14'

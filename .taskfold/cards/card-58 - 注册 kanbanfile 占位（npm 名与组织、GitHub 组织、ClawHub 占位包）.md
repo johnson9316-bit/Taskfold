@@ -1,7 +1,7 @@
 ---
 id: CARD-58
 title: 注册 kanbanfile 占位（npm 名与组织、GitHub 组织、ClawHub 占位包）
-status: backlog
+status: needs-triage
 assignee: []
 created_date: '2026-10-14 07:00'
 updated_date: '2026-12-05 10:36'

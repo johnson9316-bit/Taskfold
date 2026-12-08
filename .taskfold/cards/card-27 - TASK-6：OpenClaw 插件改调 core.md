@@ -1,7 +1,7 @@
 ---
 id: CARD-27
 title: OpenClaw 插件改调 core
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:49'
 updated_date: '2026-10-08 10:16'

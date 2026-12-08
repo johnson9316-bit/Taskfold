@@ -7,69 +7,65 @@ import {
   isDependencyPromotableCard,
   isDispatchReadyCard,
   isStartablePhase,
+  matchesTaskfoldStatusFilter,
+  pendingReviewDeliveryPatch,
   phasePatch,
 } from "@taskfold/core/card-phase.js";
-import {
-  createStatusRegistry,
-  UNCONFIGURED_STATUS_REGISTRY,
-  validateStatusDefinitions,
-} from "@taskfold/core/status-registry.js";
+import { UNCONFIGURED_STATUS_REGISTRY } from "@taskfold/core/status-registry.js";
 
 const NOW = 1_800_000_000_000;
-const custom = createStatusRegistry(
-  validateStatusDefinitions([
-    { id: "idea", category: "unstarted", role: "intake" },
-    { id: "next", category: "unstarted", default: true },
-    { id: "dev", name: "开发中", category: "started" },
-    { id: "qa", name: "测试中", category: "started", role: "review" },
-    { id: "shipped", category: "completed" },
-    { id: "dropped", category: "cancelled" },
-  ]),
-);
 
-function card(status: string, metadata: TaskfoldCard["metadata"] = {}): Pick<TaskfoldCard, "status" | "metadata"> {
-  return { status, metadata };
+function card(
+  status: string,
+  metadata: TaskfoldCard["metadata"] = {},
+  extra: Partial<Pick<TaskfoldCard, "delivery" | "execution">> = {},
+): Pick<TaskfoldCard, "status" | "metadata" | "delivery" | "execution"> {
+  return { status, metadata, ...extra };
 }
 
-describe("cardPhase：由类别、role 与标记推导阶段", () => {
-  it("按类别与 role 归类", () => {
-    expect(cardPhase(card("todo"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("todo");
-    expect(cardPhase(card("backlog"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("todo");
+describe("cardPhase：由统一 7 态、交付状态与标记推导阶段", () => {
+  it("标准 7 态归类，claimed+code_complete 推导为 review", () => {
+    expect(cardPhase(card("needs-triage"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("triage");
+    expect(cardPhase(card("needs-info"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("todo");
+    expect(cardPhase(card("ready-for-agent"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("todo");
+    expect(cardPhase(card("ready-for-human"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("todo");
+    expect(cardPhase(card("claimed"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("running");
+    expect(
+      cardPhase(
+        card("claimed", {}, { delivery: { implementationState: "code_complete", updatedAt: NOW } }),
+        UNCONFIGURED_STATUS_REGISTRY,
+        NOW,
+      ),
+    ).toBe("review");
+    expect(
+      cardPhase(
+        card("claimed", {}, {
+          execution: {
+            id: "exec-1",
+            kind: "agent-session",
+            mode: "autonomous",
+            startedAt: NOW,
+            status: "review",
+            updatedAt: NOW,
+          },
+        }),
+        UNCONFIGURED_STATUS_REGISTRY,
+        NOW,
+      ),
+    ).toBe("running");
+    expect(cardPhase(card("resolved"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("done");
+    expect(cardPhase(card("wontfix"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("cancelled");
+  });
+
+  it("读取兼容：历史别名与退役内部状态仍能正确归类", () => {
     expect(cardPhase(card("triage"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("triage");
+    expect(cardPhase(card("backlog"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("triage");
+    expect(cardPhase(card("todo"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("todo");
     expect(cardPhase(card("running"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("running");
     expect(cardPhase(card("review"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("review");
     expect(cardPhase(card("done"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("done");
     expect(cardPhase(card("cancelled"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("cancelled");
-  });
 
-  it("自定义状态按类别与 role 归类，状态名不影响阶段", () => {
-    expect(cardPhase(card("idea"), custom, NOW)).toBe("triage");
-    expect(cardPhase(card("next"), custom, NOW)).toBe("todo");
-    expect(cardPhase(card("dev"), custom, NOW)).toBe("running");
-    expect(cardPhase(card("qa"), custom, NOW)).toBe("review");
-    expect(cardPhase(card("shipped"), custom, NOW)).toBe("done");
-    expect(cardPhase(card("dropped"), custom, NOW)).toBe("cancelled");
-  });
-
-  it("标记：派发 → ready，阻塞 → blocked（在任何未结束状态里）", () => {
-    expect(cardPhase(card("next", { dispatchReady: true }), custom, NOW)).toBe("ready");
-    expect(cardPhase(card("idea", { dispatchReady: true }), custom, NOW)).toBe("ready");
-    expect(cardPhase(card("dev", { blocked: { at: NOW } }), custom, NOW)).toBe("blocked");
-    expect(cardPhase(card("next", { blocked: { at: NOW } }), custom, NOW)).toBe("blocked");
-    // 已结束的卡不看阻塞标记
-    expect(cardPhase(card("shipped", { blocked: { at: NOW } }), custom, NOW)).toBe("done");
-  });
-
-  it("定时：未开始且 scheduledAt 在将来 → scheduled，且优先于派发标记", () => {
-    const future = { automation: { scheduledAt: NOW + 60_000 } };
-    expect(cardPhase(card("next", future), custom, NOW)).toBe("scheduled");
-    expect(cardPhase(card("next", { ...future, dispatchReady: true }), custom, NOW)).toBe("scheduled");
-    expect(cardPhase(card("next", { automation: { scheduledAt: NOW - 1 } }), custom, NOW)).toBe("todo");
-    // 进行中的卡不受 scheduledAt 影响
-    expect(cardPhase(card("dev", future), custom, NOW)).toBe("running");
-  });
-
-  it("读取兼容：磁盘上旧的 ready / scheduled / blocked 状态按旧含义解释", () => {
     expect(cardPhase(card("ready"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("ready");
     expect(cardPhase(card("scheduled"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("scheduled");
     expect(cardPhase(card("blocked"), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("blocked");
@@ -79,12 +75,30 @@ describe("cardPhase：由类别、role 与标记推导阶段", () => {
     expect(UNCONFIGURED_STATUS_REGISTRY.category("ready")).toBe("unstarted");
   });
 
+  it("标记：派发 → ready，阻塞 → blocked（在任何未结束状态里）", () => {
+    expect(cardPhase(card("ready-for-agent", { dispatchReady: true }), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("ready");
+    expect(cardPhase(card("needs-triage", { dispatchReady: true }), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("ready");
+    expect(cardPhase(card("claimed", { blocked: { at: NOW } }), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("blocked");
+    expect(cardPhase(card("ready-for-agent", { blocked: { at: NOW } }), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("blocked");
+    // 已结束的卡不看阻塞标记
+    expect(cardPhase(card("resolved", { blocked: { at: NOW } }), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("done");
+  });
+
+  it("定时：未开始且 scheduledAt 在将来 → scheduled，且优先于派发标记", () => {
+    const future = { automation: { scheduledAt: NOW + 60_000 } };
+    expect(cardPhase(card("ready-for-agent", future), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("scheduled");
+    expect(cardPhase(card("ready-for-agent", { ...future, dispatchReady: true }), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("scheduled");
+    expect(cardPhase(card("ready-for-agent", { automation: { scheduledAt: NOW - 1 } }), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("todo");
+    // 进行中的卡不受 scheduledAt 影响
+    expect(cardPhase(card("claimed", future), UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe("running");
+  });
+
   it("依赖链路只推进未开始且没被阻塞的卡", () => {
-    expect(isDependencyPromotableCard(card("next"), custom)).toBe(true);
-    expect(isDependencyPromotableCard(card("idea"), custom)).toBe(true);
-    expect(isDependencyPromotableCard(card("next", { blocked: { at: NOW } }), custom)).toBe(false);
-    expect(isDependencyPromotableCard(card("dev"), custom)).toBe(false);
-    expect(isDependencyPromotableCard(card("shipped"), custom)).toBe(false);
+    expect(isDependencyPromotableCard(card("ready-for-agent"), UNCONFIGURED_STATUS_REGISTRY)).toBe(true);
+    expect(isDependencyPromotableCard(card("needs-triage"), UNCONFIGURED_STATUS_REGISTRY)).toBe(true);
+    expect(isDependencyPromotableCard(card("ready-for-agent", { blocked: { at: NOW } }), UNCONFIGURED_STATUS_REGISTRY)).toBe(false);
+    expect(isDependencyPromotableCard(card("claimed"), UNCONFIGURED_STATUS_REGISTRY)).toBe(false);
+    expect(isDependencyPromotableCard(card("resolved"), UNCONFIGURED_STATUS_REGISTRY)).toBe(false);
     expect(isDependencyPromotableCard(card("ready"), UNCONFIGURED_STATUS_REGISTRY)).toBe(true);
     expect(isDependencyPromotableCard(card("blocked"), UNCONFIGURED_STATUS_REGISTRY)).toBe(false);
   });
@@ -96,62 +110,149 @@ describe("cardPhase：由类别、role 与标记推导阶段", () => {
   });
 });
 
-describe("phasePatch：把目标阶段翻译成状态与标记", () => {
-  const base = card("next");
+describe("phasePatch：把目标阶段翻译成标准 7 态与标记", () => {
+  const base = card("ready-for-agent");
 
-  it("running / review / done / cancelled 取类别里的第一个状态或 role", () => {
-    expect(phasePatch(base, "running", custom).status).toBe("dev");
-    expect(phasePatch(base, "review", custom).status).toBe("qa");
-    expect(phasePatch(base, "done", custom).status).toBe("shipped");
-    expect(phasePatch(base, "cancelled", custom).status).toBe("dropped");
-    expect(activeStatusOf(custom)).toBe("dev");
-    // 没有 review role 时评审落在进行中状态
-    const noReview = createStatusRegistry(
-      validateStatusDefinitions([
-        { id: "a", category: "unstarted" },
-        { id: "b", category: "started" },
-        { id: "c", category: "completed" },
-      ]),
-    );
-    expect(phasePatch(base, "review", noReview).status).toBe("b");
+  it("running / review → claimed；done → resolved；cancelled → wontfix；triage → needs-triage", () => {
+    expect(phasePatch(base, "running", UNCONFIGURED_STATUS_REGISTRY).status).toBe("claimed");
+    expect(phasePatch(base, "review", UNCONFIGURED_STATUS_REGISTRY).status).toBe("claimed");
+    expect(phasePatch(base, "done", UNCONFIGURED_STATUS_REGISTRY).status).toBe("resolved");
+    expect(phasePatch(base, "cancelled", UNCONFIGURED_STATUS_REGISTRY).status).toBe("wontfix");
+    expect(phasePatch(base, "triage", UNCONFIGURED_STATUS_REGISTRY).status).toBe("needs-triage");
+    expect(activeStatusOf(UNCONFIGURED_STATUS_REGISTRY)).toBe("claimed");
   });
 
-  it("目标阶段在项目里没有落点时抛错，不写不存在的状态", () => {
-    const noCancel = createStatusRegistry(
-      validateStatusDefinitions([
-        { id: "a", category: "unstarted" },
-        { id: "c", category: "completed" },
-      ]),
-    );
-    expect(() => phasePatch(card("a"), "cancelled", noCancel)).toThrow(/no status for "cancelled"/);
-    expect(() => phasePatch(card("a"), "running", noCancel)).toThrow(/no status for "running"/);
-  });
-
-  it("todo / ready：未开始的卡留在原状态，别的状态退回默认未开始状态", () => {
-    expect(phasePatch(card("idea"), "todo", custom).status).toBe("idea");
-    expect(phasePatch(card("dev"), "todo", custom).status).toBe("next");
-    expect(phasePatch(card("dev"), "ready", custom)).toMatchObject({
-      status: "next",
+  it("todo / ready：未开始的标准态留在自身，历史别名规整为标准态，已结束/进行中退回 ready-for-agent", () => {
+    expect(phasePatch(card("needs-triage"), "todo", UNCONFIGURED_STATUS_REGISTRY).status).toBe("needs-triage");
+    expect(phasePatch(card("needs-info"), "todo", UNCONFIGURED_STATUS_REGISTRY).status).toBe("needs-info");
+    expect(phasePatch(card("triage"), "todo", UNCONFIGURED_STATUS_REGISTRY).status).toBe("needs-triage");
+    expect(phasePatch(card("claimed"), "todo", UNCONFIGURED_STATUS_REGISTRY).status).toBe("ready-for-agent");
+    expect(phasePatch(card("claimed"), "ready", UNCONFIGURED_STATUS_REGISTRY)).toMatchObject({
+      status: "ready-for-agent",
       flags: { dispatchReady: true, blocked: undefined },
     });
-    // 旧的 ready 状态（已退役）换成默认状态
-    expect(phasePatch(card("ready"), "todo", UNCONFIGURED_STATUS_REGISTRY).status).toBe("todo");
+    expect(phasePatch(card("ready"), "todo", UNCONFIGURED_STATUS_REGISTRY).status).toBe("ready-for-agent");
   });
 
-  it("blocked：留在原状态并带上原因与时间；旧的内部状态换成真实状态", () => {
-    expect(phasePatch(card("dev"), "blocked", custom, { reason: " 超时 ", now: NOW })).toEqual({
-      status: "dev",
+  it("blocked：留在原标准状态并带上原因与时间；旧的内部状态换成标准状态", () => {
+    expect(phasePatch(card("claimed"), "blocked", UNCONFIGURED_STATUS_REGISTRY, { reason: " 超时 ", now: NOW })).toEqual({
+      status: "claimed",
       flags: { blocked: { at: NOW, reason: "超时" }, dispatchReady: undefined },
     });
-    expect(phasePatch(card("blocked"), "blocked", UNCONFIGURED_STATUS_REGISTRY, { now: NOW }).status).toBe("running");
-    expect(phasePatch(card("ready"), "blocked", UNCONFIGURED_STATUS_REGISTRY, { now: NOW }).status).toBe("todo");
-    expect(phasePatch(card("next"), "blocked", custom, { now: NOW }).flags.blocked).toEqual({ at: NOW });
+    expect(phasePatch(card("blocked"), "blocked", UNCONFIGURED_STATUS_REGISTRY, { now: NOW }).status).toBe("claimed");
+    expect(phasePatch(card("ready"), "blocked", UNCONFIGURED_STATUS_REGISTRY, { now: NOW }).status).toBe("ready-for-agent");
+    expect(phasePatch(card("ready-for-agent"), "blocked", UNCONFIGURED_STATUS_REGISTRY, { now: NOW }).flags.blocked).toEqual({ at: NOW });
   });
 
   it("别的阶段一律清掉两个标记", () => {
     for (const phase of ["triage", "todo", "scheduled", "running", "review", "done", "cancelled"] as const) {
-      const patch = phasePatch(card("dev", { blocked: { at: NOW }, dispatchReady: true }), phase, custom);
+      const patch = phasePatch(card("claimed", { blocked: { at: NOW }, dispatchReady: true }), phase, UNCONFIGURED_STATUS_REGISTRY);
       expect(patch.flags).toEqual({ blocked: undefined, dispatchReady: undefined });
     }
+  });
+});
+
+describe("matchesTaskfoldStatusFilter 与 pendingReviewDeliveryPatch", () => {
+  it("空过滤串匹配全部卡片", () => {
+    expect(matchesTaskfoldStatusFilter(card("ready-for-agent"), "", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(card("resolved"), "   ", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+  });
+
+  it("review 过滤按推导阶段匹配待核验卡（排除普通 running、blocked 与已结束卡）", () => {
+    const reviewCard = card("claimed", {}, { delivery: { implementationState: "code_complete", updatedAt: NOW } });
+    const legacyReviewCard = card("review");
+    const runningCard = card("claimed");
+    const blockedReviewCard = card(
+      "claimed",
+      { blocked: { at: NOW } },
+      { delivery: { implementationState: "code_complete", updatedAt: NOW } },
+    );
+    const doneCodeComplete = card("resolved", {}, { delivery: { implementationState: "code_complete", updatedAt: NOW } });
+
+    expect(matchesTaskfoldStatusFilter(reviewCard, "review", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(reviewCard, " REVIEW ", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(legacyReviewCard, "review", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(runningCard, "review", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(false);
+    expect(matchesTaskfoldStatusFilter(blockedReviewCard, "review", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(false);
+    expect(matchesTaskfoldStatusFilter(doneCodeComplete, "review", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(false);
+  });
+
+  it("已退役状态 ready / scheduled / blocked 按推导阶段匹配", () => {
+    const readyCard = card("ready-for-agent", { dispatchReady: true });
+    const todoCard = card("ready-for-agent");
+    const scheduledCard = card("ready-for-agent", {
+      dispatchReady: true,
+      automation: { scheduledAt: NOW + 60_000 },
+    });
+    const dueCard = card("ready-for-agent", { automation: { scheduledAt: NOW - 1 } });
+    const blockedClaimed = card("claimed", { blocked: { at: NOW } });
+    const doneBlocked = card("resolved", { blocked: { at: NOW } });
+
+    expect(matchesTaskfoldStatusFilter(readyCard, "ready", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(card("ready"), "ready", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(todoCard, "ready", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(false);
+    expect(matchesTaskfoldStatusFilter(scheduledCard, "ready", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(false);
+
+    expect(matchesTaskfoldStatusFilter(scheduledCard, "scheduled", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(card("scheduled"), "scheduled", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(dueCard, "scheduled", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(false);
+
+    expect(matchesTaskfoldStatusFilter(blockedClaimed, "blocked", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(card("blocked"), "blocked", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(doneBlocked, "blocked", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(false);
+  });
+
+  it("标准 7 态与历史别名双向等价匹配，未知状态仅严格相等匹配", () => {
+    expect(matchesTaskfoldStatusFilter(card("ready-for-agent"), "ready-for-agent", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(card("todo"), "ready-for-agent", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(card("ready-for-agent"), "todo", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(card("claimed"), "running", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(card("running"), "claimed", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(card("resolved"), "done", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(card("done"), "resolved", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(card("wontfix"), "cancelled", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(card("needs-triage"), "backlog", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(card("ready-for-human"), "ready-for-human", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(card("needs-info"), "needs-info", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+    expect(matchesTaskfoldStatusFilter(card("ready-for-agent"), "nonexistent", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(false);
+    expect(matchesTaskfoldStatusFilter(card("nonexistent"), "nonexistent", UNCONFIGURED_STATUS_REGISTRY, NOW)).toBe(true);
+  });
+
+  it("pendingReviewDeliveryPatch 置 code_complete 并保留已有 passed，否则置 human_required", () => {
+    expect(pendingReviewDeliveryPatch(undefined, NOW)).toEqual({
+      implementationState: "code_complete",
+      verificationState: "human_required",
+      updatedAt: NOW,
+    });
+    expect(
+      pendingReviewDeliveryPatch(
+        {
+          objective: "完成认证",
+          implementationState: "in_progress",
+          verificationState: "passed",
+          updatedAt: NOW - 100,
+        },
+        NOW,
+      ),
+    ).toEqual({
+      objective: "完成认证",
+      implementationState: "code_complete",
+      verificationState: "passed",
+      updatedAt: NOW,
+    });
+    expect(
+      pendingReviewDeliveryPatch(
+        {
+          implementationState: "in_progress",
+          verificationState: "partial",
+          updatedAt: NOW - 100,
+        },
+        NOW,
+      ),
+    ).toEqual({
+      implementationState: "code_complete",
+      verificationState: "human_required",
+      updatedAt: NOW,
+    });
   });
 });

@@ -1,115 +1,93 @@
 import { describe, expect, it } from "vitest";
+import { TASKFOLD_STATUS_ROLES, TASKFOLD_STATUSES } from "@taskfold/core/contract/index.js";
 import {
+  acceptsStatusInput,
   createStatusRegistry,
   DEFAULT_TASKFOLD_STATUSES,
-  UNCONFIGURED_STATUS_REGISTRY,
-  LEGACY_TASKFOLD_STATUSES,
+  MATTPOCOCK_STATUS_IDS,
+  MATTPOCOCK_STATUSES,
+  resolveCanonicalTaskfoldStatus,
   resolveStatusRegistry,
-  TaskfoldStatusConfigError,
-  validateStatusDefinitions,
+  UNCONFIGURED_STATUS_REGISTRY,
 } from "@taskfold/core/status-registry.js";
 import { normalizeStatus } from "@taskfold/core/store-normalizers.js";
 
-const valid = [
-  { id: "todo", category: "unstarted" },
-  { id: "doing", name: "进行中", category: "started", color: "#2563eb" },
-  { id: "review", category: "started", role: "review" },
-  { id: "done", category: "completed" },
-];
-
-describe("状态注册表", () => {
-  it("默认集是 5 个，沿用旧 id", () => {
-    expect(DEFAULT_TASKFOLD_STATUSES.map((status) => status.id)).toEqual([
-      "todo",
-      "running",
-      "review",
-      "done",
-      "cancelled",
+describe("状态注册表（统一 7 态）", () => {
+  it("固定为 mattpocock/skills 7 态且顺序固定，默认新建状态为 ready-for-agent", () => {
+    expect(MATTPOCOCK_STATUS_IDS).toBe(TASKFOLD_STATUSES);
+    expect(TASKFOLD_STATUS_ROLES).toEqual(["intake"]);
+    expect(DEFAULT_TASKFOLD_STATUSES.map((status) => status.id)).toEqual([...MATTPOCOCK_STATUS_IDS]);
+    expect(MATTPOCOCK_STATUSES.map((status) => status.id)).toEqual([
+      "needs-triage",
+      "needs-info",
+      "ready-for-agent",
+      "ready-for-human",
+      "claimed",
+      "resolved",
+      "wontfix",
     ]);
-    expect(() => validateStatusDefinitions(DEFAULT_TASKFOLD_STATUSES)).not.toThrow();
-  });
-
-  it("过渡默认集保留九个旧状态，新卡默认仍是 todo（而不是排在前面的 triage）", () => {
-    expect(LEGACY_TASKFOLD_STATUSES.map((status) => status.id)).toEqual([
-      "triage",
-      "backlog",
-      "todo",
-      "scheduled",
-      "ready",
-      "running",
-      "review",
-      "blocked",
-      "done",
-    ]);
-    expect(UNCONFIGURED_STATUS_REGISTRY.defaultStatus).toBe("todo");
+    expect(UNCONFIGURED_STATUS_REGISTRY.defaultStatus).toBe("ready-for-agent");
     expect(resolveStatusRegistry().ids).toEqual(UNCONFIGURED_STATUS_REGISTRY.ids);
   });
 
-  it("按类别与 role 查询", () => {
-    const registry = createStatusRegistry(validateStatusDefinitions(valid));
-    expect(registry.firstOf("started")).toBe("doing");
-    expect(registry.firstOf("completed")).toBe("done");
-    expect(registry.firstOf("cancelled")).toBeUndefined();
-    expect(registry.withRole("review")).toBe("review");
-    expect(registry.withRole("intake")).toBeUndefined();
-    expect(registry.isTerminal("done")).toBe(true);
-    expect(registry.isTerminal("doing")).toBe(false);
+  it("按类别与 role 查询，兼容历史别名和已退役状态分类", () => {
+    const registry = createStatusRegistry(MATTPOCOCK_STATUSES);
+    expect(registry.firstOf("started")).toBe("claimed");
+    expect(registry.firstOf("completed")).toBe("resolved");
+    expect(registry.firstOf("cancelled")).toBe("wontfix");
+    expect(registry.withRole("intake")).toBe("needs-triage");
+    expect(registry.isTerminal("resolved")).toBe(true);
+    expect(registry.isTerminal("wontfix")).toBe(true);
+    expect(registry.isTerminal("claimed")).toBe(false);
+    // 历史别名分类与排序
+    expect(registry.category("todo")).toBe("unstarted");
+    expect(registry.category("running")).toBe("started");
+    expect(registry.category("review")).toBe("started");
+    expect(registry.category("done")).toBe("completed");
+    expect(registry.category("cancelled")).toBe("cancelled");
+    expect(registry.category("blocked")).toBe("started");
+    expect(registry.category("ready")).toBe("unstarted");
     expect(registry.category("nope")).toBeUndefined();
-    expect(registry.rank("review")).toBe(2);
+    expect(registry.rank("claimed")).toBe(4);
+    expect(registry.rank("running")).toBe(4);
     expect(registry.rank("nope")).toBe(registry.list.length);
   });
 
-  it("默认状态：显式 default 优先，其次是第一个非 intake 的 unstarted", () => {
-    const withIntake = createStatusRegistry(
-      validateStatusDefinitions([
-        { id: "triage", category: "unstarted", role: "intake" },
-        { id: "backlog", category: "unstarted" },
-        { id: "todo", category: "unstarted" },
-        { id: "done", category: "completed" },
-      ]),
-    );
-    expect(withIntake.defaultStatus).toBe("backlog");
-    const explicit = createStatusRegistry(
-      validateStatusDefinitions([
-        { id: "triage", category: "unstarted", role: "intake" },
-        { id: "backlog", category: "unstarted" },
-        { id: "todo", category: "unstarted", default: "true" },
-        { id: "done", category: "completed" },
-      ]),
-    );
-    expect(explicit.defaultStatus).toBe("todo");
+  it("resolveCanonicalTaskfoldStatus 正确规整标准态和历史别名，拒绝未知或已退役状态", () => {
+    expect(resolveCanonicalTaskfoldStatus("ready-for-agent")).toBe("ready-for-agent");
+    expect(resolveCanonicalTaskfoldStatus("backlog")).toBe("needs-triage");
+    expect(resolveCanonicalTaskfoldStatus("triage")).toBe("needs-triage");
+    expect(resolveCanonicalTaskfoldStatus("todo")).toBe("ready-for-agent");
+    expect(resolveCanonicalTaskfoldStatus("running")).toBe("claimed");
+    expect(resolveCanonicalTaskfoldStatus("review")).toBe("claimed");
+    expect(resolveCanonicalTaskfoldStatus("done")).toBe("resolved");
+    expect(resolveCanonicalTaskfoldStatus("cancelled")).toBe("wontfix");
+    expect(resolveCanonicalTaskfoldStatus("canceled")).toBe("wontfix");
+    expect(resolveCanonicalTaskfoldStatus("blocked")).toBeUndefined();
+    expect(resolveCanonicalTaskfoldStatus("nope")).toBeUndefined();
   });
 
-  it.each([
-    ["空列表", [], /non-empty/],
-    ["不是数组", {}, /non-empty/],
-    ["id 非法", [{ id: "Bad Id", category: "unstarted" }, valid[3]], /id must match/],
-    ["id 重复", [valid[0], valid[0], valid[3]], /duplicate status id "todo"/],
-    ["类别非法", [{ id: "x", category: "doing" }, valid[0], valid[3]], /category must be one of/],
-    ["role 非法", [{ ...valid[1], role: "boss" }, valid[0], valid[3]], /role must be one of/],
-    ["role 重复", [{ ...valid[2] }, { id: "r2", category: "started", role: "review" }, valid[0], valid[3]], /more than one status/],
-    ["缺 unstarted", [valid[1], valid[3]], /"unstarted" status is required/],
-    ["缺 completed", [valid[0], valid[1]], /"completed" status is required/],
-    ["name 为空", [{ ...valid[0], name: "  " }, valid[3]], /name must be/],
-    ["颜色夹带样式", [{ ...valid[0], color: "red; background:url(x)" }, valid[3]], /color must be/],
-    ["default 不在 unstarted", [valid[0], { ...valid[3], default: true }], /only allowed on an "unstarted"/],
-    ["default 重复", [{ ...valid[0], default: true }, { id: "t2", category: "unstarted", default: true }, valid[3]], /only one status can be the default/],
-  ])("拒绝不合法的配置：%s", (_label, input, message) => {
-    expect(() => validateStatusDefinitions(input)).toThrow(TaskfoldStatusConfigError);
-    expect(() => validateStatusDefinitions(input)).toThrow(message);
+  it("normalizeStatus 写入时把别名规整为标准态，拒绝未知和已退役 blocked", () => {
+    expect(normalizeStatus(undefined, "ready-for-agent")).toBe("ready-for-agent");
+    expect(normalizeStatus("ready-for-human", "ready-for-agent")).toBe("ready-for-human");
+    expect(normalizeStatus("todo", "ready-for-agent")).toBe("ready-for-agent");
+    expect(normalizeStatus("backlog", "ready-for-agent")).toBe("needs-triage");
+    expect(normalizeStatus("running", "ready-for-agent")).toBe("claimed");
+    expect(normalizeStatus("done", "ready-for-agent")).toBe("resolved");
+    expect(normalizeStatus("cancelled", "ready-for-agent")).toBe("wontfix");
+    expect(() => normalizeStatus("blocked", "ready-for-agent")).toThrow(
+      "status must be one of: needs-triage, needs-info, ready-for-agent, ready-for-human, claimed, resolved, wontfix.",
+    );
+    expect(() => normalizeStatus("nope", "ready-for-agent")).toThrow(
+      "status must be one of: needs-triage, needs-info, ready-for-agent, ready-for-human, claimed, resolved, wontfix.",
+    );
   });
 
-  it("normalizeStatus 按注册表校验，错误信息列出该项目的状态", () => {
-    const registry = createStatusRegistry(validateStatusDefinitions(valid));
-    expect(normalizeStatus("doing", "todo", registry)).toBe("doing");
-    expect(normalizeStatus(undefined, "todo", registry)).toBe("todo");
-    expect(() => normalizeStatus("running", "todo", registry)).toThrow(
-      "status must be one of: todo, doing, review, done.",
-    );
-    // 不传注册表用"未配置"默认集；已退役的 blocked 不再是状态（旧值由 updateCard 翻译成标记）。
-    expect(normalizeStatus("backlog", "todo")).toBe("backlog");
-    expect(() => normalizeStatus("blocked", "todo")).toThrow(
-      "status must be one of: triage, backlog, todo, running, review, done, cancelled.",
-    );
+  it("acceptsStatusInput 同时放行标准 7 态、历史别名与退役内部状态", () => {
+    expect(acceptsStatusInput(UNCONFIGURED_STATUS_REGISTRY, "needs-info")).toBe(true);
+    expect(acceptsStatusInput(UNCONFIGURED_STATUS_REGISTRY, "todo")).toBe(true);
+    expect(acceptsStatusInput(UNCONFIGURED_STATUS_REGISTRY, "ready")).toBe(true);
+    expect(acceptsStatusInput(UNCONFIGURED_STATUS_REGISTRY, "blocked")).toBe(true);
+    expect(acceptsStatusInput(UNCONFIGURED_STATUS_REGISTRY, "unknown")).toBe(false);
   });
 });

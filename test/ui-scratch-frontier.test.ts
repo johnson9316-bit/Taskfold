@@ -131,7 +131,6 @@ function makeScratchProject(): {
     ],
     cards: [ready, blocked, human],
     statuses: [...UNCONFIGURED_TASKFOLD_STATUSES],
-    statusesConfigured: false,
   };
 
   const documents: TaskfoldProjectDocument[] = [
@@ -200,10 +199,6 @@ function makeController(
     blockCard: vi.fn(),
     unblockCard: vi.fn(),
     promoteCard: vi.fn(),
-    saveStatuses: vi.fn(),
-    deleteStatus: vi.fn(),
-    previewStatusMigration: vi.fn(),
-    migrateStatuses: vi.fn(),
     duplicateCard: vi.fn(),
     deleteCard: vi.fn(),
     archiveCard: vi.fn(),
@@ -382,21 +377,17 @@ describe("UI .scratch Frontier controls, badges, and graph highlight", () => {
 });
 
 describe("Board card 3-tier anatomy, milestone progress, and simplified top nav", () => {
-  it("renders 3-tier cards, non-status status pills with custom color, assignee/priority footer, and milestone progress", () => {
+  it("renders 3-tier cards, non-status status pills, assignee/priority footer, and milestone progress", () => {
     const { project, documents, cards } = makeScratchProject();
-    project.statuses = [
-      { id: "todo", name: "Queued", category: "unstarted", default: true, color: "#16a34a" },
-      { id: "done", name: "Shipped", category: "completed", color: "#2563eb" },
-    ];
-    project.statusesConfigured = true;
     cards.ready = {
       ...cards.ready,
+      status: "ready-for-agent",
       agentId: "alice",
       priority: "high",
       labels: ["alpha", "beta", "gamma", "delta"],
       delivery: { verificationState: "partial", updatedAt: 1000 },
     };
-    cards.human = { ...cards.human, status: "done" };
+    cards.human = { ...cards.human, status: "resolved" };
     project.cards = [cards.ready, cards.blocked, cards.human];
 
     const controller = makeController(project, documents);
@@ -420,8 +411,8 @@ describe("Board card 3-tier anatomy, milestone progress, and simplified top nav"
       "auth#01",
     );
     const statusPill = readyArticle.querySelector<HTMLElement>(".taskfold-project__status-pill");
-    expect(statusPill?.textContent?.trim()).toBe("Queued");
-    expect(statusPill?.style.getPropertyValue("--tf-status-color")).toBe("#16a34a");
+    expect(statusPill?.textContent?.trim()).toBe("Ready for agent");
+    expect(statusPill?.style.getPropertyValue("--tf-status-color")).toBe("#2563eb");
     expect(readyArticle.querySelector(".taskfold-project__card-assignee")?.textContent).toContain(
       "alice",
     );
@@ -489,8 +480,8 @@ describe("Board card 3-tier anatomy, milestone progress, and simplified top nav"
     const moreItems = [
       ...root.querySelectorAll<HTMLButtonElement>(".taskfold-project__tabs-more-item"),
     ];
-    expect(moreItems.map((b) => b.textContent?.trim())).toEqual(["Statuses", "Trash", "Settings"]);
-    moreItems[2]!.click();
+    expect(moreItems.map((b) => b.textContent?.trim())).toEqual(["Trash", "Settings"]);
+    moreItems[1]!.click();
     expect(controller.state.tabsMoreOpen).toBe(false);
     expect(controller.setScreen).toHaveBeenCalledWith("settings");
 
@@ -521,5 +512,50 @@ describe("Board card 3-tier anatomy, milestone progress, and simplified top nav"
     zhItem.click();
     expect(controller.state.languageMenuOpen).toBe(false);
     expect(controller.setLocale).toHaveBeenCalledWith("zh-CN");
+  });
+
+  it("merges topbar and tabs into one row, hides redundant section headings across board/graph/documents, and keeps actions in toolbars", () => {
+    const { project, documents } = makeScratchProject();
+    const controller = makeController(project, documents);
+    const root = document.createElement("div");
+
+    // 1. Board screen: topbar integrates switcher (with project name) + tabs, no topbar New project button, no redundant section-heading
+    render(renderTaskfoldProjects(controller), root);
+    const topbar = root.querySelector(".taskfold-project__topbar")!;
+    expect(topbar.querySelector(".taskfold-project__switcher-trigger")?.textContent).toContain("demo-repo");
+    expect(topbar.querySelector(".taskfold-project__tabs")).not.toBeNull();
+    expect(topbar.querySelector(".taskfold-project__topbar-actions")?.textContent).not.toContain("New project");
+    expect(root.querySelector(".taskfold-project__board > .taskfold-project__section-heading")).toBeNull();
+    expect(
+      root.querySelector(".taskfold-project__board-controls .taskfold-project__heading-actions button.tf-btn--primary")
+        ?.textContent?.trim(),
+    ).toBe("New card");
+
+    // Project switcher popover exposes All projects & + New project
+    topbar.querySelector<HTMLButtonElement>(".taskfold-project__switcher-trigger")!.click();
+    render(renderTaskfoldProjects(controller), root);
+    expect(root.querySelector(".taskfold-project__switcher-create")?.textContent).toContain("New project");
+
+    // 2. Graph screen: no redundant section-heading, controls & mode toggles share compact toolbar
+    controller.state.projectMenuOpen = false;
+    controller.state.screen = "graph";
+    render(renderTaskfoldProjects(controller), root);
+    expect(root.querySelector(".taskfold-project__graph > .taskfold-project__section-heading")).toBeNull();
+    expect(root.querySelector(".taskfold-project__graph-controls .taskfold-project__graph-mode")).not.toBeNull();
+
+    // 3. Documents screen: no redundant section-heading, search + add document share compact toolbar
+    controller.state.screen = "documents";
+    render(renderTaskfoldProjects(controller), root);
+    expect(root.querySelector(".taskfold-project__documents > .taskfold-project__section-heading")).toBeNull();
+    expect(root.querySelector(".taskfold-project__documents-controls button.tf-btn--primary")?.textContent?.trim()).toBe(
+      "Add document",
+    );
+
+    // 4. VS Code mode (projectManagementEnabled: false): shows static project name instead of switcher
+    controller.projectManagementEnabled = false;
+    controller.state.screen = "board";
+    render(renderTaskfoldProjects(controller), root);
+    expect(root.querySelector(".taskfold-project__brand--project")?.textContent?.trim()).toBe("demo-repo");
+    expect(root.querySelector(".taskfold-project__switcher")).toBeNull();
   });
 });

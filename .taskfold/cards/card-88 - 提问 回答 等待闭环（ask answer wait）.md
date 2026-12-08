@@ -1,7 +1,7 @@
 ---
 id: CARD-88
 title: 提问 / 回答 / 等待闭环（ask / answer / wait）
-status: review
+status: claimed
 assignee: []
 created_date: '2026-10-22 06:07'
 updated_date: '2026-12-05 10:36'
@@ -28,6 +28,11 @@ ordinal: 3000
   "position": 3000,
   "createdAt": 1792649230263,
   "notes": "来源：需求/12「2026-10-22 增补：创意调研」第 3 条（kanbrain ask/wait/propose、thread Waiting 视图、mdpm Questions 段、Pinrail submit --wait）。\n\n## 背景\nAI 卡在需要人决定的地方时，Taskfold 只有 blocked 标记和自由文本笔记：问题没有结构，人也没有一个「等你回答」的集中入口。\n\n## 做法候选\n- core：卡片上记结构化问题（问题、回答、提问方、时间）；若改卡片 md 格式，按格式版本门控 +1 并惰性升级。\n- CLI：`ask <card> \"问题\"`、`answer`、`wait <card> --timeout`（轮询文件，不需要常驻服务；kanbrain 默认最多 8 分钟）。\n- VS Code / OpenClaw：「等你回答」筛选或视图，回答可以攒着一次提交（thread 的做法）。\n- 有未答问题的卡不应被 claim。\n\n## 相关\n与 backlog 卡「实现 awaiting_human、接管、恢复和复盘档案」有重叠，开工前先对齐两者范围。\n\n## 验收\n- agent 用 CLI 提问后，人在看板里能看到并回答，`wait` 拿到回答后返回。\n- 旧版 core 打开新格式时只读、不写坏。",
+  "delivery": {
+    "implementationState": "code_complete",
+    "verificationState": "human_required",
+    "updatedAt": 1796638409227
+  },
   "sourceReferences": [
     {
       "id": "a19db850-22bd-4a70-b0db-b7e9fa696776",

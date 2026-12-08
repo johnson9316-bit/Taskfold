@@ -5,7 +5,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { TaskfoldStatusDefinition } from "@taskfold/core/contract/index.js";
 import type { PersistedTaskfoldCard, TaskfoldKeyedStore } from "@taskfold/core/persistence-types.js";
 import {
   createTaskfoldFileStores,
@@ -86,7 +85,7 @@ describe("首次写入带问题的卡时惰性升级到 5", () => {
     expect(readFormatVersion(dataDir)).toBe(String(TASKFOLD_BASE_FORMAT_VERSION));
     const card = await store.create({ title: "还没有问题" });
     await store.update(card.id, { title: "改个标题" });
-    expect(readFormatVersion(dataDir)).toBe("2");
+    expect(readFormatVersion(dataDir)).toBe("4");
 
     await store.askQuestion(card.id, { text: "用哪个方案？" });
 
@@ -104,25 +103,41 @@ describe("首次写入带问题的卡时惰性升级到 5", () => {
     expect(readFormatVersion(dataDir)).toBe("5");
   });
 
-  it("先保存过自定义 statuses（升到 4）的项目：askQuestion 再升到 5，statuses 段原样保留", async () => {
+  it("包含过时 statuses 字段且版本为 4 的旧项目：askQuestion 仍能升到 5，不丢失 config.yml 原文本，且统一返回标准 7 态", async () => {
     const { dataDir, pluginDir } = tempRoots();
     const store = openStore(dataDir, pluginDir);
-    const statuses: TaskfoldStatusDefinition[] = [
-      { id: "next", category: "unstarted", default: true },
-      { id: "dev", name: "开发中", category: "started" },
-      { id: "shipped", category: "completed" },
-    ];
-    await store.saveStatuses("demo", statuses);
-    expect(readFormatVersion(dataDir)).toBe("4");
+    fs.writeFileSync(
+      path.join(dataDir, "config.yml"),
+      [
+        "format_version: 4",
+        "statuses:",
+        "  - id: next",
+        "    category: unstarted",
+        "    default: true",
+        "  - id: dev",
+        '    name: "开发中"',
+        "    category: started",
+        "  - id: shipped",
+        "    category: completed",
+        "",
+      ].join("\n"),
+    );
     const card = await store.create({ title: "A", boardId: "demo" });
 
     await store.askQuestion(card.id, { text: "用哪个方案？" });
 
     expect(readFormatVersion(dataDir)).toBe("5");
     const config = fs.readFileSync(path.join(dataDir, "config.yml"), "utf8");
-    expect(config).toMatch(/^statuses:/m);
     expect(config).toContain("开发中");
-    expect((await store.listStatuses("demo")).map((status) => status.id)).toEqual(["next", "dev", "shipped"]);
+    expect((await store.listStatuses("demo")).map((status) => status.id)).toEqual([
+      "needs-triage",
+      "needs-info",
+      "ready-for-agent",
+      "ready-for-human",
+      "claimed",
+      "resolved",
+      "wontfix",
+    ]);
   });
 
   it("升级只改版本号那一行：其他配置与行尾注释原样保留", async () => {
@@ -167,7 +182,7 @@ describe("首次写入带问题的卡时惰性升级到 5", () => {
 });
 
 describe("不涉及问题的写入不升版本", () => {
-  it("create / update / claim / addProof 都留在版本 2", async () => {
+  it("create / update / claim / addProof 留在版本 4，不升到 5", async () => {
     const { dataDir, pluginDir } = tempRoots();
     const store = openStore(dataDir, pluginDir);
 
@@ -177,7 +192,7 @@ describe("不涉及问题的写入不升版本", () => {
     const claimed = await store.claim(card.id, { ownerId: "worker", ttlSeconds: 60 });
     await store.addProof(card.id, { status: "passed", label: "typecheck" }, { ownerId: "worker", token: claimed.token });
 
-    expect(readFormatVersion(dataDir)).toBe("2");
+    expect(readFormatVersion(dataDir)).toBe("4");
   });
 
   it("状态模型的写入（block 带阻塞标记）只升到 4，不会顺带升到 5", async () => {
@@ -203,7 +218,7 @@ describe("不涉及问题的写入不升版本", () => {
       } as never,
     });
 
-    expect(readFormatVersion(dataDir)).toBe("2");
+    expect(readFormatVersion(dataDir)).toBe("4");
     expect(fs.readFileSync(onlyCardFile(dataDir), "utf8")).not.toContain("forged");
   });
 
@@ -214,7 +229,7 @@ describe("不涉及问题的写入不升版本", () => {
 
     await expect(store.askQuestion(card.id, { text: "  " })).rejects.toThrow();
 
-    expect(readFormatVersion(dataDir)).toBe("2");
+    expect(readFormatVersion(dataDir)).toBe("4");
   });
 });
 
@@ -296,7 +311,7 @@ describe("先升版本后写卡", () => {
     const { dataDir, pluginDir, configPath } = tempRoots();
     const store = openStore(dataDir, pluginDir);
     const card = await store.create({ title: "A" });
-    expect(readFormatVersion(dataDir)).toBe("2");
+    expect(readFormatVersion(dataDir)).toBe("4");
 
     const realRename = fs.renameSync.bind(fs);
     const renames: Array<{ to: string; configVersion: string }> = [];
@@ -307,9 +322,9 @@ describe("先升版本后写卡", () => {
     const cardsDir = path.join(dataDir, "cards") + path.sep;
     const isCardFile = (entry: { to: string }) => entry.to.startsWith(cardsDir) && entry.to.endsWith(".md");
 
-    // 对照：不涉及问题的写入，写卡时 config 仍是 2
+    // 对照：不涉及问题的写入，写卡时 config 仍是 4
     await store.update(card.id, { title: "改标题" });
-    expect(renames.filter(isCardFile).map((entry) => entry.configVersion)).toEqual(["2"]);
+    expect(renames.filter(isCardFile).map((entry) => entry.configVersion)).toEqual(["4"]);
     renames.length = 0;
 
     await store.askQuestion(card.id, { text: "用哪个方案？" });

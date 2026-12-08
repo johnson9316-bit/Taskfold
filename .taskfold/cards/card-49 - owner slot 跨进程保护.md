@@ -1,7 +1,7 @@
 ---
 id: CARD-49
 title: owner slot 跨进程保护
-status: triage
+status: needs-triage
 assignee: []
 created_date: '2026-09-28 09:51'
 updated_date: '2026-10-08 10:16'

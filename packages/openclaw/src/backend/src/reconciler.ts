@@ -12,7 +12,7 @@
 // before the event was delivered. See `lifecycle.ts` for why that judgement is made
 // from local evidence instead of asking the host.
 import type { TaskfoldCard } from "@taskfold/core/contract/index.js";
-import { cardPhase, phasePatch } from "@taskfold/core/card-phase.js";
+import { cardPhase, pendingReviewDeliveryPatch, phasePatch } from "@taskfold/core/card-phase.js";
 import type { TaskfoldStatusRegistry } from "@taskfold/core/status-registry.js";
 import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import type { PluginRuntime } from "openclaw/plugin-sdk/plugin-runtime";
@@ -26,7 +26,7 @@ import {
   shouldSyncExecutionStatus,
   staleRunState,
 } from "./lifecycle.js";
-import { cardBoardId, cardRunId } from "@taskfold/core/store-card-helpers.js";
+import { cardRunId } from "@taskfold/core/store-card-helpers.js";
 import { isTaskfoldClaimReclaimable } from "@taskfold/core/store-constants.js";
 import { TaskfoldRevisionConflictError } from "@taskfold/core/store-core.js";
 import type { TaskfoldStore } from "./store.js";
@@ -128,6 +128,9 @@ async function applyLifecycle(params: {
       ...(lifecycle.targetPhase === "blocked" ? { reason: "Linked run is no longer reporting." } : {}),
     });
     patch.status = phase.status;
+    if (lifecycle.targetPhase === "review") {
+      patch.delivery = pendingReviewDeliveryPatch(card.delivery, now);
+    }
     Object.assign(metadataPatch, phase.flags);
     // Provenance for the status write. The store rejects it if the card already
     // carries a newer source, which is what keeps a slow pass from winning.
@@ -207,21 +210,9 @@ export async function reconcileTaskfoldCards(params: {
     staleLaunches: 0,
     skipped: 0,
   };
-  const registries = new Map<string, TaskfoldStatusRegistry>();
+  const registry = await params.store.statusRegistryFor();
   const allCards = await params.store.list();
-  for (const boardId of new Set(allCards.map(cardBoardId))) {
-    try {
-      registries.set(boardId, await params.store.statusRegistryFor(boardId));
-    } catch (error) {
-      // 某个项目的状态配置坏了：跳过它的卡，不影响其他项目。
-      params.onCardError?.(`board:${boardId}`, error);
-    }
-  }
-  for (const card of activeCards(
-    allCards.filter((entry) => registries.has(cardBoardId(entry))),
-    (entry) => registries.get(cardBoardId(entry))!,
-  )) {
-    const registry = registries.get(cardBoardId(card))!;
+  for (const card of activeCards(allCards, () => registry)) {
     outcome.checked += 1;
     try {
       if (await failStaleLaunch({ store: params.store, card, now })) {

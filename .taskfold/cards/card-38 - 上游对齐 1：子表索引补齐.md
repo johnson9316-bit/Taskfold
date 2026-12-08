@@ -1,7 +1,7 @@
 ---
 id: CARD-38
 title: 子表索引补齐
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:51'
 updated_date: '2026-10-08 10:16'

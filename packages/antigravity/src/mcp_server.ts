@@ -10,7 +10,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { readCardDisplayIds, resolveCard, SHORT_ID_LENGTH } from "@taskfold/cli/cards.js";
 import { TaskfoldCliError } from "@taskfold/cli/errors.js";
 import { computeTaskfoldFrontier } from "@taskfold/core/board-frontier.js";
-import { cardPhase } from "@taskfold/core/card-phase.js";
+import { cardPhase, matchesTaskfoldStatusFilter } from "@taskfold/core/card-phase.js";
 import { redactClaimToken } from "@taskfold/core/card-redaction.js";
 import {
   TASKFOLD_CARD_KINDS,
@@ -20,10 +20,7 @@ import {
   TASKFOLD_PRIORITIES,
   TASKFOLD_PROOF_STATUSES,
 } from "@taskfold/core/contract/index.js";
-import {
-  isRetiredTaskfoldStatusId,
-  type TaskfoldStatusRegistry,
-} from "@taskfold/core/status-registry.js";
+import type { TaskfoldStatusRegistry } from "@taskfold/core/status-registry.js";
 import { buildWorkerContext } from "@taskfold/core/worker-prompt.js";
 import { z } from "zod";
 import {
@@ -50,7 +47,6 @@ const SCREEN_VALUES = [
   "graph",
   "workflow",
   "settings",
-  "statuses",
   "documents",
   "trash",
 ] as const;
@@ -69,6 +65,9 @@ export function resolveTaskfoldAppHtmlPath(explicitPath?: string): string {
     path.resolve(here, "app.html"),
     path.resolve(here, "dist", "app.html"),
     path.resolve(here, "..", "dist", "app.html"),
+    path.resolve(here, "..", "antigravity", "dist", "app.html"),
+    path.resolve(here, "..", "..", "antigravity", "dist", "app.html"),
+    path.resolve(here, "..", "..", "..", "packages", "antigravity", "dist", "app.html"),
   ];
   for (const candidate of candidates) {
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
@@ -169,9 +168,33 @@ async function resolveTargetProjectForCreate(
   );
 }
 
+/**
+ * 启动期最佳努力预登记已初始化的工作区目录；若目录不存在或尚未初始化（无 `.taskfold/` 与 `.scratch/`），
+ * 静默跳过，绝不抛出异常或创建 `.taskfold/`。
+ */
+export async function registerInitialWorkspaceIfPresent(
+  registry: AntigravityProjectRegistry,
+  workspacePath?: string,
+): Promise<void> {
+  const trimmed = workspacePath?.trim();
+  if (!trimmed) {
+    return;
+  }
+  const resolved = path.resolve(trimmed);
+  if (!isExistingDirectory(resolved)) {
+    return;
+  }
+  try {
+    await registry.registerWorkspaceIfInitialized(resolved);
+  } catch {
+    // 最佳努力自动登记，不因工作区问题阻塞 MCP server 启动
+  }
+}
+
 export type CreateTaskfoldMcpServerOptions = {
   dataDir: string;
   appHtmlPath?: string;
+  initialWorkspacePath?: string;
   registry?: AntigravityProjectRegistry;
   rpcRouter?: AntigravityRpcRouter;
 };
@@ -184,6 +207,9 @@ export function createTaskfoldMcpServer(options: CreateTaskfoldMcpServerOptions)
   const registry =
     options.registry ?? createAntigravityProjectRegistry({ dataDir: options.dataDir });
   const rpcRouter = options.rpcRouter ?? createAntigravityRpcRouter(registry);
+  if (options.initialWorkspacePath) {
+    void registerInitialWorkspaceIfPresent(registry, options.initialWorkspacePath);
+  }
 
   const server = new McpServer(
     { name: "taskfold", version: "0.2.0" },
@@ -423,10 +449,7 @@ export function createTaskfoldMcpServer(options: CreateTaskfoldMcpServerOptions)
           for (const card of cards) {
             const phase = cardPhase(card, statusRegistry);
             const matchesStatus =
-              !args.status ||
-              (isRetiredTaskfoldStatusId(args.status) && !statusRegistry.has(args.status)
-                ? phase === args.status
-                : card.status === args.status);
+              !args.status || matchesTaskfoldStatusFilter(card, args.status, statusRegistry);
             const matchesPhase = !args.phase || phase === args.phase;
             if (!matchesStatus || !matchesPhase) {
               continue;
@@ -529,7 +552,12 @@ export function createTaskfoldMcpServer(options: CreateTaskfoldMcpServerOptions)
         workspacePath: z.string().optional().describe("Optional repository directory path."),
         projectKey: z.string().optional().describe("Optional registered project key."),
         notes: z.string().optional().describe("Card notes or acceptance criteria."),
-        status: z.string().optional().describe("Initial status id."),
+        status: z
+          .string()
+          .optional()
+          .describe(
+            "Initial status id (needs-triage, needs-info, ready-for-agent, ready-for-human, claimed, resolved, wontfix).",
+          ),
         priority: z.enum(TASKFOLD_PRIORITIES).optional().describe("Card priority."),
         agentId: z.string().optional().describe("Assigned agent id."),
         labels: z.array(z.string()).optional().describe("Card labels."),
@@ -647,7 +675,12 @@ export function createTaskfoldMcpServer(options: CreateTaskfoldMcpServerOptions)
         cardId: z.string().describe("Card UUID, displayId (e.g. card-90), or unique prefix."),
         workspacePath: z.string().optional().describe("Optional repository directory path."),
         projectKey: z.string().optional().describe("Optional registered project key."),
-        status: z.string().optional().describe("Target status id."),
+        status: z
+          .string()
+          .optional()
+          .describe(
+            "Target status id (needs-triage, needs-info, ready-for-agent, ready-for-human, claimed, resolved, wontfix).",
+          ),
         milestoneId: z.string().optional().describe("Target milestone id (empty string to unassign)."),
         position: z.number().optional().describe("Target position within milestone."),
         action: z

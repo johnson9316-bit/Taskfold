@@ -1,7 +1,7 @@
 ---
 id: CARD-1
 title: 导入 Workboard 基线并隔离 flowboard 命名空间
-status: done
+status: resolved
 assignee: []
 created_date: '2026-07-29 03:46'
 updated_date: '2026-09-28 09:56'

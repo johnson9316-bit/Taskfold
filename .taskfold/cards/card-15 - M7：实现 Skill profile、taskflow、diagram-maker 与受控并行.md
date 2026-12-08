@@ -1,7 +1,7 @@
 ---
 id: CARD-15
 title: 实现 Skill profile、taskflow、diagram-maker 与受控并行
-status: backlog
+status: needs-triage
 assignee: []
 created_date: '2026-07-29 03:46'
 updated_date: '2026-10-08 10:16'

@@ -327,7 +327,7 @@ describe("Taskfold MCP Server (Client + InMemoryTransport)", () => {
     expect(claimRes.isError).toBe(false);
     const claimPayload = claimRes.structuredContent as { token: string; card: TaskfoldCard };
     expect(claimPayload.token).toBeTruthy();
-    expect(claimPayload.card.status).toBe("running");
+    expect(claimPayload.card.status).toBe("claimed");
     // 卡片对象中的 claim.token 必须已脱敏，但保留 ownerId
     expect(claimPayload.card.metadata?.claim?.ownerId).toBe("worker-1");
     expect(claimPayload.card.metadata?.claim?.token).toBe("[redacted]");
@@ -368,7 +368,7 @@ describe("Taskfold MCP Server (Client + InMemoryTransport)", () => {
     });
     expect(completeRes.isError).toBe(false);
     const completedCard = (completeRes.structuredContent as { card: TaskfoldCard }).card;
-    expect(completedCard.status).toBe("done");
+    expect(completedCard.status).toBe("resolved");
     expect(completedCard.metadata?.automation?.summary).toBe("Implemented and verified");
     expect(completedCard.metadata?.proof).toHaveLength(1);
     expect(completedCard.metadata?.proof?.[0]).toMatchObject({

@@ -1,7 +1,7 @@
 ---
 id: CARD-7
 title: 迁移、归档与兼容复验
-status: triage
+status: needs-triage
 assignee: []
 created_date: '2026-07-29 03:46'
 updated_date: '2026-10-08 10:16'

@@ -102,32 +102,10 @@ export function createSharedTaskfoldRpcHandlers<TProject extends SharedTaskfoldR
   });
 
   const handlers: Record<string, RpcHandler> = {
-    // 状态定义
+    // 固定 7 态状态定义
     "taskfold.statuses.list": async (params) => {
       const project = await adapter.byKey(params.boardId);
       return { statuses: await project.store.listStatuses(project.boardId) };
-    },
-
-    "taskfold.statuses.save": async (params) => {
-      const project = await adapter.byKey(params.boardId);
-      return { statuses: await project.store.saveStatuses(project.boardId, params.statuses as never) };
-    },
-
-    "taskfold.statuses.delete": async (params) => {
-      const project = await adapter.byKey(params.boardId);
-      return await project.store.deleteStatus(
-        project.boardId,
-        String(params.id ?? ""),
-        typeof params.moveCardsTo === "string" ? { moveCardsTo: params.moveCardsTo } : {},
-      );
-    },
-
-    "taskfold.statuses.migrate": async (params) => {
-      const project = await adapter.byKey(params.boardId);
-      const report = await project.store.migrateStatusModel(project.boardId, {
-        dryRun: params.dryRun === true,
-      });
-      return { ...report, boardId: project.key };
     },
 
     // 里程碑

@@ -1,7 +1,7 @@
 ---
 id: CARD-14
 title: 统一检索与来源标注（文件存储）
-status: backlog
+status: needs-triage
 assignee: []
 created_date: '2026-07-29 03:46'
 updated_date: '2026-10-08 10:16'

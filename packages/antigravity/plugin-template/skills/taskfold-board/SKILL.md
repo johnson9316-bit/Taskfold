@@ -1,17 +1,22 @@
 ---
 name: taskfold-board
 description: >-
-  使用 Taskfold 管理仓库内 `.taskfold/` 任务看板、任务卡、里程碑与项目文档。当用户要求打开看板界面、
-  查看/检索/新建/更新/认领/流转/阻塞/完成 Taskfold 任务卡，或询问当前仓库任务状态与交付核验时激活。
+  Manage repository Taskfold kanban boards, `.taskfold/` task cards, `.scratch/` feature workspaces,
+  milestones, and project documents. Activate when the user asks to open the board UI or view,
+  search, create, update, claim, move, block, verify, or complete Taskfold cards or feature tickets.
 ---
 
-# Taskfold 看板与任务管理指南
+# Taskfold Board & Task Management
 
-Taskfold 将看板数据保存在项目**主 checkout** 根目录的 `.taskfold/`（Markdown + frontmatter + `TASKFOLD` 元数据块）。即使当前会话位于 git worktree，Taskfold MCP 工具与 `taskfold` CLI 也会自动解析并读写主 checkout 的 `.taskfold/`。
+Taskfold stores native board data under `.taskfold/` at the repository's **main checkout** root (Markdown + frontmatter + `TASKFOLD` metadata blocks), and natively supports `mattpocock/skills` `.scratch/<feature>/` workspaces. Even inside a git worktree, both Taskfold MCP tools and the `taskfold` CLI automatically route `.taskfold/` reads and writes to the main checkout (never edit stale `.taskfold/` copies inside a worktree).
 
-## 一、何时调用 `open_board`
+## 1. Prefer the 8 Taskfold MCP Tools
 
-当用户希望**打开、浏览或交互操作可视化看板**（看板列、列表视图、G6 流程图与依赖图、里程碑、状态设置、资料库、回收站），或你想把已打开的面板导航到特定项目、页面或卡片详情时，调用 `open_board`：
+When the Taskfold MCP server (`taskfold` or `board`) is connected — in **Antigravity, VS Code, Claude Code, Codex, or DeepSeek Harness (DSH / `dsh`)** — prefer the 8 model-visible MCP tools (`open_board` + 7 `taskfold_*` tools).
+
+### Opening or Navigating the Board UI (`open_board`)
+
+Call `open_board` when the user asks to open, browse, or interact with the visual board (kanban columns, in-UI list layout, G6 dependency/workflow graph, milestones, document library, or trash), or to focus a specific project, screen, or card:
 
 ```json
 {
@@ -21,48 +26,64 @@ Taskfold 将看板数据保存在项目**主 checkout** 根目录的 `.taskfold/
 }
 ```
 
-- **全部参数可选**：无参 `{}` 可打开默认总览/上次项目。
-- **合法 `screen` 值**：`"overview"` | `"board"` | `"graph"` | `"settings"` | `"statuses"` | `"documents"` | `"trash"`（**没有 `"list"`**，列表与看板布局在界面内切换）。
-- **重复调用联动**：对已打开的 `aux_pane` 再次调用 `open_board` 可切换目标项目、页面或弹出指定卡片详情。
-- **安全边界**：若 `workspacePath` 尚未初始化 `.taskfold/`，`open_board` **不会**静默创建目录，而是展示总览页由用户显式初始化（或由用户确认后执行 `taskfold init`）。
+- **All parameters are optional**: `{}` opens the overview or restores the last active project.
+- **Valid `screen` values**: `"overview"` | `"board"` | `"graph"` | `"workflow"` | `"settings"` | `"documents"` | `"trash"` (there is no `"list"` screen; list vs. kanban layout is toggled inside the UI).
+- **Safety boundary**: if `workspacePath` has neither `.taskfold/` nor `.scratch/`, `open_board` never silently creates `.taskfold/` — it opens the overview so the user can initialize explicitly or confirm `taskfold init`.
 
-## 二、8 个模型可见 MCP 工具选用指南
+### Card Read/Write Tools (`taskfold_*`)
 
-日常任务管理优先使用 `board` MCP server 提供的 **8 个模型工具**（`open_board` + 7 个 `taskfold_*` 工具）。所有带 `cardId` 的工具均原生兼容 **完整 UUID**、**`card-N` 显示编号**（如 `card-90`）以及 **唯一短 ID 前缀**；可用 `workspacePath` 或 `projectKey` 定位项目（自动探测项目真实的 `boardId`，如 `"flowboard"` 或 `"default"`）。
+All tools accepting `cardId` resolve full UUIDs, `card-N` display numbers (e.g. `card-90`), `<feature>#<NN>` references (e.g. `auth#01`), and unique short ID prefixes. Target a repository with `workspacePath` or `projectKey`.
 
-| 工具 | 适用场景 | 关键参数说明 |
+| Tool | Purpose | Key Parameters |
 | :--- | :--- | :--- |
-| `open_board` | 打开/聚焦看板面板或导航到特定视图/卡片 | `workspacePath?`, `projectKey?`, `cardId?`, `screen?` |
-| `taskfold_list` | 批量浏览或筛选卡片（返回轻量列表，不含正文） | `workspacePath?`, `projectKey?`, `status?`, `phase?`, `milestoneId?`, `includeArchived?`, `limit?` |
-| `taskfold_read` | 读取单张卡片的完整正文、问答、源码引用、交付记录与 `revision`（自动对 `claim.token` 脱敏） | `cardId`, `workspacePath?`, `projectKey?` |
-| `taskfold_create` | 新建任务卡或需求卡（`kind: "requirement"`） | `title`, `workspacePath?`, `projectKey?`, `notes?`, `status?`, `priority?`, `agentId?`, `labels?`, `milestoneId?`, `requirementId?`, `kind?` |
-| `taskfold_update` | 增量更新标题、正文、优先级、负责人、标签或交付信息 | `cardId`, `workspacePath?`, `projectKey?`, `title?`, `notes?`, `priority?`, `agentId?`, `labels?`, `delivery?` |
-| `taskfold_move` | 变更业务状态、调整里程碑/排序，或标记阻塞/解除阻塞/提升优先级 | `cardId`, `workspacePath?`, `projectKey?`, `status?`, `milestoneId?`, `position?`, `action?: "block" \| "unblock" \| "promote"`, `blockReason?` |
-| `taskfold_claim` | 认领卡片并获取 `token`（有未回答 `questions` 的卡片不可认领） | `cardId`, `workspacePath?`, `projectKey?`, `ownerId?`, `ttlSeconds?` |
-| `taskfold_complete` | 提交验证/交付证明（`proof`）并推进到审核或完成状态 | `cardId`, `workspacePath?`, `projectKey?`, `token?`, `summary?`, `proof?: { status, label?, command?, url?, note? }` |
+| `open_board` | Open/focus board UI or navigate to a screen/card | `workspacePath?`, `projectKey?`, `cardId?`, `screen?` |
+| `taskfold_list` | List/filter cards (lightweight summaries without full notes) | `workspacePath?`, `projectKey?`, `status?`, `phase?`, `milestoneId?`, `frontierOnly?`, `includeArchived?`, `limit?` |
+| `taskfold_read` | Read full card notes, questions, comments, source refs, delivery state, `revision`, and `workerContext` (`claim.token` redacted) | `cardId`, `workspacePath?`, `projectKey?` |
+| `taskfold_create` | Create a task or requirement card (`kind: "requirement"`) | `title`, `workspacePath?`, `projectKey?`, `notes?`, `status?`, `priority?`, `agentId?`, `labels?`, `milestoneId?`, `requirementId?`, `kind?` |
+| `taskfold_update` | Incrementally update title, notes, priority, assignee, labels, or delivery facts | `cardId`, `workspacePath?`, `projectKey?`, `title?`, `notes?`, `priority?`, `agentId?`, `labels?`, `delivery?` |
+| `taskfold_move` | Transition status, milestone/position, or workflow flags (`block` / `unblock` / `promote`) | `cardId`, `workspacePath?`, `projectKey?`, `status?`, `milestoneId?`, `position?`, `action?`, `blockReason?` |
+| `taskfold_claim` | Claim a startable card and obtain `token` (blocked if card has unanswered `questions`) | `cardId`, `workspacePath?`, `projectKey?`, `ownerId?`, `ttlSeconds?` |
+| `taskfold_complete` | Record verification `proof` and advance card completion/review | `cardId`, `workspacePath?`, `projectKey?`, `token?`, `summary?`, `proof?: { status, label?, command?, url?, note? }` |
 
-**操作建议**：
-1. 状态名由各项目在 `.taskfold/config.yml` 自定义，**不要假设或硬编码状态名**（如 `"in_progress"` vs `"running"`）；先通过 `taskfold_list` / `taskfold_read` 或 `taskfold statuses` 确认当前项目真实状态列表。
-2. 遇到阻塞无法继续时，不要静默结束，调用 `taskfold_move({ cardId, action: "block", blockReason: "..." })` 明确记录阻塞原因。
-3. `taskfold_complete` 仅负责记录证据与推进完成/审核，不替未执行的验证造假结果。
+- **Unified 7 statuses**: `needs-triage`, `needs-info`, `ready-for-agent` (default), `ready-for-human`, `claimed`, `resolved`, `wontfix`.
+- **Blocked work**: never stop silently when blocked; record it via `taskfold_move({ cardId, action: "block", blockReason: "..." })`.
+- **Honest verification**: `taskfold_complete` only records real verification proof; never fabricate results for checks that did not run.
 
-## 三、何时使用 `taskfold` CLI
+## 2. When to Use the `taskfold` CLI (`--json`)
 
-以下场景请使用 `taskfold` CLI（加 `--json` 解析结构化输出；若未全局安装且在 Taskfold 仓库内，可运行 `node packages/cli/dist/taskfold.js ...`，首次使用可跑 `taskfold instructions`）：
+Fall back to the `taskfold` CLI (pass `--json` for structured output; inside this repo without a global install, run `node packages/cli/dist/taskfold.js ...`, or `taskfold instructions` for full usage) for:
 
-- **初始化仓库**：`taskfold init`（`open_board` 不会代建 `.taskfold/`）。
-- **会话概览与严格正文 CAS 替换**：`taskfold brief --json`、`taskfold update <id> --notes-file ... --expect-revision <N> --json`。
-- **问答流程**：`taskfold ask <id> "<question>"`、`taskfold wait <id>`、`taskfold answer`、`taskfold questions`。
-- **结构与元信息管理**：`taskfold milestone`（创建/完成/归档/移动）、`taskfold statuses`（自定义状态）、`taskfold docs`（资料库登记）、`taskfold source`（源码引用）、`taskfold attach`（附加图片）、`taskfold verify`（核对提交是否进入主干）。
-- **无 MCP 环境下的终端脚本工作流**：通过 CLI 保证文件锁与修订号检查。
+- **Initialization**: `taskfold init` (`open_board` never creates `.taskfold/` automatically).
+- **Environment setup**:
+  - `taskfold mcp install [--client claude|codex|vscode|antigravity|dsh|all] [--scope project|user] [--json]`
+  - `taskfold skill install [--target claude|codex|vscode|antigravity|dsh|all] [--scope project|user] [--json]`
+  - `taskfold hooks install [--target claude|codex|all] [--agent <id>] [--json]`
+  - `taskfold setup-skills [--json]`
+  - `taskfold guidelines [--target claude|codex|vscode|antigravity|dsh|all] [--json]`
+- **Session brief & strict CAS body replacement**: `taskfold brief --json`, `taskfold list --json`, `taskfold show <id> --json`, `taskfold update <id> --notes-file <path> --expect-revision <N> --json`, `taskfold submit <id> --evidence <commit|./path|url> [--summary "..."] --json`.
+- **Blocking Q&A**: `taskfold ask <id> "<question>" [--from <agent>] [--wait]`, `taskfold wait <id> [--question <id>] [--timeout <s>]`, `taskfold answer <id> "<answer>"`, `taskfold questions [list | withdraw]`.
+- **Git delivery check**: `taskfold verify [id] [--base <ref>] [--all] --json`.
+- **Milestones, docs, sources & attachments**: `taskfold milestone [list | create | move-card | complete | archive | restore]`, `taskfold docs [list | register | update | hide | restore | delete]`, `taskfold source [list | add | update | remove] <card>`, `taskfold attach <id> <file...> [--append-notes]`.
+- **Non-MCP shell environments**: perform all `.taskfold/` reads and writes through `taskfold` CLI so cross-process locks and `revision` checks stay intact.
 
-## 四、严禁直接手改 `.taskfold/` 内部文件
+## 3. Zero-Intrusion `mattpocock/skills` `.scratch/<feature>/` Rules
 
-- **严禁**使用文件编辑工具或 shell 重定向直接创建、修改或删除以下文件：
+- **Edit `.scratch/` Markdown directly**: create and update `.scratch/<feature>/spec.md`, `map.md`, and `issues/<NN>-<slug>.md` in native Markdown format (`Status:`, `Blocked by:`, `- [ ]`, `## Comments`).
+- **Keep `.scratch/` clean**: never insert `<!-- SECTION:TASKFOLD:BEGIN -->` or any `TASKFOLD` sentinel blocks into `.scratch/` files, and never mirror `.scratch/` tickets into `.taskfold/cards/`. `.scratch/` tickets may move directly to `Status: resolved` or `wontfix` without `taskfold submit`.
+- **Optional control-plane helpers**:
+  - `taskfold frontier [--feature <slug>] --json` (read-only; works without `.taskfold/`) to list unblocked, unclaimed startable tickets in order.
+  - `taskfold claim <feature>#<NN> --owner <agent> [--ttl <s>] --json` and `taskfold release <feature>#<NN> [--token <t>] [--status <s>] --json` to hold/release TTL locks under `.taskfold/.runtime/` (lazily creates `.taskfold/` only when needed).
+  - `taskfold comment <feature>#<NN> "<text>" [--author <name>] --json` to append under `## Comments`.
+
+## 4. Never Hand-Edit `.taskfold/` Internal Files
+
+- **NEVER** create, edit, or delete Taskfold-managed internal files with file editing tools or shell redirection:
   - `.taskfold/cards/*.md`
   - `.taskfold/milestones/*.md`
   - `.taskfold/config.yml`
   - `.taskfold/documents/*.json`
-  - `.taskfold/.runtime/**` 与 `.taskfold/.locks/**`
-- 这些文件包含跨进程锁、递增 `revision`、`TASKFOLD` 哨兵 JSON 块与主 checkout 路由约定，手写会绕过锁和并发保护并导致数据损坏或状态错乱。
-- 唯一可直接编辑的是**项目资料库所登记的普通 Markdown 文档正文**（例如 `.taskfold/documents/需求/*.md` 等用户文档文件），切勿编辑登记 JSON 本身。
+  - `.taskfold/scratch-meta/**`
+  - `.taskfold/.runtime/**`
+  - `.taskfold/.locks/**`
+- Direct writes bypass cross-process file locks, monotonic `revision` CAS checks, and `TASKFOLD` sentinel blocks, risking corruption or lost concurrent writes. Never write host session IDs (`conversationId`) or credentials into Git-tracked card Markdown files.
+- Only plain Markdown documents registered in the project document library (e.g. `.taskfold/documents/需求/*.md` or user design docs) and `.scratch/**` Markdown files may be edited directly (never edit `.taskfold/documents/*.json` registry files).

@@ -489,7 +489,7 @@ describe("settings 里写下的命令", () => {
       input: JSON.stringify(preToolUse(repo, "Write", { file_path: path.join(repo, ".taskfold", "config.yml"), content: "x" })),
     });
     expect(pre.code).toBe(2);
-    expect(pre.stderr).toContain("taskfold statuses");
+    expect(pre.stderr).toContain("managed by Taskfold");
 
     // 带引号的命令也认得出来：status 报告三条都在，从原 bundle 重装原地换掉、不留旧路径，uninstall 摘得干净。
     expect((await hooksJson(repo, "status")).hooks).toStrictEqual(report.hooks);
@@ -525,7 +525,7 @@ describe("taskfold hook pre-tool-use", () => {
     expect(fs.readFileSync(cardFile, "utf8")).toContain(`"uuid": "${card.id}"`);
   });
 
-  it("MultiEdit / Write 同样拦；cards 下的新文件提示 taskfold create；config.yml 提示 taskfold statuses", async () => {
+  it("MultiEdit / Write 同样拦；cards 下的新文件提示 taskfold create；config.yml 提示由 Taskfold 管理", async () => {
     const repo = await makeRepo();
     const { card } = await runJson(bundle, ["create", "Guarded card"], { cwd: repo });
     const cardFile = cardFilePath(repo, card.id);
@@ -548,7 +548,7 @@ describe("taskfold hook pre-tool-use", () => {
       { cwd: repo },
     );
     expect(config.code).toBe(2);
-    expect(config.stderr).toContain("taskfold statuses");
+    expect(config.stderr).toContain("managed by Taskfold");
   });
 
   it("放行：普通代码、documents 下的文档正文、.taskfold/.gitignore，退出 0 且 stdout / stderr 都为空", async () => {

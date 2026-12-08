@@ -73,7 +73,7 @@ describe("Taskfold dispatcher launch wiring (需求/15.7 步骤 3)", () => {
     });
 
     const prepared = await store.get(card.id);
-    expect(prepared?.status).toBe("running");
+    expect(prepared?.status).toBe("claimed");
     expect(prepared?.sessionKey).toBeTruthy();
     expect(prepared?.runId).toBe(prepared?.metadata?.automation?.launch?.provisionalRunId);
     expect(prepared?.execution).toMatchObject({ status: "running" });
@@ -148,7 +148,7 @@ describe("Taskfold dispatcher launch wiring (需求/15.7 步骤 3)", () => {
     expect(startedSessionKey).toBeTruthy();
 
     const accepted = await store.get(card.id);
-    expect(accepted?.status).toBe("running");
+    expect(accepted?.status).toBe("claimed");
     expect(accepted?.sessionKey).toBe(startedSessionKey);
     expect(accepted?.runId).toBe("run-accepted-1");
     expect(accepted?.execution).toMatchObject({
@@ -212,7 +212,7 @@ describe("Taskfold dispatcher 与卡片问题（card-88）", () => {
     expect(released.started.map((entry) => entry.cardId)).toEqual([card.id]);
     expect(run).toHaveBeenCalledTimes(1);
     const started = await store.get(card.id);
-    expect(started?.status).toBe("running");
+    expect(started?.status).toBe("claimed");
     expect(started?.metadata?.questions).toMatchObject([{ id: question.id, status: "answered", answer: "选 A" }]);
   });
 

@@ -1,7 +1,7 @@
 ---
 id: CARD-61
 title: core：放开需求嵌套（8 层 + 防环 + 测试反转 + CLI 参数）
-status: done
+status: resolved
 assignee: []
 created_date: '2026-10-14 10:38'
 updated_date: '2026-10-15 02:03'

@@ -1,7 +1,7 @@
 ---
 id: CARD-93
 title: 竞品项目：TAPD
-status: todo
+status: ready-for-agent
 assignee: []
 created_date: '2026-10-23 01:20'
 updated_date: '2026-12-05 10:36'

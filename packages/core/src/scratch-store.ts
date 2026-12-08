@@ -17,7 +17,6 @@ import type {
   TaskfoldProof,
   TaskfoldQuestion,
   TaskfoldSourceReference,
-  TaskfoldStatus,
 } from "./contract/index.js";
 import {
   listFileNamesSafe,
@@ -35,7 +34,6 @@ import type {
   PersistedTaskfoldCard,
   PersistedTaskfoldMilestone,
   TaskfoldCompareAndSwapFailure,
-  TaskfoldStatusConfigPort,
 } from "./persistence-types.js";
 import {
   parseScratchFeatureOverview,
@@ -53,11 +51,7 @@ import {
   scratchEntityKey,
   scratchMilestoneId,
 } from "./scratch-paths.js";
-import {
-  createStatusRegistry,
-  UNCONFIGURED_STATUS_REGISTRY,
-  type TaskfoldStatusRegistry,
-} from "./status-registry.js";
+import { UNCONFIGURED_STATUS_REGISTRY, type TaskfoldStatusRegistry } from "./status-registry.js";
 
 export type PersistedScratchCardMeta = {
   version: 1;
@@ -72,7 +66,6 @@ export type PersistedScratchCardMeta = {
   position?: number;
   priority?: TaskfoldPriority;
   archivedAt?: number;
-  statusOverride?: TaskfoldStatus;
   questions?: TaskfoldQuestion[];
   delivery?: TaskfoldDelivery;
   proof?: TaskfoldProof[];
@@ -176,13 +169,6 @@ function listAllScratchRuntimeByKey(runtimeScratchDir: string): Map<string, Pers
   return result;
 }
 
-function findStatusRegistrySync(configPath: string): TaskfoldStatusRegistry {
-  // 读取 .taskfold/config.yml 中的自定义 statuses（同步兜底用）；通常异步路径先调用 statusConfig.read()。
-  const raw = readFileIfExists(configPath);
-  if (!raw) return UNCONFIGURED_STATUS_REGISTRY;
-  return UNCONFIGURED_STATUS_REGISTRY;
-}
-
 function refKeysForParsed(parsed: ParsedScratchIssue): string[] {
   const keys: string[] = [parsed.displayId.toLowerCase()];
   if (parsed.issueNumber !== undefined) {
@@ -203,7 +189,6 @@ export function createTaskfoldScratchStore(options: {
   runtimeScratchDir: string;
   locksDir: string;
   configPath: string;
-  statusConfig: TaskfoldStatusConfigPort;
   isDataDirPresent: () => boolean;
   ensureInitialized: () => void;
   canWrite: () => boolean;
@@ -215,7 +200,6 @@ export function createTaskfoldScratchStore(options: {
     scratchMetaDir,
     runtimeScratchDir,
     locksDir,
-    statusConfig,
     isDataDirPresent,
     ensureInitialized,
     canWrite,
@@ -226,12 +210,7 @@ export function createTaskfoldScratchStore(options: {
   let cachedVersion = 0;
 
   async function resolveRegistry(): Promise<TaskfoldStatusRegistry> {
-    try {
-      const defs = await statusConfig.read("default");
-      return defs && defs.length > 0 ? createStatusRegistry(defs) : UNCONFIGURED_STATUS_REGISTRY;
-    } catch {
-      return UNCONFIGURED_STATUS_REGISTRY;
-    }
+    return UNCONFIGURED_STATUS_REGISTRY;
   }
 
   function resolveActiveScratchRoot(): { scratchRoot: string; worktreeScoped: boolean } | undefined {
@@ -405,7 +384,7 @@ export function createTaskfoldScratchStore(options: {
       displayId: parsed.displayId,
       title: parsed.title,
       notes: parsed.notes,
-      status: meta?.statusOverride ?? parsed.status,
+      status: parsed.status,
       priority: meta?.priority ?? "normal",
       labels: parsed.labels,
       ...(meta?.agentId ? { agentId: meta.agentId } : {}),
@@ -492,7 +471,7 @@ export function createTaskfoldScratchStore(options: {
         }
         cachedFingerprint = nextFingerprint;
         if (isDataDirPresent() && canWrite()) {
-          const scanned = scanRawEntries(findStatusRegistrySync(options.configPath));
+          const scanned = scanRawEntries(UNCONFIGURED_STATUS_REGISTRY);
           if (scanned) {
             for (const entry of scanned.entries) {
               if (!entry.runtimeChanged && !(entry.metaKey && entry.metaKey !== entry.key)) {
@@ -682,12 +661,7 @@ export function createTaskfoldScratchStore(options: {
           }
 
           const nextCard = value.card;
-          const isReviewStatus = registry.get(nextCard.status)?.role === "review";
-          const currentStatus = existingMeta?.statusOverride ?? freshParsed.status;
-          const statusChanged = nextCard.status !== currentStatus;
-          const labelsChanged =
-            JSON.stringify([...(nextCard.labels ?? [])].sort()) !==
-            JSON.stringify([...freshParsed.labels].sort());
+          const statusChanged = nextCard.status !== freshParsed.status;
           const titleChanged = nextCard.title !== freshParsed.title;
           const notesChanged = (nextCard.notes ?? "") !== freshParsed.notes;
 
@@ -716,13 +690,8 @@ export function createTaskfoldScratchStore(options: {
             patchPayload.notes = nextCard.notes ?? "";
             needsNativePatch = true;
           }
-          if (statusChanged && !isReviewStatus) {
+          if (statusChanged) {
             patchPayload.status = nextCard.status;
-            patchPayload.labels = nextCard.labels;
-            needsNativePatch = true;
-          } else if (!isReviewStatus && labelsChanged && registry.isUnstarted(nextCard.status)) {
-            patchPayload.status = nextCard.status;
-            patchPayload.labels = nextCard.labels;
             needsNativePatch = true;
           }
           if (appendedComments.length > 0) {
@@ -784,7 +753,6 @@ export function createTaskfoldScratchStore(options: {
             ...(nextCard.metadata?.archivedAt !== undefined
               ? { archivedAt: nextCard.metadata.archivedAt }
               : {}),
-            ...(isReviewStatus ? { statusOverride: nextCard.status } : {}),
             ...(nextCard.metadata?.questions?.length
               ? { questions: nextCard.metadata.questions }
               : {}),

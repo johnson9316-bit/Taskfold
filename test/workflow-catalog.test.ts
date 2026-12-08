@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import type {
   TaskfoldCard,
   TaskfoldProjectView,
-  TaskfoldStatusDefinition,
 } from "@taskfold/core/contract/index.js";
+import { MATTPOCOCK_STATUSES } from "@taskfold/core/status-registry.js";
 import {
   SUPPORTING_WORKFLOW_NODE_IDS,
   WORKFLOW_NODES,
@@ -599,15 +599,6 @@ describe("taskfold-workflow.css token hygiene", () => {
 });
 
 describe("live board pulse, node badges, and next-step recommendations", () => {
-  const customStatuses: TaskfoldStatusDefinition[] = [
-    { id: "inbox", category: "unstarted", role: "intake" },
-    { id: "queued", category: "unstarted", default: true },
-    { id: "building", category: "started" },
-    { id: "qa", category: "started", role: "review" },
-    { id: "shipped", category: "completed" },
-    { id: "dropped", category: "cancelled" },
-  ];
-
   function makeCard(
     id: string,
     status: string,
@@ -657,42 +648,43 @@ describe("live board pulse, node badges, and next-step recommendations", () => {
         },
       ],
       cards,
-      statuses: customStatuses,
-      statusesConfigured: true,
+      statuses: [...MATTPOCOCK_STATUSES],
     };
   }
 
-  it("computes live board pulse using custom statuses, frontier, phase, and open questions", () => {
+  it("computes live board pulse using canonical 7 statuses, delivery review phase, frontier, and open questions", () => {
     const cards: TaskfoldCard[] = [
       // 2 frontier ready cards
-      makeCard("c-frontier-1", "queued"),
-      makeCard("c-frontier-2", "queued"),
+      makeCard("c-frontier-1", "ready-for-agent"),
+      makeCard("c-frontier-2", "ready-for-agent"),
       // 1 started card
-      makeCard("c-started", "building"),
-      // 1 review card
-      makeCard("c-review", "qa"),
+      makeCard("c-started", "claimed"),
+      // 1 review card (claimed + delivery code_complete)
+      makeCard("c-review", "claimed", {
+        delivery: { implementationState: "code_complete", updatedAt: 1000 },
+      }),
       // 1 card with open question (not eligible for frontier)
-      makeCard("c-question", "queued", {
+      makeCard("c-question", "ready-for-agent", {
         metadata: {
           questions: [{ id: "q1", text: "Which API?", status: "open", askedAt: 1000 }],
         },
       }),
       // 1 explicitly blocked started card
-      makeCard("c-blocked-flag", "building", {
+      makeCard("c-blocked-flag", "claimed", {
         metadata: { blocked: { at: 1000, reason: "waiting on token" } },
       }),
       // 1 dependency-blocked unstarted card
-      makeCard("c-blocked-dep", "queued", {
+      makeCard("c-blocked-dep", "ready-for-agent", {
         metadata: {
           links: [{ id: "l1", type: "blocked_by", targetCardId: "c-started", createdAt: 1000 }],
         },
       }),
       // 1 intake / triage card
-      makeCard("c-intake", "inbox"),
+      makeCard("c-intake", "needs-triage"),
       // 1 completed & 1 cancelled & 1 archived (excluded)
-      makeCard("c-done", "shipped"),
-      makeCard("c-cancelled", "dropped"),
-      makeCard("c-archived", "queued", { metadata: { archivedAt: 2000 } }),
+      makeCard("c-done", "resolved"),
+      makeCard("c-cancelled", "wontfix"),
+      makeCard("c-archived", "ready-for-agent", { metadata: { archivedAt: 2000 } }),
     ];
 
     const pulse = computeWorkflowBoardPulse(makeProject(cards));
@@ -757,8 +749,8 @@ describe("live board pulse, node badges, and next-step recommendations", () => {
     // 2. Open questions -> open_board_questions
     const questionPulse = computeWorkflowBoardPulse(
       makeProject([
-        makeCard("c1", "qa"),
-        makeCard("c2", "queued", {
+        makeCard("c1", "claimed", { delivery: { implementationState: "code_complete", updatedAt: 1000 } }),
+        makeCard("c2", "ready-for-agent", {
           metadata: { questions: [{ id: "q1", text: "Approve?", status: "open", askedAt: 1000 }] },
         }),
       ]),
@@ -769,7 +761,10 @@ describe("live board pulse, node badges, and next-step recommendations", () => {
 
     // 3. Review cards -> /code-review
     const reviewPulse = computeWorkflowBoardPulse(
-      makeProject([makeCard("c1", "qa"), makeCard("c2", "queued")]),
+      makeProject([
+        makeCard("c1", "claimed", { delivery: { implementationState: "code_complete", updatedAt: 1000 } }),
+        makeCard("c2", "ready-for-agent"),
+      ]),
     );
     expect(recommendWorkflowNextStep(reviewPulse, readyEnv, "init", "en")).toMatchObject({
       kind: "select_node",
@@ -779,7 +774,7 @@ describe("live board pulse, node badges, and next-step recommendations", () => {
 
     // 4. Ready frontier -> Taskfold Frontier (board node)
     const frontierPulse = computeWorkflowBoardPulse(
-      makeProject([makeCard("c1", "queued"), makeCard("c2", "building")]),
+      makeProject([makeCard("c1", "ready-for-agent"), makeCard("c2", "claimed")]),
     );
     expect(recommendWorkflowNextStep(frontierPulse, readyEnv, "init", "en")).toMatchObject({
       kind: "select_node",
@@ -788,7 +783,7 @@ describe("live board pulse, node badges, and next-step recommendations", () => {
     });
 
     // 5. Started only -> /implement
-    const startedPulse = computeWorkflowBoardPulse(makeProject([makeCard("c1", "building")]));
+    const startedPulse = computeWorkflowBoardPulse(makeProject([makeCard("c1", "claimed")]));
     expect(recommendWorkflowNextStep(startedPulse, readyEnv, "clear_goal", "en")).toMatchObject({
       kind: "select_node",
       routeId: "clear_goal",
@@ -798,7 +793,7 @@ describe("live board pulse, node badges, and next-step recommendations", () => {
     // 6. All blocked -> open_board
     const blockedPulse = computeWorkflowBoardPulse(
       makeProject([
-        makeCard("c1", "queued", { metadata: { blocked: { at: 1000, reason: "dep" } } }),
+        makeCard("c1", "ready-for-agent", { metadata: { blocked: { at: 1000, reason: "dep" } } }),
       ]),
     );
     expect(recommendWorkflowNextStep(blockedPulse, readyEnv, "clear_goal", "en").kind).toBe(
@@ -806,7 +801,7 @@ describe("live board pulse, node badges, and next-step recommendations", () => {
     );
 
     // 7. All completed -> /code-review & done nodes
-    const donePulse = computeWorkflowBoardPulse(makeProject([makeCard("c1", "shipped")]));
+    const donePulse = computeWorkflowBoardPulse(makeProject([makeCard("c1", "resolved")]));
     expect(recommendWorkflowNextStep(donePulse, readyEnv, "clear_goal", "en")).toMatchObject({
       kind: "select_node",
       nodeId: "code-review",

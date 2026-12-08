@@ -1,7 +1,7 @@
 ---
 id: CARD-52
 title: 优化看板列布局与卡片操作可读性
-status: done
+status: resolved
 assignee: []
 created_date: '2026-10-08 09:34'
 updated_date: '2026-10-08 09:34'

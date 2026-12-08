@@ -151,7 +151,7 @@ function parseOk(run: CliRun): Record<string, any> {
 describe("taskfold ask", () => {
   it("输出 kind question，字段集合精确；show --json 带 questions；config.yml 惰性升到 5", async () => {
     const { repo, card } = await repoWithCard();
-    expect(configVersion(repo)).toBe("2");
+    expect(configVersion(repo)).toBe("4");
 
     const asked = await runJson(bundle, ["ask", card.id, "Keep", "the", "old", "route?", "--from", "claude"], { cwd: repo });
     expect(keys(asked)).toEqual(["kind", "question", "schemaVersion"]);
@@ -194,7 +194,7 @@ describe("taskfold ask", () => {
     const { repo, card } = await repoWithCard();
     const shown = (await runJson(bundle, ["show", card.id], { cwd: repo })).card;
     expect(shown.questions).toEqual([]);
-    expect(configVersion(repo)).toBe("2");
+    expect(configVersion(repo)).toBe("4");
   });
 
   it("卡片可用 card-N、uuid 前缀指定；人读输出带 wait 提示，提示里的命令可直接执行", async () => {
@@ -226,7 +226,7 @@ describe("taskfold ask", () => {
     expect(blank.message).toBe("question text is required.");
     await expectError(["ask", card.id, "x".repeat(1001)], repo, "REJECTED");
     await expectError(["ask", card.id], repo, "INVALID_ARGUMENT");
-    expect(configVersion(repo)).toBe("2");
+    expect(configVersion(repo)).toBe("4");
     expect((await runJson(bundle, ["show", card.id], { cwd: repo })).card.questions).toEqual([]);
   });
 
@@ -756,7 +756,7 @@ describe("taskfold questions（list）", () => {
 describe("并发写入与其他命令不破坏问题", () => {
   it("多个进程同时对一张卡提问（含首次升级格式版本的竞争）：一条都不丢，版本最终是 5", async () => {
     const { repo, card } = await repoWithCard();
-    expect(configVersion(repo)).toBe("2");
+    expect(configVersion(repo)).toBe("4");
     const texts = ["alpha", "bravo", "charlie", "delta"];
     const runs = await Promise.all(
       texts.map((text) => runCliProcess(bundle, ["ask", card.id, `concurrent ${text}`, "--json"], { cwd: repo })),

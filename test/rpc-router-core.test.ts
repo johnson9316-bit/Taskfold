@@ -236,41 +236,14 @@ describe("createSharedTaskfoldRpcHandlers", () => {
   it("handles statuses.*, milestones.*, and documents.{list,reorder,hide,restore,delete}", async () => {
     const { project, store, handlers } = createHarness();
 
-    // 1. statuses.*
+  // 1. statuses.list（仅保留只读查询；所有项目固定使用统一 7 态）
     const listedStatuses = (await handlers["taskfold.statuses.list"]({ boardId: project.key })) as {
       statuses: Array<{ id: string }>;
     };
-    expect(listedStatuses.statuses.map((s) => s.id)).toContain("todo");
-
-    const savedStatuses = (await handlers["taskfold.statuses.save"]({
-      boardId: project.key,
-      statuses: [
-        { id: "todo", category: "unstarted", default: true },
-        { id: "doing", name: "Doing", category: "started" },
-        { id: "done", category: "completed" },
-      ],
-    })) as { statuses: Array<{ id: string }> };
-    expect(savedStatuses.statuses.map((s) => s.id)).toEqual(["todo", "doing", "done"]);
-
-    const migrated = (await handlers["taskfold.statuses.migrate"]({
-      boardId: project.key,
-      dryRun: true,
-    })) as { boardId: string; dryRun: boolean; changed: boolean };
-    expect(migrated).toMatchObject({ boardId: project.key, dryRun: true, changed: false });
-
-    const cardInDoing = await store.create({
-      boardId: project.boardId,
-      title: "Card for status delete",
-      status: "doing",
-    });
-    const deletedStatus = (await handlers["taskfold.statuses.delete"]({
-      boardId: project.key,
-      id: "doing",
-      moveCardsTo: "todo",
-    })) as { moved: number; statuses: Array<{ id: string }> };
-    expect(deletedStatus.moved).toBe(1);
-    expect(deletedStatus.statuses.map((s) => s.id)).toEqual(["todo", "done"]);
-    await store.delete(cardInDoing.id);
+    expect(listedStatuses.statuses.map((s) => s.id)).toContain("ready-for-agent");
+    expect((handlers as Record<string, unknown>)["taskfold.statuses.save"]).toBeUndefined();
+    expect((handlers as Record<string, unknown>)["taskfold.statuses.delete"]).toBeUndefined();
+    expect((handlers as Record<string, unknown>)["taskfold.statuses.migrate"]).toBeUndefined();
 
     // 2. milestones.*
     const createdM1 = (await handlers["taskfold.projects.milestones.create"]({

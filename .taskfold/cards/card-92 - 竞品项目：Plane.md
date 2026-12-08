@@ -1,7 +1,7 @@
 ---
 id: CARD-92
 title: 竞品项目：Plane
-status: todo
+status: ready-for-agent
 assignee: []
 created_date: '2026-10-22 09:33'
 updated_date: '2026-12-05 10:36'

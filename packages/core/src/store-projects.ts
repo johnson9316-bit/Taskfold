@@ -41,6 +41,7 @@ import type {
   TaskfoldProjectDocumentUpdateInput,
 } from "./store-inputs.js";
 import {
+  deriveUniqueTaskfoldBoardId,
   normalizeBoardId,
   normalizeBoardIdRequired,
   normalizeBoardMetadata,
@@ -416,19 +417,22 @@ export class TaskfoldProjectStore extends TaskfoldNotificationStore {
         milestones,
         cards,
         statuses: await this.listStatuses(boardId),
-        statusesConfigured: await this.hasStatusConfig(boardId),
       };
     });
   }
 
   async createProject(input: TaskfoldProjectCreateInput): Promise<TaskfoldProjectView> {
     return await this.enqueueMutation(async () => {
-      const boardId = normalizeBoardIdRequired(input.id);
-      if (await this.boardStore.lookup(boardId)) {
-        throw new Error(`project already exists: ${boardId}`);
-      }
-      if ((await this.list({ boardId })).length > 0) {
-        throw new Error(`project already exists through existing cards: ${boardId}`);
+      const explicitId = normalizeOptionalString(input.id);
+      let boardId: string | undefined;
+      if (explicitId) {
+        boardId = normalizeBoardIdRequired(explicitId);
+        if (await this.boardStore.lookup(boardId)) {
+          throw new Error(`project already exists: ${boardId}`);
+        }
+        if ((await this.list({ boardId })).length > 0) {
+          throw new Error(`project already exists through existing cards: ${boardId}`);
+        }
       }
       const name = normalizeTitle(input.name);
       const projectMode = normalizeProjectCreateMode(input.projectMode);
@@ -438,18 +442,28 @@ export class TaskfoldProjectStore extends TaskfoldNotificationStore {
         0,
         ...existingBoards.boards.map((board) => board.position ?? 0),
       );
-      const board = normalizeBoardMetadata(
+      const draftBoard = normalizeBoardMetadata(
         {
           ...input,
-          id: boardId,
+          id: boardId ?? "default",
           name,
           position: input.position ?? maxPosition + POSITION_STEP,
         },
         undefined,
       );
       if (projectMode === "existing") {
-        await assertExistingProjectDirectory(board.defaultWorkspace);
+        await assertExistingProjectDirectory(draftBoard.defaultWorkspace);
       }
+      if (!boardId) {
+        const usedIds = new Set(existingBoards.boards.map((board) => board.id));
+        boardId = deriveUniqueTaskfoldBoardId({
+          name,
+          workspacePath: draftBoard.defaultWorkspace?.path,
+          usedIds,
+        });
+      }
+      const board: TaskfoldBoardMetadata =
+        draftBoard.id === boardId ? draftBoard : { ...draftBoard, id: boardId };
       const milestone = initialMilestoneTitle
         ? this.createMilestoneRecord(
             boardId,
@@ -474,13 +488,11 @@ export class TaskfoldProjectStore extends TaskfoldNotificationStore {
         await this.boardStore.delete(board.id);
         throw error;
       }
-      await this.initializeProjectStatuses(board.id);
       return {
         board,
         milestones: milestone ? [milestone] : [],
         cards: [],
         statuses: await this.listStatuses(board.id),
-        statusesConfigured: await this.hasStatusConfig(board.id),
       };
     });
   }

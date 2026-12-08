@@ -41,7 +41,7 @@ describe("createTaskfoldFileStores 不传 pluginDir", () => {
 
     // 换一个进程内实例（等同另一个 CLI 进程）：卡片在磁盘上，boards 注册表不跨实例。
     const reopened = openStore(dataDir);
-    expect((await reopened.get(card.id))?.status).toBe("done");
+    expect((await reopened.get(card.id))?.status).toBe("resolved");
     const { boards } = await reopened.listBoards();
     expect(boards.map((board) => [board.id, board.total])).toEqual([
       ["default", 0],

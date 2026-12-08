@@ -3,28 +3,17 @@
 import { cardPhase, phasePatch, type TaskfoldCardPhase } from "@taskfold/core/card-phase.js";
 import type { TaskfoldCard, TaskfoldStatusDefinition } from "@taskfold/core/contract/index.js";
 import {
-  createStatusRegistry,
   isRetiredTaskfoldStatusId,
+  resolveCanonicalTaskfoldStatus,
   UNCONFIGURED_STATUS_REGISTRY,
   type TaskfoldStatusRegistry,
 } from "@taskfold/core/status-registry.js";
 
-const registries = new WeakMap<readonly TaskfoldStatusDefinition[], TaskfoldStatusRegistry>();
-
-/** 项目的状态注册表；后端没给（旧后端）或给了空列表时用"未配置"默认集。 */
+/** 返回固定使用的 mattpocock 7 态注册表。 */
 export function statusRegistryOf(
-  project: { statuses?: readonly TaskfoldStatusDefinition[] } | null | undefined,
+  _project: { statuses?: readonly TaskfoldStatusDefinition[] } | null | undefined,
 ): TaskfoldStatusRegistry {
-  const statuses = project?.statuses;
-  if (!statuses || statuses.length === 0) {
-    return UNCONFIGURED_STATUS_REGISTRY;
-  }
-  let registry = registries.get(statuses);
-  if (!registry) {
-    registry = createStatusRegistry(statuses);
-    registries.set(statuses, registry);
-  }
-  return registry;
+  return UNCONFIGURED_STATUS_REGISTRY;
 }
 
 /**
@@ -52,7 +41,14 @@ export function defaultStatusLabel(id: string, translate: (key: string) => strin
  * 迁移时的归宿显示（待办 / 待办 / 进行中），否则看板上会凭空消失。其余原样返回。
  */
 export function displayStatusId(card: TaskfoldCard, registry: TaskfoldStatusRegistry): string {
-  if (isRetiredTaskfoldStatusId(card.status) && !registry.has(card.status)) {
+  if (registry.has(card.status)) {
+    return card.status;
+  }
+  const canonical = resolveCanonicalTaskfoldStatus(card.status);
+  if (canonical && registry.has(canonical)) {
+    return canonical;
+  }
+  if (isRetiredTaskfoldStatusId(card.status)) {
     return phasePatch(card, cardPhase(card, registry), registry).status;
   }
   return card.status;
@@ -92,16 +88,18 @@ export function isCompletedCard(card: TaskfoldCard, registry: TaskfoldStatusRegi
   return registry.isCompleted(displayStatusId(card, registry));
 }
 
-export type TaskfoldCardMark = "blocked" | "ready" | "scheduled";
+export type TaskfoldCardMark = "blocked" | "ready" | "scheduled" | "review";
 
-/** 卡片上要显示的标记：阻塞、已派发、定时未到（它们不是状态，只能从阶段看出来）。 */
+/** 卡片上要显示的标记：阻塞、已派发、定时未到、待评审（它们不是状态，只能从阶段看出来）。 */
 export function cardMark(
   card: TaskfoldCard,
   registry: TaskfoldStatusRegistry,
   now: number = Date.now(),
 ): TaskfoldCardMark | undefined {
   const phase: TaskfoldCardPhase = cardPhase(card, registry, now);
-  return phase === "blocked" || phase === "ready" || phase === "scheduled" ? phase : undefined;
+  return phase === "blocked" || phase === "ready" || phase === "scheduled" || phase === "review"
+    ? phase
+    : undefined;
 }
 
 /** 拖到某一列 / 勾选时的目标状态：已完成取第一个完成类状态，取消勾选退回项目默认的未开始状态。 */

@@ -69,6 +69,28 @@ describe("Taskfold M2 project store", () => {
     ).rejects.toThrow("title is required");
   });
 
+  it("derives unique board ids from workspace directory or project name when id is omitted", async () => {
+    const { store } = createStore();
+    const workspace = await mkdtemp(path.join(os.tmpdir(), "taskfold-auto-id-"));
+    try {
+      const fromName = await store.createProject({ name: "My Cool Board" });
+      const fromSameName = await store.createProject({ name: "My Cool Board" });
+      const fromChinese = await store.createProject({ name: "纯中文看板" });
+      const fromWorkspace = await store.createProject({
+        name: "中文名称",
+        projectMode: "existing",
+        defaultWorkspace: { kind: "dir", path: workspace },
+      });
+
+      expect(fromName.board.id).toBe("my-cool-board");
+      expect(fromSameName.board.id).toBe("my-cool-board-2");
+      expect(fromChinese.board.id).toBe("project");
+      expect(fromWorkspace.board.id).toBe(path.basename(workspace).toLowerCase());
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
   it("initializes an existing project only from a real local directory", async () => {
     const { store } = createStore();
     const workspace = await mkdtemp(path.join(os.tmpdir(), "taskfold-project-"));
@@ -159,7 +181,7 @@ describe("Taskfold M2 project store", () => {
 
     expect(unassigned).toMatchObject({
       id: card.id,
-      status: "running",
+      status: "claimed",
       execution: card.execution,
     });
     expect(unassigned.milestoneId).toBeUndefined();
@@ -169,7 +191,7 @@ describe("Taskfold M2 project store", () => {
     });
     expect(moved).toMatchObject({
       id: card.id,
-      status: "running",
+      status: "claimed",
       execution: card.execution,
       metadata: { automation: { boardId: "beta" } },
     });
@@ -248,7 +270,7 @@ describe("Taskfold M2 project store", () => {
     const readied = await store.move(task.id, "ready", undefined);
     expect(readied.id).toBe(task.id);
     // `ready` 不再是状态：旧值被翻译成"待办 + 派发标记"。
-    expect(readied.status).toBe("todo");
+    expect(readied.status).toBe("ready-for-agent");
     expect(phaseOf(readied)).toBe("ready");
     // 需求/24 R2：嵌套放开——子需求与普通子卡走同一套 `contains` / `contained_by` 成对链接。
     const nested = await store.create({
@@ -697,7 +719,7 @@ describe("Taskfold M2 project store", () => {
     });
 
     expect(delivered).toMatchObject({
-      status: "running",
+      status: "claimed",
       execution: card.execution,
       milestoneId: project.milestones[0]?.id,
       metadata: { claim: claimed.card.metadata?.claim },
@@ -708,7 +730,7 @@ describe("Taskfold M2 project store", () => {
       },
     });
     expect(referenced).toMatchObject({
-      status: "running",
+      status: "claimed",
       execution: card.execution,
       milestoneId: project.milestones[0]?.id,
       metadata: { claim: claimed.card.metadata?.claim },

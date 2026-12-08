@@ -14,7 +14,7 @@
     "node": ">=24.16.0"
   },
   "scripts": {
-    "build": "npm run build -w @johnson9316-bit/taskfold && npm run build:cli",
+    "build": "npm run build -w @johnson9316-bit/taskfold && npm run build:antigravity && npm run build:cli",
     "build:antigravity": "npm run build -w @taskfold/antigravity",
     "build:backend": "npm run build:backend -w @johnson9316-bit/taskfold",
     "build:control-ui": "npm run build:control-ui -w @johnson9316-bit/taskfold",

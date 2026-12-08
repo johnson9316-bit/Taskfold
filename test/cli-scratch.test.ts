@@ -103,7 +103,7 @@ describe("CLI .scratch/ integration, lazy init, new commands, and hooks", () => 
     expect(claimRes.code, claimRes.stderr).toBe(0);
     const claimPayload = JSON.parse(claimRes.stdout);
     expect(claimPayload.kind).toBe("claim");
-    expect(claimPayload.card.status).toBe("running");
+    expect(claimPayload.card.status).toBe("claimed");
     expect(typeof claimPayload.token).toBe("string");
     expect(fs.existsSync(path.join(repo, ".taskfold"))).toBe(true);
 
@@ -116,13 +116,13 @@ describe("CLI .scratch/ integration, lazy init, new commands, and hooks", () => 
     expect(fs.readFileSync(issueFile, "utf8")).toContain("## Comments");
     expect(fs.readFileSync(issueFile, "utf8")).toContain("Signature checked");
 
-    // Release back to todo
+    // Release back to ready-for-agent
     const relRes = await execCli(
       ["release", "pay#01", "--token", claimPayload.token, "--status", "todo", "--json"],
       repo,
     );
     expect(relRes.code, relRes.stderr).toBe(0);
-    expect(JSON.parse(relRes.stdout).card.status).toBe("todo");
+    expect(JSON.parse(relRes.stdout).card.status).toBe("ready-for-agent");
 
     // .scratch card can be marked done directly without taskfold submit
     const doneRes = await execCli(["update", "pay#01", "--status", "done", "--json"], repo);

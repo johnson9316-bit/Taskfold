@@ -1,7 +1,7 @@
 ---
 id: CARD-50
 title: 插件运行时安全关闭与清理
-status: triage
+status: needs-triage
 assignee: []
 created_date: '2026-09-28 09:51'
 updated_date: '2026-10-08 10:16'

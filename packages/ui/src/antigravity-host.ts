@@ -66,7 +66,6 @@ const VALID_SCREENS = new Set<TaskfoldScreen>([
   "graph",
   "workflow",
   "settings",
-  "statuses",
   "documents",
   "trash",
 ]);

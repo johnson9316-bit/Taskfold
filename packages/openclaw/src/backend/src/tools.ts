@@ -1,7 +1,6 @@
-import { cardPhase } from "@taskfold/core/card-phase.js";
+import { cardPhase, matchesTaskfoldStatusFilter } from "@taskfold/core/card-phase.js";
 import type { TaskfoldCard } from "@taskfold/core/contract/index.js";
-import { isRetiredTaskfoldStatusId, type TaskfoldStatusRegistry } from "@taskfold/core/status-registry.js";
-import { cardBoardId } from "@taskfold/core/store-card-helpers.js";
+import type { TaskfoldStatusRegistry } from "@taskfold/core/status-registry.js";
 // Taskfold plugin module implements tools behavior.
 import { jsonResult, readStringParam } from "openclaw/plugin-sdk/core";
 import type { AnyAgentTool, OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
@@ -252,27 +251,14 @@ export function createTaskfoldTools(params: {
           typeof record.limit === "number" && Number.isFinite(record.limit)
             ? Math.max(1, Math.min(200, Math.trunc(record.limit)))
             : 50;
-        const registries = new Map<string, TaskfoldStatusRegistry>();
-        const registryFor = async (card: TaskfoldCard) => {
-          const id = cardBoardId(card);
-          if (!registries.has(id)) {
-            registries.set(id, await store.statusRegistryFor(id));
-          }
-          return registries.get(id)!;
-        };
+        const registry = await store.statusRegistryFor();
         const candidates = (await store.list({ boardId }))
           .filter((card) => record.includeArchived === true || !card.metadata?.archivedAt)
           .filter((card) => !agentId || card.agentId === agentId)
           .filter((card) => !tenant || card.metadata?.automation?.tenant === tenant);
         const cards: Array<ReturnType<typeof summarizeCard>> = [];
         for (const card of candidates) {
-          const registry = await registryFor(card);
-          const matches =
-            !status ||
-            (isRetiredTaskfoldStatusId(status) && !registry.has(status)
-              ? cardPhase(card, registry) === status
-              : card.status === status);
-          if (matches) {
+          if (!status || matchesTaskfoldStatusFilter(card, status, registry)) {
             cards.push(summarizeCard(card, registry));
           }
           if (cards.length >= limit) {

@@ -1,7 +1,7 @@
 import { html, nothing } from "lit";
 import type { TaskfoldProjectDocumentType } from "@taskfold/core/contract/index.js";
 import { t } from "../../i18n/index.ts";
-import { isCompletedCard, statusLabel, statusRegistryOf } from "../../lib/statuses.ts";
+import { isCompletedCard, statusRegistryOf } from "../../lib/statuses.ts";
 import { closeDetailModal, renderCardDetail } from "./card-detail-view.ts";
 import {
   DOCUMENT_SECTIONS,
@@ -256,40 +256,6 @@ function renderBoardViewModal(
   `;
 }
 
-/** 删除状态：还有卡在用就要先选一个去处，卡移过去之后才删。 */
-function renderStatusDeleteModal(controller: TaskfoldProjectViewController, statusId: string) {
-  const project = controller.state.project;
-  const registry = statusRegistryOf(project);
-  const count = project?.cards.filter((card) => card.status === statusId).length ?? 0;
-  const targets = registry.ids.filter((id) => id !== statusId);
-  const label = statusLabel(statusId, registry, t);
-  return html`
-    <form
-      class="taskfold-project__modal-panel"
-      @submit=${(event: SubmitEvent) => {
-        event.preventDefault();
-        controller.deleteStatus(statusId, count > 0 ? (readForm(event).target ?? targets[0]) : undefined);
-      }}
-    >
-      <header><h2>${t("taskfoldProject.statusSettings.deleteTitle", { name: label })}</h2></header>
-      <p>${count > 0
-        ? t("taskfoldProject.statusSettings.deleteBodyUsed", { count: String(count), name: label })
-        : t("taskfoldProject.statusSettings.deleteBodyUnused", { name: label })}</p>
-      ${count > 0
-        ? html`<label>${t("taskfoldProject.statusSettings.moveTo")}
-            <select name="target">
-              ${targets.map((id) => html`<option value=${id} ?selected=${id === registry.defaultStatus}>${statusLabel(id, registry, t)}</option>`)}
-            </select>
-          </label>`
-        : nothing}
-      <div class="taskfold-project__form-actions">
-        <button class="tf-btn" type="button" @click=${controller.closeModal}>${t("taskfoldProject.common.cancel")}</button>
-        <button class="tf-btn tf-btn--danger" type="submit" ?disabled=${controller.state.busy}>${t("taskfoldProject.statusSettings.delete")}</button>
-      </div>
-    </form>
-  `;
-}
-
 export function renderModal(controller: TaskfoldProjectViewController) {
   const { modal, project } = controller.state;
   if (!modal) {
@@ -332,13 +298,6 @@ export function renderModal(controller: TaskfoldProjectViewController) {
     return html`
       <openclaw-modal-dialog @click=${closeOnBackdrop} @modal-cancel=${controller.closeModal}>
         ${renderBoardViewModal(controller, modal)}
-      </openclaw-modal-dialog>
-    `;
-  }
-  if (modal.kind === "status-delete") {
-    return html`
-      <openclaw-modal-dialog @click=${closeOnBackdrop} @modal-cancel=${controller.closeModal}>
-        ${renderStatusDeleteModal(controller, modal.statusId)}
       </openclaw-modal-dialog>
     `;
   }
@@ -389,7 +348,6 @@ export function renderModal(controller: TaskfoldProjectViewController) {
               <span>${t("taskfoldProject.initializeExistingProject")}</span>
             </label>
           </fieldset>
-          <label>${t("taskfoldProject.projectId")}<input name="id" required pattern="[a-z0-9][a-z0-9._\\-]{0,79}" /></label>
           <label>${t("taskfoldProject.projectName")}<input name="name" required /></label>
           <label data-project-workspace hidden>
             ${t("taskfoldProject.existingWorkspace")}

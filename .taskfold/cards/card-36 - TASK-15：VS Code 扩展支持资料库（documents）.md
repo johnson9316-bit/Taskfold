@@ -1,7 +1,7 @@
 ---
 id: CARD-36
 title: VS Code 扩展支持资料库（documents）
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:49'
 updated_date: '2026-10-08 10:16'

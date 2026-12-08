@@ -1,7 +1,7 @@
 ---
 id: CARD-65
 title: boardView 升级多命名视图（子看板正式形态）
-status: done
+status: resolved
 assignee: []
 created_date: '2026-10-14 10:38'
 updated_date: '2026-10-15 02:03'

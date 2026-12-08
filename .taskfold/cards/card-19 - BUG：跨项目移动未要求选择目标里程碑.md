@@ -1,7 +1,7 @@
 ---
 id: CARD-19
 title: BUG：跨项目移动未要求选择目标里程碑
-status: done
+status: resolved
 assignee: []
 created_date: '2026-07-29 03:48'
 updated_date: '2026-07-30 07:00'

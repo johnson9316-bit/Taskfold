@@ -1,7 +1,7 @@
 ---
 id: CARD-79
 title: 图谱：图里新增 / 删除节点（对应建卡 / 删卡文件）
-status: todo
+status: ready-for-agent
 assignee: []
 created_date: '2026-10-16 07:00'
 updated_date: '2026-12-05 10:36'

@@ -11,9 +11,9 @@ import { registerWorkflowCommands } from "./commands/workflow.js";
 import { registerMilestoneCommands } from "./commands/milestones.js";
 import { registerSourceCommands } from "./commands/sources.js";
 import { registerDocsCommands } from "./commands/docs.js";
-import { registerStatusCommands } from "./commands/statuses.js";
 import { registerHooksCommands } from "./commands/hooks.js";
 import { registerSkillsCommands } from "./commands/skills.js";
+import { registerMcpCommands } from "./commands/mcp.js";
 
 export type { RunCliOptions } from "./commands/shared.js";
 
@@ -63,9 +63,9 @@ function buildProgram(run: RunCliOptions, out: CliOutput): Command {
   registerMilestoneCommands(program, run, out);
   registerSourceCommands(program, run, out);
   registerDocsCommands(program, run, out);
-  registerStatusCommands(program, run, out);
   registerHooksCommands(program, run, out);
   registerSkillsCommands(program, run, out);
+  registerMcpCommands(program, run, out);
 
   return program;
 }

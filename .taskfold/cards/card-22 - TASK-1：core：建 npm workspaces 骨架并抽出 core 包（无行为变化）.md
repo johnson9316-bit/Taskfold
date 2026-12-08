@@ -1,7 +1,7 @@
 ---
 id: CARD-22
 title: core：建 npm workspaces 骨架并抽出 core 包（无行为变化）
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:49'
 updated_date: '2026-10-08 10:16'

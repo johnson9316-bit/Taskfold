@@ -37,9 +37,8 @@ export function createTaskfoldMoveTool(params: {
         status: Type.String({
           minLength: 1,
           description:
-            "Target status id in the card's project (default statuses: todo, running, review, done, cancelled; " +
-            "projects can define their own). The old ready (queue the card for dispatch) and blocked (mark it " +
-            "blocked) are still accepted.",
+            "Target status id (needs-triage, needs-info, ready-for-agent, ready-for-human, claimed, resolved, wontfix; " +
+            "legacy aliases and ready/blocked are also accepted).",
         }),
         [ClaimTokenFieldName]: claimTokenField("Claim token for claimed cards."),
       },

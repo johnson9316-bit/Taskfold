@@ -1,7 +1,7 @@
 ---
 id: CARD-94
 title: 实测缺陷 B1：上传 mp4 等不支持的文件被静默丢弃，新建弹窗里还连累同批图片
-status: review
+status: claimed
 assignee: []
 created_date: '2026-10-23 07:24'
 updated_date: '2026-12-07 04:04'
@@ -28,6 +28,11 @@ ordinal: 4000
   "position": 4000,
   "createdAt": 1792740262143,
   "notes": "## 现象\n上传不支持的文件类型（mp4 录屏）时：\n- 卡片描述 / 评论的编辑器里出现裂图占位，保存时被静默丢弃，没有任何报错；\n- 在「新建卡片」弹窗里：卡片其实已经建出，但弹窗不关；同一批先传的 png 也没存下。\n- CLI `attach` 会明确拒绝（INVALID_ARGUMENT），界面和 CLI 行为不一致。\n\n## 复现线索\n新建卡片弹窗 → 描述里先插入一张 png → 再用插入图片入口传一个 .mp4（隐藏 input 的 accept 只列了图片，但直接 file_upload / 拖入仍可进来）→ 点「创建卡片」。另试详情页「编辑卡片」与评论框。\n\n## 期望\n不支持的类型在选择 / 拖入 / 粘贴时就明确报错，且不影响同批其他图片；建卡成功后弹窗正常关闭。是否支持视频本身见需求/27 第六节分叉 3。\n\n来源：需求/27-竞品实测-缺陷看板 第五节 P0（2026-10-23 用 vmcloud 的 10 个真实缺陷回放时撞到）。\n注意：现象来自 AI 子代理通过浏览器扩展的自动化操作，部分可能被自动化放大；修之前先人工复现，复现不了就记录后关闭。现场数据在 vmcloud 仓库 `.taskfold/`（card-4～card-13）。",
+  "delivery": {
+    "implementationState": "code_complete",
+    "verificationState": "human_required",
+    "updatedAt": 1796638409227
+  },
   "startedAt": 1796616260492,
   "metadata": {
     "comments": [

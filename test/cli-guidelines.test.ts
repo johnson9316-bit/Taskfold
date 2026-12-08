@@ -5,10 +5,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "@taskfold/cli/cli.js";
-import { TaskfoldCliError } from "@taskfold/cli/errors.js";
+import { TASKFOLD_CLI_EXIT_CODES, TaskfoldCliError } from "@taskfold/cli/errors.js";
 import {
+  GUIDELINE_TARGETS,
   renderGuidelinesBlock,
   renderInstructions,
+  resolveGuidelineTargetFiles,
   upsertGuidelinesBlock,
   writeGuidelines,
 } from "@taskfold/cli/guidelines.js";
@@ -53,13 +55,25 @@ describe("标记块与 instructions 的版本跟 CLI 对齐", () => {
     expect(stdout.text().trim()).toBe(pkg.version);
   });
 
-  it("标记块很短，写明写操作走 CLI、人工手改的边界、按需跑 taskfold instructions", () => {
+  it("标记块很短，写明写操作走 CLI、人工手改的边界、按需跑 taskfold instructions，并提示优先使用 MCP 工具", () => {
     const block = renderGuidelinesBlock();
     expect(block.split("\n").length).toBeLessThanOrEqual(15);
     expect(block).toContain("AI agents must use it; humans may hand-edit the Markdown");
     expect(block).toContain("`TASKFOLD` marker blocks intact");
     expect(block).toContain("taskfold instructions");
+    expect(block).toContain("taskfold_*");
+    expect(block).toContain("open_board");
     expect(block.endsWith("<!-- TASKFOLD GUIDELINES END -->")).toBe(true);
+  });
+
+  it("instructions 涵盖 mcp、skill、guidelines --target 与 hooks --target", () => {
+    const instructions = renderInstructions();
+    expect(instructions).toContain("taskfold mcp");
+    expect(instructions).toContain("mcp install");
+    expect(instructions).toContain("taskfold skill");
+    expect(instructions).toContain("taskfold guidelines");
+    expect(instructions).toContain("--target");
+    expect(instructions).toContain("taskfold hooks");
   });
 });
 
@@ -115,6 +129,67 @@ describe("upsertGuidelinesBlock / writeGuidelines：重复执行就地更新，�
       expect(text.match(/TASKFOLD GUIDELINES START/g), file).toHaveLength(1);
     }
     expect(fs.readFileSync(path.join(repo, "AGENTS.md"), "utf8").startsWith("# Existing\n")).toBe(true);
+  });
+
+  it("resolveGuidelineTargetFiles 与 writeGuidelines 支持嵌套路径与 5 个客户端目标", async () => {
+    const repo = makeTempGitRepo();
+    expect(GUIDELINE_TARGETS).toStrictEqual(["claude", "codex", "vscode", "antigravity", "dsh"]);
+    expect(resolveGuidelineTargetFiles(repo, "claude")).toStrictEqual([path.join(repo, "CLAUDE.md")]);
+    expect(resolveGuidelineTargetFiles(repo, "codex")).toStrictEqual([path.join(repo, "AGENTS.md")]);
+    expect(resolveGuidelineTargetFiles(repo, "antigravity")).toStrictEqual([path.join(repo, "AGENTS.md")]);
+    expect(resolveGuidelineTargetFiles(repo, "dsh")).toStrictEqual([path.join(repo, "AGENTS.md")]);
+    expect(resolveGuidelineTargetFiles(repo, "vscode")).toStrictEqual([
+      path.join(repo, ".github", "copilot-instructions.md"),
+    ]);
+    expect(resolveGuidelineTargetFiles(repo, "all")).toStrictEqual([
+      path.join(repo, "AGENTS.md"),
+      path.join(repo, "CLAUDE.md"),
+      path.join(repo, ".github", "copilot-instructions.md"),
+    ]);
+
+    const nested = path.join(repo, "nested", "dir", "AGENTS.md");
+    expect(writeGuidelines([nested])).toStrictEqual([{ path: nested, action: "created" }]);
+    expect(fs.readFileSync(nested, "utf8")).toContain("TASKFOLD GUIDELINES START");
+  });
+
+  it("`taskfold guidelines --target` 写对应目标文件；与位置参数混用或未知 target 报 INVALID_ARGUMENT", async () => {
+    const repo = makeTempGitRepo();
+    const sub = path.join(repo, "packages", "app");
+    fs.mkdirSync(sub, { recursive: true });
+
+    const runJsonInSub = async (argv: string[]) => {
+      const stdout = capture(false);
+      const stderr = capture(false);
+      const code = await runCli({ argv, cwd: sub, env: {}, stdout: stdout.stream, stderr: stderr.stream });
+      return { code, stdout: stdout.text(), stderr: stderr.text() };
+    };
+
+    const vscodeRes = await runJsonInSub(["guidelines", "--target", "vscode", "--json"]);
+    expect(vscodeRes.code, vscodeRes.stderr).toBe(0);
+    const vscodePayload = JSON.parse(vscodeRes.stdout) as { files: Array<{ path: string; action: string }> };
+    expect(vscodePayload.files).toStrictEqual([
+      { path: path.join(repo, ".github", "copilot-instructions.md"), action: "created" },
+    ]);
+    expect(fs.readFileSync(path.join(repo, ".github", "copilot-instructions.md"), "utf8")).toContain(
+      "TASKFOLD GUIDELINES START",
+    );
+
+    const allRes = await runJsonInSub(["guidelines", "--target", "all", "--json"]);
+    expect(allRes.code, allRes.stderr).toBe(0);
+    const allPayload = JSON.parse(allRes.stdout) as { files: Array<{ path: string; action: string }> };
+    expect(allPayload.files).toStrictEqual([
+      { path: path.join(repo, "AGENTS.md"), action: "created" },
+      { path: path.join(repo, "CLAUDE.md"), action: "created" },
+      { path: path.join(repo, ".github", "copilot-instructions.md"), action: "unchanged" },
+    ]);
+
+    const conflictRes = await runJsonInSub(["guidelines", "README.md", "--target", "vscode", "--json"]);
+    expect(conflictRes.code).toBe(TASKFOLD_CLI_EXIT_CODES.INVALID_ARGUMENT);
+    expect(JSON.parse(conflictRes.stderr).error.code).toBe("INVALID_ARGUMENT");
+
+    const invalidRes = await runJsonInSub(["guidelines", "--target", "unknown-client", "--json"]);
+    expect(invalidRes.code).toBe(TASKFOLD_CLI_EXIT_CODES.INVALID_ARGUMENT);
+    expect(JSON.parse(invalidRes.stderr).error.code).toBe("INVALID_ARGUMENT");
   });
 });
 

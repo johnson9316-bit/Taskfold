@@ -3,8 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Command } from "commander";
 import { TASKFOLD_CARD_KINDS, TASKFOLD_PRIORITIES, type TaskfoldCard } from "@taskfold/core/contract/index.js";
-import { isRetiredTaskfoldStatusId } from "@taskfold/core/status-registry.js";
-import { cardPhase } from "@taskfold/core/card-phase.js";
+import { cardPhase, matchesTaskfoldStatusFilter } from "@taskfold/core/card-phase.js";
 import { buildTaskfoldBrief } from "@taskfold/core/board-brief.js";
 import { computeTaskfoldFrontier, isScratchCard } from "@taskfold/core/board-frontier.js";
 import { deliveryTargetCards, verifyTaskfoldDelivery } from "@taskfold/core/delivery-verify.js";
@@ -78,7 +77,7 @@ export function registerCardCommands(program: Command, run: RunCliOptions, out: 
   program
     .command("list")
     .description("list cards (archived cards are hidden unless --include-archived)")
-    .option("--status <statuses>", "only these statuses, comma-separated (see `taskfold statuses`)", parseStatusList)
+    .option("--status <statuses>", "only these statuses, comma-separated", parseStatusList)
     .option("--label <label>", "only cards carrying this label")
     .option("--board <id>", "only cards on this board (default: all boards)", parseBoardId)
     .option("--include-archived", "include archived cards")
@@ -87,7 +86,11 @@ export function registerCardCommands(program: Command, run: RunCliOptions, out: 
       "after",
       helpText({
         reads: "all cards under .taskfold/cards/",
-        examples: ["taskfold list", "taskfold list --status todo,running --json", "taskfold list --label docs --board default"],
+        examples: [
+          "taskfold list",
+          "taskfold list --status ready-for-agent,claimed --json",
+          "taskfold list --label docs --board default",
+        ],
       }),
     )
     .action(
@@ -96,14 +99,10 @@ export function registerCardCommands(program: Command, run: RunCliOptions, out: 
           run,
           async (store, displayIds, _dataDir, registry) => {
             assertKnownStatuses(registry, options.status ?? []);
-            // 旧的 ready / scheduled / blocked 现在是阶段不是状态：`--status ready` 筛"已派发"的卡。
+            // 旧的 ready / scheduled / blocked 与 review 现在是阶段不是状态：`--status ready` 筛"已派发"的卡。
             const matchesStatus = (card: TaskfoldCard) =>
               !options.status?.length ||
-              options.status.some((status) =>
-                isRetiredTaskfoldStatusId(status) && !registry.has(status)
-                  ? cardPhase(card, registry) === status
-                  : card.status === status,
-              );
+              options.status.some((status) => matchesTaskfoldStatusFilter(card, status, registry));
             const cards = (await store.list(options.board ? { boardId: options.board } : {})).filter(
               (card) =>
                 (options.includeArchived || !card.metadata?.archivedAt) &&
@@ -157,7 +156,11 @@ export function registerCardCommands(program: Command, run: RunCliOptions, out: 
     .description("create a card")
     .option("--notes <text>", "card body")
     .option("--notes-file <path>", "read the card body from a file (- for stdin)")
-    .option("--status <status>", "initial status (default: the project's default, normally todo; see `taskfold statuses`)", parseStatus)
+    .option(
+      "--status <status>",
+      "initial status (default: ready-for-agent; or needs-triage, needs-info, ready-for-human, claimed, wontfix)",
+      parseStatus,
+    )
     .option("--priority <priority>", `priority (${TASKFOLD_PRIORITIES.join(", ")})`, parsePriority, "normal")
     .option("--labels <items>", "comma-separated labels")
     .option("--agent <id>", "assigned agent id")
@@ -188,7 +191,7 @@ export function registerCardCommands(program: Command, run: RunCliOptions, out: 
         examples: [
           'taskfold create "Fix the login redirect"',
           'taskfold create "Write release notes" --labels docs,release --priority high --json',
-          'taskfold create "Investigate flaky test" --notes-file notes.md --status backlog',
+          'taskfold create "Investigate flaky test" --notes-file notes.md --status needs-triage',
           'taskfold create "Billing" --kind requirement',
           'taskfold create "Invoices" --kind requirement --requirement card-12',
           'taskfold create "Ship the beta build" --milestone 7f3a9c21',
@@ -276,7 +279,11 @@ export function registerCardCommands(program: Command, run: RunCliOptions, out: 
         "body (--notes / --notes-file) requires --expect-revision",
     )
     .option("--title <title>", "new title")
-    .option("--status <status>", "move to this status (see `taskfold statuses`)", parseStatus)
+    .option(
+      "--status <status>",
+      "move to this status (needs-triage, needs-info, ready-for-agent, ready-for-human, claimed, resolved, wontfix)",
+      parseStatus,
+    )
     .option("--priority <priority>", `new priority (${TASKFOLD_PRIORITIES.join(", ")})`, parsePriority)
     .option("--add-label <label>", "add a label (repeatable)", collect)
     .option("--remove-label <label>", "remove a label (repeatable)", collect)
@@ -308,9 +315,9 @@ export function registerCardCommands(program: Command, run: RunCliOptions, out: 
           "          latest version of the card (re-read and retried on a concurrent write), so other\n" +
           "          fields changed meanwhile are kept.",
         examples: [
-          "taskfold update 1a2b3c4d --status running",
+          "taskfold update 1a2b3c4d --status claimed",
           'taskfold update 1a2b3c4d --append-notes "Root cause: stale cache key." --add-label bug',
-          "taskfold update 1a2b3c4d --status cancelled --json",
+          "taskfold update 1a2b3c4d --status wontfix --json",
           "taskfold update 1a2b3c4d --notes-file body.md --expect-revision 7 --json",
           "taskfold update 1a2b3c4d --requirement card-12",
           'taskfold update 1a2b3c4d --requirement ""',
@@ -452,8 +459,8 @@ export function registerCardCommands(program: Command, run: RunCliOptions, out: 
     .command("submit")
     .argument("<card>", "card UUID, unique UUID prefix, or card-N display number")
     .description(
-      "ask for a card to be completed: attach evidence and move it to review (a human approves it on the board); " +
-        "in a project without a review status the card is completed directly",
+      "ask for a card to be completed: attach evidence, set status to claimed and delivery to code_complete " +
+        "so a human can approve it on the board",
     )
     .requiredOption(
       "--evidence <ref>",
@@ -496,9 +503,7 @@ export function registerCardCommands(program: Command, run: RunCliOptions, out: 
         }
         const ref = displayIds.get(card.id) ?? card.displayId ?? card.id.slice(0, SHORT_ID_LENGTH);
         out.line(
-          result.target === "review"
-            ? `Submitted ${ref} for review with ${evidence.length} piece(s) of evidence; a human approves it on the board.`
-            : `Completed ${ref} with ${evidence.length} piece(s) of evidence (this project has no review status).`,
+          `Submitted ${ref} for review (status: ${result.card.status}) with ${evidence.length} piece(s) of evidence; a human approves it on the board.`,
         );
       });
     });
@@ -872,7 +877,7 @@ export function registerCardCommands(program: Command, run: RunCliOptions, out: 
       helpText({
         reads: "the card and its runtime claim",
         writes: "clears runtime claim in .taskfold/ (and updates status when requested)",
-        examples: ["taskfold release auth#01 --token <token>", "taskfold release card-12 --status todo --json"],
+        examples: ["taskfold release auth#01 --token <token>", "taskfold release card-12 --status ready-for-agent --json"],
       }),
     )
     .action(

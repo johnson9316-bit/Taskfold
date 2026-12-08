@@ -1,7 +1,7 @@
 ---
 id: CARD-72
 title: 看板/列表增强候选（待点名）：隐藏已完成、搜索、过滤、行内编辑
-status: backlog
+status: needs-triage
 assignee: []
 created_date: '2026-10-14 10:50'
 updated_date: '2026-10-14 10:51'

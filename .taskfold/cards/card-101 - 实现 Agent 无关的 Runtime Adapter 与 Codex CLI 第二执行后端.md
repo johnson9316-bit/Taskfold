@@ -1,7 +1,7 @@
 ---
 id: CARD-101
 title: 实现 Agent 无关的 Runtime Adapter 与 Codex CLI 第二执行后端
-status: backlog
+status: needs-triage
 assignee: []
 created_date: '2026-11-03 08:09'
 updated_date: '2026-11-03 08:10'

@@ -1,7 +1,7 @@
 ---
 id: CARD-69
 title: CLI：资料库命令组（list/register/update/hide/delete）
-status: done
+status: resolved
 assignee: []
 created_date: '2026-10-14 10:46'
 updated_date: '2026-10-22 03:14'

@@ -1,7 +1,7 @@
 ---
 id: CARD-29
 title: VS Code 扩展：WebviewPanel 看板，可编辑卡片
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:49'
 updated_date: '2026-10-08 10:16'

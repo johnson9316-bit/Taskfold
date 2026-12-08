@@ -1,7 +1,7 @@
 ---
 id: CARD-80
 title: 图谱：修复拖拽语义（按里程碑分组时拖到需求改成了改里程碑）
-status: done
+status: resolved
 assignee: []
 created_date: '2026-10-16 07:00'
 updated_date: '2026-12-05 10:36'

@@ -75,7 +75,7 @@ const DOCUMENT_KEYS = [
   "updatedAt",
 ].toSorted();
 
-const COMMANDS = ["init", "list", "frontier", "show", "brief", "create", "update", "claim", "release", "comment", "delete", "attach", "boards", "ask", "answer", "wait", "submit", "verify", "migrate", "setup-skills", "instructions", "guidelines"];
+const COMMANDS = ["init", "list", "frontier", "show", "brief", "create", "update", "claim", "release", "comment", "delete", "attach", "boards", "ask", "answer", "wait", "submit", "verify", "setup-skills", "instructions", "guidelines"];
 const COMMAND_GROUPS = ["milestone", "source", "docs", "questions", "hooks"];
 /** 命令组里的叶子命令：各自的 --help 也要带读写对象与示例。 */
 const SUBCOMMANDS = [
@@ -215,7 +215,7 @@ describe("taskfold --json：每个 kind 的形状", () => {
     expectCardDetail(created.card);
     expect(created.card).toMatchObject({
       title: "Write release notes",
-      status: "todo",
+      status: "ready-for-agent",
       priority: "normal",
       labels: ["docs", "release"],
       agentId: null,
@@ -240,7 +240,7 @@ describe("taskfold --json：每个 kind 的形状", () => {
     );
     expect(updated.kind).toBe("card");
     expectCardDetail(updated.card);
-    expect(updated.card).toMatchObject({ status: "running", notes: "first", labels: ["docs", "release", "x"] });
+    expect(updated.card).toMatchObject({ status: "claimed", notes: "first", labels: ["docs", "release", "x"] });
     expect(updated.card.revision).toBe(created.card.revision + 1);
 
     const listed = await runJson(bundle, ["list"], { cwd: repo });
@@ -285,7 +285,7 @@ describe("taskfold --json：每个 kind 的形状", () => {
       ["update", task.card.displayId, "--status", "running", "--requirement", sub.card.id],
       { cwd: repo },
     );
-    expect(both.card.status).toBe("running");
+    expect(both.card.status).toBe("claimed");
     expect(requirementsOf(repo, task.card.id).containedBy).toBe(sub.card.id);
 
     // 摘出：`--requirement ""` 移回未归属（只给这一个 flag 也算改动）。
@@ -330,8 +330,8 @@ describe("taskfold --json：每个 kind 的形状", () => {
     expect(image.ref).toBe(`../attachments/${created.card.id}/${image.name}`);
     expect(image.markdown).toBe(`![shot](${image.ref})`);
     expect(fs.readFileSync(path.join(repo, ".taskfold", "attachments", created.card.id, image.name)).equals(png)).toBe(true);
-    // 第一张图把项目升到格式版本 3。
-    expect(fs.readFileSync(path.join(repo, ".taskfold", "config.yml"), "utf8")).toMatch(/^format_version: 3$/m);
+    // 7 态写入将格式版本升到 4（高于图片目录所需的版本 3）。
+    expect(fs.readFileSync(path.join(repo, ".taskfold", "config.yml"), "utf8")).toMatch(/^format_version: 4$/m);
     // 默认不动卡片。
     expect((await runJson(bundle, ["show", created.card.displayId], { cwd: repo })).card.notes).toBe("");
 
@@ -355,7 +355,7 @@ describe("taskfold --json：每个 kind 的形状", () => {
     expect(boards).toMatchObject({ kind: "board-list", defaultBoardId: "default" });
     expect(boards.boards).toHaveLength(1);
     expect(keys(boards.boards[0])).toEqual(["active", "archived", "byStatus", "id", "total"]);
-    expect(boards.boards[0]).toMatchObject({ id: "default", total: 1, active: 1, archived: 0, byStatus: { todo: 1 } });
+    expect(boards.boards[0]).toMatchObject({ id: "default", total: 1, active: 1, archived: 0, byStatus: { "ready-for-agent": 1 } });
   });
 
   it("instructions 与 guidelines", async () => {
@@ -428,7 +428,7 @@ describe("taskfold milestone / source / docs：里程碑、来源资料、资料
       ["update", inGa.card.displayId, "--status", "running", "--milestone", beta.id],
       { cwd: repo },
     );
-    expect(both.card).toMatchObject({ status: "running", milestoneId: beta.id });
+    expect(both.card).toMatchObject({ status: "claimed", milestoneId: beta.id });
 
     // complete：里程碑里还有没办完的卡 → REJECTED；办完后成功；已完成的不再收卡。
     await expectError(["milestone", "complete", beta.shortId], repo, "REJECTED");
@@ -809,7 +809,7 @@ describe("taskfold 文本输出与帮助", () => {
     expect(created.code).toBe(0);
     const listed = await runCliProcess(bundle, ["list"], { cwd: repo });
     expect(listed.code).toBe(0);
-    expect(listed.stdout).toMatch(/^card-\d+ {2}todo {6}normal {2}default {2}Plain text$/m);
+    expect(listed.stdout).toMatch(/^card-\d+ {2}ready-for-agent normal {2}default {2}Plain text$/m);
     for (const output of [created.stdout, listed.stdout]) {
       expect(output).not.toContain("\u001b[");
     }

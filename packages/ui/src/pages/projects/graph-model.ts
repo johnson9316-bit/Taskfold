@@ -6,7 +6,7 @@ import type {
 } from "@taskfold/core/contract/index.js";
 import { computeTaskfoldFrontier } from "@taskfold/core/board-frontier.js";
 import { activeTaskfoldBoardView } from "@taskfold/core/board-view.js";
-import { statusRegistryOf } from "../../lib/statuses.ts";
+import { displayStatusId, statusRegistryOf } from "../../lib/statuses.ts";
 
 export type GraphMode = "mindmap" | "flow";
 export type GraphRelation = "contains" | "parent" | "blocks" | "relates_to";
@@ -91,17 +91,18 @@ export function buildGraphModel(
   filter: GraphFilter,
   labels: { requirements: string; noMilestone: string; status: (value: string) => string },
 ): GraphModel {
+  const registry = statusRegistryOf(project);
   const visible = project.cards.filter((card) =>
     !card.metadata?.archivedAt &&
     (!filter.query || card.title.toLocaleLowerCase().includes(filter.query.toLocaleLowerCase())) &&
     (!filter.milestoneId || card.milestoneId === filter.milestoneId) &&
-    (!filter.status || card.status === filter.status) &&
+    (!filter.status || displayStatusId(card, registry) === filter.status) &&
     (!filter.tag || card.labels?.includes(filter.tag)),
   );
   const cards = visible.slice(0, MAX_CARDS);
   const byId = new Map(cards.map((card) => [card.id, card]));
   const frontierIds = new Set(
-    computeTaskfoldFrontier(project.cards, statusRegistryOf(project)).map((entry) => entry.card.id),
+    computeTaskfoldFrontier(project.cards, registry).map((entry) => entry.card.id),
   );
   const parentByChild = new Map(cards.map((card) => [card.id, requirementId(card)]));
   const related = new Set<string>();
@@ -125,7 +126,10 @@ export function buildGraphModel(
   const groups = new Map<string, string>();
   const groupBy = activeTaskfoldBoardView(project.board.boardView).groupBy;
   const groupFor = (card: TaskfoldCard): { id: string; title: string } => {
-    if (groupBy === "status") return { id: `status:${card.status}`, title: labels.status(card.status) };
+    if (groupBy === "status") {
+      const status = displayStatusId(card, registry);
+      return { id: `status:${status}`, title: labels.status(status) };
+    }
     if (groupBy === "requirement") return { id: "group:requirements", title: labels.requirements };
     const milestone = project.milestones.find((entry) => entry.id === card.milestoneId);
     return milestone
@@ -146,14 +150,15 @@ export function buildGraphModel(
       const source = parent && selected.has(parent) ? parent : group.id;
       edges.push({ id: `hierarchy:${card.id}`, source, target: card.id, relation: "contains" });
     }
+    const status = displayStatusId(card, registry);
     nodes.push({
       id: card.id,
       cardId: card.id,
       displayId: card.displayId,
       title: card.title,
       kind: card.kind === "requirement" ? "requirement" : "card",
-      status: card.status,
-      statusLabel: labels.status(card.status),
+      status,
+      statusLabel: labels.status(status),
       priority: card.priority,
       ...(frontierIds.has(card.id) ? { isFrontier: true } : {}),
       childCount: focused.filter((child) => parentByChild.get(child.id) === card.id).length,
@@ -205,6 +210,6 @@ export function resolveGraphDrop(
   if (!action) return null;
   if (action.kind === "requirement" && requirementId(source) === action.requirementId) return null;
   if (action.kind === "milestone" && source.milestoneId === action.milestoneId) return null;
-  if (action.kind === "status" && source.status === action.status) return null;
+  if (action.kind === "status" && displayStatusId(source, statusRegistryOf(project)) === action.status) return null;
   return action;
 }

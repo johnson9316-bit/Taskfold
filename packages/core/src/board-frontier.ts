@@ -6,7 +6,10 @@ import type {
   TaskfoldCard,
   TaskfoldProjectDocument,
 } from "./contract/index.js";
-import type { TaskfoldStatusRegistry } from "./status-registry.js";
+import {
+  resolveCanonicalTaskfoldStatus,
+  type TaskfoldStatusRegistry,
+} from "./status-registry.js";
 
 export type CardFrontierReason =
   | "ready"
@@ -71,7 +74,7 @@ export function cardBlockedByLinkIds(card: TaskfoldCard): string[] {
   return ids;
 }
 
-function hasActiveClaim(card: TaskfoldCard, now: number): boolean {
+export function hasActiveClaim(card: TaskfoldCard, now: number = Date.now()): boolean {
   const claim = card.metadata?.claim;
   return Boolean(claim && (claim.expiresAt === undefined || claim.expiresAt > now));
 }
@@ -146,20 +149,21 @@ export function analyzeCardFrontier(
   }
 
   const labels = card.labels ?? [];
+  const canonical = resolveCanonicalTaskfoldStatus(card.status) ?? card.status;
   const phase = cardPhase(card, registry, now);
   if (!registry.isUnstarted(card.status) || phase === "scheduled") {
     return { cardId: card.id, eligible: false, reason: "non_unstarted", blockerRefs, unresolvedBlockerRefs };
   }
-  if (labels.includes("needs-info")) {
+  if (canonical === "needs-info" || labels.includes("needs-info")) {
     return { cardId: card.id, eligible: false, reason: "needs_info", blockerRefs, unresolvedBlockerRefs };
   }
-  if (labels.includes("ready-for-human")) {
+  if (canonical === "ready-for-human" || labels.includes("ready-for-human")) {
     return { cardId: card.id, eligible: false, reason: "ready_for_human", blockerRefs, unresolvedBlockerRefs };
   }
 
   const def = registry.get(card.status);
   if (
-    def?.role === "intake" &&
+    (canonical === "needs-triage" || def?.role === "intake") &&
     !labels.some((label) => label === "ready-for-agent" || label.startsWith("wayfinder:"))
   ) {
     return { cardId: card.id, eligible: false, reason: "intake", blockerRefs, unresolvedBlockerRefs };
@@ -226,14 +230,18 @@ export function recommendedScratchSkillForCard(
   frontierStatus: CardFrontierStatus,
   registry: TaskfoldStatusRegistry,
 ): ScratchCardSkill {
+  const canonical = resolveCanonicalTaskfoldStatus(card.status);
   if (
     frontierStatus.reason === "intake" ||
     frontierStatus.reason === "needs_info" ||
+    canonical === "needs-triage" ||
+    canonical === "needs-info" ||
     registry.get(card.status)?.role === "intake"
   ) {
     return "/triage";
   }
-  if (registry.isStarted(card.status) || registry.get(card.status)?.role === "review") {
+  const phase = cardPhase(card, registry);
+  if (registry.isStarted(card.status) || phase === "review") {
     return "/code-review";
   }
   return "/implement";

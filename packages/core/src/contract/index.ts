@@ -1,26 +1,16 @@
 // Taskfold contract declarations define the plugin and Control UI data model.
 export const TASKFOLD_STATUSES = [
-  "triage",
-  "backlog",
-  "todo",
-  "scheduled",
-  "ready",
-  "running",
-  "review",
-  "blocked",
-  "done",
+  "needs-triage",
+  "needs-info",
+  "ready-for-agent",
+  "ready-for-human",
+  "claimed",
+  "resolved",
+  "wontfix",
 ] as const;
 
-/**
- * 状态模型（需求/22-状态模型）：类别固定，状态名由项目在 `.taskfold/config.yml` 的 `statuses`
- * 里自定义。引擎只认类别（与少量 role），不认状态名。
- *
- * `TASKFOLD_STATUSES` 是改造前的九个固定状态，现在只作为未配置 `statuses` 的项目的过渡默认集
- * 与迁移时的旧值清单（见 status-registry.ts）；新代码不要再用它校验状态。
- */
 export const TASKFOLD_STATUS_CATEGORIES = ["unstarted", "started", "completed", "cancelled"] as const;
-/** `review`：run 成功结束后卡移到哪；`intake`：自动拆解与 specify 的入口。 */
-export const TASKFOLD_STATUS_ROLES = ["review", "intake"] as const;
+export const TASKFOLD_STATUS_ROLES = ["intake"] as const;
 
 export const TASKFOLD_PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 /** Built-in launch choices. Persisted execution engines remain an open runtime identifier. */
@@ -145,19 +135,17 @@ export function isValidTaskfoldBoardId(value: unknown): value is string {
   return typeof value === "string" && TASKFOLD_BOARD_ID_PATTERN.test(value);
 }
 
-/** 项目自定义状态的 id（`.taskfold/config.yml` 的 `statuses[].id`）；合法取值随项目而变。 */
+/** 卡片业务状态 id（对齐 mattpocock/skills 7 态；读取兼容旧值）。 */
 export type TaskfoldStatus = string;
 export type TaskfoldStatusCategory = (typeof TASKFOLD_STATUS_CATEGORIES)[number];
 export type TaskfoldStatusRole = (typeof TASKFOLD_STATUS_ROLES)[number];
 export type TaskfoldStatusDefinition = {
   id: TaskfoldStatus;
-  /** 缺省时由界面按内置 id 取译名；用户改过才写。 */
   name?: string;
   category: TaskfoldStatusCategory;
   /** 看板列的强调色（CSS 颜色字面量）。 */
   color?: string;
   role?: TaskfoldStatusRole;
-  /** 新建卡片的默认状态，只能设在 `unstarted` 类别里，至多一个；没设时取第一个非 intake 的 unstarted。 */
   default?: boolean;
 };
 export type TaskfoldPriority = (typeof TASKFOLD_PRIORITIES)[number];
@@ -654,10 +642,8 @@ export type TaskfoldProjectView = {
   board: TaskfoldBoardMetadata;
   milestones: TaskfoldMilestone[];
   cards: TaskfoldCard[];
-  /** 该项目的状态定义（按看板列顺序）；看板的列与状态下拉都来自它。 */
+  /** 固定 7 态状态定义（按看板列顺序）。 */
   statuses: TaskfoldStatusDefinition[];
-  /** 项目是否有自己保存的状态集；false 表示在用"未配置"默认集，界面据此提示迁移。 */
-  statusesConfigured: boolean;
 };
 
 /**

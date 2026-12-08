@@ -8,9 +8,14 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runCli } from "@taskfold/cli/cli.js";
+import { TASKFOLD_CLI_EXIT_CODES } from "@taskfold/cli/errors.js";
 import {
   checkTaskfoldWrite,
+  extractPreToolUsePaths,
+  HOOK_TARGETS,
   installedTaskfoldHooks,
   isTaskfoldHookCommand,
   mergeTaskfoldHooks,
@@ -392,7 +397,7 @@ describe("checkTaskfoldWrite", () => {
   it("milestones / config.yml / documents 下的 json 登记 / .runtime / .locks / attachments：拦，各给对应命令", () => {
     const { root, dataDir } = makeProject();
     expect(blockedReason(path.join(dataDir, "milestones", "m-1 - Ship.md"), root)).toContain("`taskfold milestone ...`");
-    expect(blockedReason(path.join(dataDir, "config.yml"), root)).toContain("`taskfold statuses ...`");
+    expect(blockedReason(path.join(dataDir, "config.yml"), root)).toContain("managed by Taskfold");
     expect(blockedReason(path.join(dataDir, "documents", "file.abc.json"), root)).toContain("`taskfold docs ...`");
     expect(blockedReason(path.join(dataDir, ".runtime", "changes.log"), root)).toContain("managed by Taskfold");
     expect(blockedReason(path.join(dataDir, ".runtime", "hooks", "s1.json"), root)).toContain("managed by Taskfold");
@@ -438,7 +443,7 @@ describe("checkTaskfoldWrite", () => {
   it("相对路径按 cwd 解析，`..` 先归一化再判断", () => {
     const { root } = makeProject();
     expect(blockedReason(".taskfold/cards/card-7 - Seven.md", root)).toContain("`taskfold update card-7 ");
-    expect(blockedReason("../.taskfold/config.yml", path.join(root, "src"))).toContain("`taskfold statuses ...`");
+    expect(blockedReason("../.taskfold/config.yml", path.join(root, "src"))).toContain("managed by Taskfold");
     // 绕一圈再回来的绝对路径同样被认出。
     expect(blockedReason(path.join(root, "src", "..", ".taskfold", "milestones", "m.md"), root)).toContain("`taskfold milestone ...`");
     // 解析后落在 `.taskfold` 之外：放行。
@@ -811,7 +816,7 @@ describe("checkTaskfoldWrite 与 worktree", () => {
 
     expect(blockedReason(cardFile, worktree)).toContain("`taskfold update card-1 ");
     expect(blockedReason(path.join(copy, "cards", "card-77 - new.md"), worktree)).toContain("taskfold create");
-    expect(blockedReason(path.join(copy, "config.yml"), worktree)).toContain("`taskfold statuses ...`");
+    expect(blockedReason(path.join(copy, "config.yml"), worktree)).toContain("managed by Taskfold");
     expect(blockedReason(path.relative(worktree, cardFile), worktree)).toContain("`taskfold update card-1 ");
     // worktree 里的普通代码、文档正文照常放行。
     expect(checkTaskfoldWrite(path.join(worktree, "src", "a.ts"), worktree)).toStrictEqual({ block: false });
@@ -838,5 +843,217 @@ describe("taskfoldOnPath", () => {
     expect(taskfoldOnPath({ PATH: join(noExe, dirNamed) })).toBe(false);
     expect(taskfoldOnPath({ PATH: "" })).toBe(false);
     expect(taskfoldOnPath({})).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Codex hooks & apply_patch interception
+// ---------------------------------------------------------------------------
+
+describe("Codex hooks (HOOK_TARGETS / mergeTaskfoldHooks / extractPreToolUsePaths)", () => {
+  it("HOOK_TARGETS 包含 claude 与 codex；Codex 合并用 apply_patch matcher 且 SessionStart 无 matcher", () => {
+    expect(HOOK_TARGETS).toStrictEqual(["claude", "codex"]);
+    const { settings, changed } = mergeTaskfoldHooks({ model: "gpt-5" }, commandsA, "codex");
+    expect(changed).toBe(true);
+    expect(settings).toStrictEqual({
+      model: "gpt-5",
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: "apply_patch|Edit|Write|MultiEdit|NotebookEdit",
+            hooks: [{ type: "command", command: commandsA["pre-tool-use"], timeout: 10 }],
+          },
+        ],
+        SessionStart: [{ hooks: [{ type: "command", command: commandsA["session-start"], timeout: 15 }] }],
+        Stop: [{ hooks: [{ type: "command", command: commandsA.stop, timeout: 15 }] }],
+      },
+    });
+    expect(mergeTaskfoldHooks(settings, commandsA, "codex").changed).toBe(false);
+    expect(installedTaskfoldHooks(settings)).toStrictEqual(commandsA);
+    const removed = removeTaskfoldHooks(settings);
+    expect(removed.changed).toBe(true);
+    expect(removed.settings).toStrictEqual({ model: "gpt-5" });
+  });
+
+  it("extractPreToolUsePaths 提取 file_path、notebook_path 与 apply_patch 各文件头并去重", () => {
+    expect(extractPreToolUsePaths({})).toStrictEqual([]);
+    expect(extractPreToolUsePaths({ tool_input: "plain text" })).toStrictEqual([]);
+    expect(
+      extractPreToolUsePaths({
+        tool_input: {
+          file_path: "/repo/a.ts",
+          notebook_path: "/repo/b.ipynb",
+          patch: [
+            "*** Begin Patch",
+            "*** Add File: .scratch/auth/issues/01-a.md",
+            "+# 01",
+            "*** Update File: a/.taskfold/cards/card-1.md",
+            "@@",
+            "-old",
+            "+new",
+            "*** Delete File: b/.taskfold/config.yml",
+            "*** Move to: .taskfold/milestones/m-1.md",
+            "*** Update File: a/.taskfold/cards/card-1.md",
+            "*** End Patch",
+          ].join("\n"),
+        },
+      }),
+    ).toStrictEqual([
+      "/repo/a.ts",
+      "/repo/b.ipynb",
+      ".scratch/auth/issues/01-a.md",
+      ".taskfold/cards/card-1.md",
+      ".taskfold/config.yml",
+      ".taskfold/milestones/m-1.md",
+    ]);
+
+    expect(
+      extractPreToolUsePaths({
+        tool_input: {
+          input: "*** Begin Patch\n*** Update File: .taskfold/scratch-meta/x.json\n*** End Patch\n",
+        },
+      }),
+    ).toStrictEqual([".taskfold/scratch-meta/x.json"]);
+
+    expect(
+      extractPreToolUsePaths({
+        tool_input: {
+          cmd: "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: .taskfold/cards/card-2.md\n*** End Patch\nEOF",
+        },
+      }),
+    ).toStrictEqual([".taskfold/cards/card-2.md"]);
+
+    expect(
+      extractPreToolUsePaths({
+        patch: "*** Begin Patch\n*** Update File: .taskfold/documents/file.reg.json\n*** End Patch",
+      }),
+    ).toStrictEqual([".taskfold/documents/file.reg.json"]);
+  });
+
+  it("taskfold hook pre-tool-use 拦截 Codex apply_patch 写 .taskfold/ 受管文件，放行 .scratch/ 与 documents 正文", async () => {
+    const { repo, dataDir } = await makeSessionRepo();
+    fs.mkdirSync(path.join(repo, ".scratch", "feat", "issues"), { recursive: true });
+    fs.mkdirSync(path.join(dataDir, "documents", "specs"), { recursive: true });
+
+    const runPreToolUse = async (payload: Record<string, unknown>) => {
+      const stdin = new PassThrough();
+      stdin.end(JSON.stringify(payload));
+      let stdout = "";
+      let stderr = "";
+      const code = await runCli({
+        argv: ["hook", "pre-tool-use"],
+        cwd: repo,
+        env: process.env,
+        stdin,
+        stdout: { isTTY: false, write: (chunk: string) => (stdout += chunk) },
+        stderr: { isTTY: false, write: (chunk: string) => (stderr += chunk) },
+      });
+      return { code, stdout, stderr };
+    };
+
+    const allowedPatch = await runPreToolUse({
+      cwd: repo,
+      tool_name: "apply_patch",
+      tool_input: {
+        patch: [
+          "*** Begin Patch",
+          "*** Add File: .scratch/feat/issues/01-a.md",
+          "+# 01",
+          "*** Update File: .taskfold/documents/specs/doc.md",
+          "+content",
+          "*** End Patch",
+        ].join("\n"),
+      },
+    });
+    expect(allowedPatch).toStrictEqual({ code: 0, stdout: "", stderr: "" });
+
+    for (const blockedTarget of [
+      ".taskfold/cards/card-1.md",
+      ".taskfold/config.yml",
+      ".taskfold/scratch-meta/x.json",
+    ]) {
+      const blocked = await runPreToolUse({
+        cwd: repo,
+        tool_name: "apply_patch",
+        tool_input: {
+          input: `*** Begin Patch\n*** Add File: .scratch/feat/issues/01-a.md\n*** Update File: ${blockedTarget}\n*** End Patch`,
+        },
+      });
+      expect(blocked.code, blockedTarget).toBe(2);
+      expect(blocked.stdout, blockedTarget).toBe("");
+      expect(blocked.stderr, blockedTarget).toContain("Taskfold: don't edit");
+    }
+  });
+
+  it("taskfold hooks install|status|uninstall 支持 --target codex 与 --target all，且保持单目标 JSON 契约", async () => {
+    const { repo } = await makeSessionRepo();
+    const runWithScript = async (argv: string[]) => {
+      let stdout = "";
+      let stderr = "";
+      const code = await runCli({
+        argv,
+        cwd: repo,
+        env: process.env,
+        entryScript: bundle,
+        stdout: { isTTY: false, write: (chunk: string) => (stdout += chunk) },
+        stderr: { isTTY: false, write: (chunk: string) => (stderr += chunk) },
+      });
+      return { code, stdout, stderr };
+    };
+
+    const codexInstall = await runWithScript(["hooks", "install", "--target", "codex", "--json"]);
+    expect(codexInstall.code, codexInstall.stderr).toBe(0);
+    const codexReport = JSON.parse(codexInstall.stdout) as Json;
+    expect(Object.keys(codexReport).toSorted()).toStrictEqual([
+      "action",
+      "gitIgnored",
+      "hooks",
+      "kind",
+      "path",
+      "schemaVersion",
+    ]);
+    expect(codexReport).toMatchObject({
+      kind: "hooks",
+      action: "created",
+      path: path.join(repo, ".codex", "hooks.json"),
+      gitIgnored: false,
+    });
+    const codexDisk = JSON.parse(fs.readFileSync(path.join(repo, ".codex", "hooks.json"), "utf8")) as Json;
+    expect(codexDisk.hooks.PreToolUse[0].matcher).toBe("apply_patch|Edit|Write|MultiEdit|NotebookEdit");
+    expect(fs.existsSync(path.join(repo, ".claude", "settings.local.json"))).toBe(false);
+
+    const codexTextStatus = await runWithScript(["hooks", "status", "--target", "codex"]);
+    expect(codexTextStatus.code, codexTextStatus.stderr).toBe(0);
+    expect(codexTextStatus.stdout).toContain("add .codex/hooks.json to .gitignore");
+
+    const allInstall = await runWithScript(["hooks", "install", "--target", "all", "--json"]);
+    expect(allInstall.code, allInstall.stderr).toBe(0);
+    const allReport = JSON.parse(allInstall.stdout) as Json;
+    expect(Object.keys(allReport).toSorted()).toStrictEqual(["kind", "schemaVersion", "target", "targets"]);
+    expect(allReport.kind).toBe("hooks");
+    expect(allReport.target).toBe("all");
+    expect(allReport.targets).toHaveLength(2);
+    expect(allReport.targets[0]).toMatchObject({
+      path: path.join(repo, ".claude", "settings.local.json"),
+      action: "created",
+    });
+    expect(allReport.targets[1]).toMatchObject({
+      path: path.join(repo, ".codex", "hooks.json"),
+      action: "unchanged",
+    });
+
+    const allStatus = await runWithScript(["hooks", "status", "--target", "all", "--json"]);
+    expect(allStatus.code, allStatus.stderr).toBe(0);
+    expect(JSON.parse(allStatus.stdout).targets).toHaveLength(2);
+
+    const allUninstall = await runWithScript(["hooks", "uninstall", "--target", "all", "--json"]);
+    expect(allUninstall.code, allUninstall.stderr).toBe(0);
+    const uninstalled = JSON.parse(allUninstall.stdout) as Json;
+    expect(uninstalled.targets[0].action).toBe("removed");
+    expect(uninstalled.targets[1].action).toBe("removed");
+
+    const badTarget = await runWithScript(["hooks", "install", "--target", "vscode", "--json"]);
+    expect(badTarget.code).toBe(TASKFOLD_CLI_EXIT_CODES.INVALID_ARGUMENT);
+    expect(JSON.parse(badTarget.stderr).error.code).toBe("INVALID_ARGUMENT");
   });
 });

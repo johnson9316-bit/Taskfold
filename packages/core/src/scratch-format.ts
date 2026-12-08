@@ -5,17 +5,14 @@ import fs from "node:fs";
 import path from "node:path";
 import type { TaskfoldComment, TaskfoldStatus } from "./contract/index.js";
 import { parseScratchIssueFileName, scratchCardUuid } from "./scratch-paths.js";
-import { UNCONFIGURED_STATUS_REGISTRY, type TaskfoldStatusRegistry } from "./status-registry.js";
+import {
+  MATTPOCOCK_STATUS_IDS,
+  resolveCanonicalTaskfoldStatus,
+  UNCONFIGURED_STATUS_REGISTRY,
+  type TaskfoldStatusRegistry,
+} from "./status-registry.js";
 
-export const SCRATCH_TRIAGE_ROLES = [
-  "needs-triage",
-  "needs-info",
-  "ready-for-agent",
-  "ready-for-human",
-  "wontfix",
-  "claimed",
-  "resolved",
-] as const;
+export const SCRATCH_TRIAGE_ROLES = MATTPOCOCK_STATUS_IDS;
 
 export type ScratchTriageRole = (typeof SCRATCH_TRIAGE_ROLES)[number];
 
@@ -64,17 +61,9 @@ export type ScratchFeatureOverview = {
   updatedAt: number;
 };
 
-const DEFAULT_TRIAGE_ROLE_ENTRIES: Record<ScratchTriageRole, string> = {
-  "needs-triage": "needs-triage",
-  "needs-info": "needs-info",
-  "ready-for-agent": "ready-for-agent",
-  "ready-for-human": "ready-for-human",
-  wontfix: "wontfix",
-  claimed: "claimed",
-  resolved: "resolved",
-};
-
-const MANAGED_SCRATCH_STATUS_LABELS = new Set(["needs-info", "ready-for-agent", "ready-for-human"]);
+const DEFAULT_TRIAGE_ROLE_ENTRIES = Object.fromEntries(
+  SCRATCH_TRIAGE_ROLES.map((role) => [role, role]),
+) as Record<ScratchTriageRole, string>;
 
 function buildTriageMapping(overrides: Partial<Record<ScratchTriageRole, string>>): ScratchTriageMapping {
   const toTracker: Record<ScratchTriageRole, string> = {
@@ -89,14 +78,6 @@ function buildTriageMapping(overrides: Partial<Record<ScratchTriageRole, string>
       toRole[mapped] = role;
     }
   }
-  toRole["in-progress"] = "claimed";
-  toRole["in_progress"] = "claimed";
-  toRole["running"] = "claimed";
-  toRole["done"] = "resolved";
-  toRole["closed"] = "resolved";
-  toRole["completed"] = "resolved";
-  toRole["cancelled"] = "wontfix";
-  toRole["canceled"] = "wontfix";
   return { toTracker, toRole };
 }
 
@@ -179,22 +160,6 @@ export function hashScratchContent(content: string): string {
   return createHash("sha256").update(content, "utf8").digest("hex");
 }
 
-function pickStatusByPredicate(
-  registry: TaskfoldStatusRegistry,
-  preferredIds: readonly string[],
-  fallbackPredicate: (def: { id: string; category: string; role?: string }) => boolean,
-): TaskfoldStatus {
-  for (const id of preferredIds) {
-    if (registry.has(id)) {
-      return id;
-    }
-  }
-  return (
-    registry.list.find(fallbackPredicate)?.id ??
-    registry.defaultStatus
-  );
-}
-
 export function mapScratchStatusToTaskfold(
   rawStatus: string | undefined,
   options: {
@@ -205,106 +170,33 @@ export function mapScratchStatusToTaskfold(
 ): { status: TaskfoldStatus; labels: string[] } {
   const registry = options.registry ?? UNCONFIGURED_STATUS_REGISTRY;
   const mapping = options.triageMapping ?? DEFAULT_SCRATCH_TRIAGE_MAPPING;
-  const baseLabels = (options.extraLabels ?? []).filter(
-    (label) => !MANAGED_SCRATCH_STATUS_LABELS.has(label),
-  );
+  const labels = [...(options.extraLabels ?? [])];
   const cleaned = rawStatus?.trim().toLowerCase();
   if (!cleaned) {
-    const todo = pickStatusByPredicate(registry, ["todo"], (d) => d.category === "unstarted" && d.role !== "intake");
-    return { status: todo, labels: baseLabels };
+    return { status: registry.defaultStatus, labels };
   }
 
-  const role = mapping.toRole[cleaned] ?? cleaned;
-  switch (role) {
-    case "needs-triage": {
-      const triage = pickStatusByPredicate(
-        registry,
-        ["triage"],
-        (d) => d.role === "intake" || d.category === "unstarted",
-      );
-      return { status: triage, labels: baseLabels };
-    }
-    case "needs-info": {
-      const triage = pickStatusByPredicate(
-        registry,
-        ["triage", "todo"],
-        (d) => d.role === "intake" || d.category === "unstarted",
-      );
-      return { status: triage, labels: [...baseLabels, "needs-info"] };
-    }
-    case "ready-for-human": {
-      const todo = pickStatusByPredicate(
-        registry,
-        ["todo"],
-        (d) => d.category === "unstarted" && d.role !== "intake",
-      );
-      return { status: todo, labels: [...baseLabels, "ready-for-human"] };
-    }
-    case "ready-for-agent": {
-      const todo = pickStatusByPredicate(
-        registry,
-        ["todo"],
-        (d) => d.category === "unstarted" && d.role !== "intake",
-      );
-      return { status: todo, labels: [...baseLabels, "ready-for-agent"] };
-    }
-    case "claimed": {
-      const running = pickStatusByPredicate(
-        registry,
-        ["running"],
-        (d) => d.category === "started" && d.role !== "review",
-      );
-      return { status: running, labels: baseLabels };
-    }
-    case "resolved": {
-      const done = pickStatusByPredicate(registry, ["done"], (d) => d.category === "completed");
-      return { status: done, labels: baseLabels };
-    }
-    case "wontfix": {
-      const cancelled = pickStatusByPredicate(
-        registry,
-        ["cancelled"],
-        (d) => d.category === "cancelled",
-      );
-      return { status: cancelled, labels: baseLabels };
-    }
-    default: {
-      if (registry.has(cleaned)) {
-        return { status: cleaned, labels: baseLabels };
-      }
-      const fallback = pickStatusByPredicate(registry, ["todo"], (d) => d.category === "unstarted");
-      return { status: fallback, labels: baseLabels };
-    }
+  const mappedRole = mapping.toRole[cleaned];
+  if (mappedRole) {
+    return { status: mappedRole, labels };
   }
+
+  const canonical = resolveCanonicalTaskfoldStatus(cleaned);
+  if (canonical) {
+    return { status: canonical, labels };
+  }
+
+  return { status: registry.defaultStatus, labels };
 }
 
 export function mapTaskfoldStatusToScratch(
   status: TaskfoldStatus,
-  labels: readonly string[] = [],
+  _labels: readonly string[] = [],
   options: { registry?: TaskfoldStatusRegistry; triageMapping?: ScratchTriageMapping } = {},
 ): string {
-  const registry = options.registry ?? UNCONFIGURED_STATUS_REGISTRY;
   const mapping = options.triageMapping ?? DEFAULT_SCRATCH_TRIAGE_MAPPING;
-  if (registry.isCompleted(status)) {
-    return mapping.toTracker.resolved;
-  }
-  if (registry.isCancelled(status)) {
-    return mapping.toTracker.wontfix;
-  }
-  if (registry.isStarted(status)) {
-    return mapping.toTracker.claimed;
-  }
-  const def = registry.get(status);
-  if (labels.includes("needs-info")) {
-    return mapping.toTracker["needs-info"];
-  }
-  if (labels.includes("ready-for-human")) {
-    return mapping.toTracker["ready-for-human"];
-  }
-  if (def?.role === "intake") {
-    return mapping.toTracker["needs-triage"];
-  }
-  return mapping.toTracker["ready-for-agent"];
+  const canonical = resolveCanonicalTaskfoldStatus(status) ?? "ready-for-agent";
+  return mapping.toTracker[canonical];
 }
 
 type FenceTracker = {

@@ -1,7 +1,7 @@
 ---
 id: CARD-91
 title: 缺陷管理的产品设计：标签 / 卡片类型、缺陷结构化字段、复测流程、看板信息密度
-status: todo
+status: ready-for-agent
 assignee: []
 created_date: '2026-10-22 09:14'
 updated_date: '2026-12-05 10:36'

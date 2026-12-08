@@ -1,7 +1,7 @@
 ---
 id: CARD-95
 title: 实测缺陷 B2：新建弹窗的负责人不按 Enter 就提交会丢值
-status: review
+status: claimed
 assignee: []
 created_date: '2026-10-23 07:24'
 updated_date: '2026-12-07 04:04'
@@ -28,6 +28,11 @@ ordinal: 5000
   "position": 5000,
   "createdAt": 1792740262223,
   "notes": "## 现象\n新建卡片弹窗的「负责人」：输入后不按 Enter、直接点「创建卡片」，值大概率丢失（实测 4 次丢 3 次）；输入后按 Enter 再创建则 6/6 都保存成功。\n\n## 复现线索\n新建卡片 → 负责人框输入名字 → 不按 Enter / 不失焦，直接点「创建卡片」→ 打开卡片看负责人。\n\n## 期望\n提交表单时以输入框当前值为准，不依赖 Enter 或失焦。\n\n来源：需求/27-竞品实测-缺陷看板 第五节 P0（2026-10-23 用 vmcloud 的 10 个真实缺陷回放时撞到）。\n注意：现象来自 AI 子代理通过浏览器扩展的自动化操作，部分可能被自动化放大；修之前先人工复现，复现不了就记录后关闭。现场数据在 vmcloud 仓库 `.taskfold/`（card-4～card-13）。",
+  "delivery": {
+    "implementationState": "code_complete",
+    "verificationState": "human_required",
+    "updatedAt": 1796638409227
+  },
   "startedAt": 1796616260577,
   "metadata": {
     "comments": [

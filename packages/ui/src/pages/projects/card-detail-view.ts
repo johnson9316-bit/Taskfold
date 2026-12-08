@@ -1578,8 +1578,9 @@ export function renderCardDetail(controller: TaskfoldProjectViewController, card
         </div>
         <aside class="taskfold-project__detail-side">
           ${(() => {
+            const cardRegistry = statusRegistryOf(controller.state.project);
             const pending = controller.state.pendingCardFields?.[card.id];
-            const displayStatus = pending?.status ?? card.status;
+            const displayStatus = pending?.status ?? displayStatusId(card, cardRegistry);
             const displayPriority = pending?.priority ?? card.priority;
             const displayAgent = pending?.agentId !== undefined ? pending.agentId : (card.agentId ?? "");
             const displayMilestoneId = pending?.milestoneId !== undefined ? pending.milestoneId : (card.milestoneId ?? "");

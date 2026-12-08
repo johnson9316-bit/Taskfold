@@ -33,7 +33,7 @@ describe("Taskfold captureSession", () => {
 
     expect(card).toMatchObject({
       title: "Captured by agent",
-      status: "todo",
+      status: "ready-for-agent",
       priority: "normal",
       labels: [],
       sessionKey: "agent:main:dashboard",

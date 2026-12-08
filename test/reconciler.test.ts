@@ -91,7 +91,7 @@ describe("Taskfold reconciler", () => {
 
     expect(outcome).toMatchObject({ checked: 1, updated: 0, finished: 0 });
     const reconciled = await store.get(card.id);
-    expect(reconciled?.status).toBe("running");
+    expect(reconciled?.status).toBe("claimed");
     expect(reconciled?.execution?.status).toBe("running");
     expect(reconciled?.metadata?.stale).toBeUndefined();
   });
@@ -148,7 +148,7 @@ describe("Taskfold reconciler", () => {
     const stale = await store.get(card.id);
     expect(stale?.metadata?.stale).toMatchObject({ lastSessionUpdatedAt: quietSince });
     // Still running: a stuck run must read as stuck, not as moved on.
-    expect(stale?.status).toBe("running");
+    expect(stale?.status).toBe("claimed");
     expect(stale?.execution?.status).toBe("running");
 
     const claim = stale!.metadata!.claim!;

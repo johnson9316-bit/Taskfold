@@ -1,7 +1,7 @@
 ---
 id: CARD-30
 title: ClawHub 发布流程适配 monorepo
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:49'
 updated_date: '2026-10-08 10:21'

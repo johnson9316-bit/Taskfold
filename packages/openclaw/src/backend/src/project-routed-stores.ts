@@ -40,7 +40,6 @@ import type {
   PersistedTaskfoldProjectDocument,
   TaskfoldCompareAndSwapFailure,
   TaskfoldKeyedStore,
-  TaskfoldStatusConfigPort,
 } from "@taskfold/core/persistence-types.js";
 import { TaskfoldAggregatedChangeSource } from "./change-aggregator.js";
 import type { TaskfoldBackendStores } from "./store.js";
@@ -490,24 +489,6 @@ export function createTaskfoldProjectRoutedStores(options: {
     },
   };
 
-  // 状态定义：按看板 id 路由到该项目的数据根。读路径不建目录（没有数据根 = 没有配置 = 默认集）。
-  const statusConfig: TaskfoldStatusConfigPort = {
-    async read(boardId) {
-      const root = openRoot(await dataDirForBoardId(boardId), false);
-      return root ? await root.stores.statusConfig.read(boardId) : undefined;
-    },
-    async write(boardId, definitions) {
-      const root = await targetRoot(boardId);
-      const saved = await root.stores.statusConfig.write(boardId, definitions);
-      markDirty(root);
-      return saved;
-    },
-    async backup(boardId, label) {
-      const root = openRoot(await dataDirForBoardId(boardId), false);
-      return root ? await root.stores.statusConfig.backup?.(boardId, label) : undefined;
-    },
-  };
-
   // 注册表与订阅：写之前确保插件目录在（0700，与原 SQLite 目录同权限）。
   const boards: TaskfoldKeyedStore<PersistedTaskfoldBoard> = {
     ...rawBoards,
@@ -524,5 +505,5 @@ export function createTaskfoldProjectRoutedStores(options: {
     },
   };
 
-  return { cards, boards, milestones, documents, subscriptions, attachments, cardImages, statusConfig, changeSource };
+  return { cards, boards, milestones, documents, subscriptions, attachments, cardImages, changeSource };
 }

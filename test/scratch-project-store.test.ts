@@ -103,14 +103,14 @@ describe("ProjectStore & DispatchStore .scratch integration", () => {
 
     const child = resolveTaskfoldCardByIdOrPrefix(cards, "auth#02").card!;
     const overridden = await store.update(child.id, { status: "running" });
-    expect(overridden.status).toBe("running");
+    expect(overridden.status).toBe("claimed");
 
     const baseCard = resolveTaskfoldCardByIdOrPrefix(cards, "auth#01").card!;
     const claimed = await store.claim(baseCard.id, {
       ownerId: "agent-alpha",
       ttlSeconds: 300,
     });
-    expect(claimed.card.status).toBe("running");
+    expect(claimed.card.status).toBe("claimed");
     expect(claimed.card.metadata?.claim?.ownerId).toBe("agent-alpha");
   });
 });

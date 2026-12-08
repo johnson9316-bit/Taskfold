@@ -1,7 +1,7 @@
 ---
 id: CARD-71
 title: 面板复核补测：VS Code 实机 + 窄屏/深色/缺样本场景
-status: backlog
+status: needs-triage
 assignee: []
 created_date: '2026-10-14 10:50'
 updated_date: '2026-10-14 10:50'

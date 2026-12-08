@@ -1,7 +1,7 @@
 ---
 id: CARD-73
 title: 图谱重设计：节点即卡片、默认可读、依赖图层
-status: running
+status: claimed
 assignee: []
 created_date: '2026-10-16 06:16'
 updated_date: '2026-12-05 10:36'

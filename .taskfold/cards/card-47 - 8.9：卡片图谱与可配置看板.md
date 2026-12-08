@@ -1,7 +1,7 @@
 ---
 id: CARD-47
 title: 卡片图谱与可配置看板
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:51'
 updated_date: '2026-10-22 03:28'

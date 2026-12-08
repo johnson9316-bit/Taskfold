@@ -1,7 +1,7 @@
 ---
 id: CARD-63
 title: 列表树与卡详情：缩进折叠 + 面包屑 + 子需求区 + 进度汇总
-status: done
+status: resolved
 assignee: []
 created_date: '2026-10-14 10:38'
 updated_date: '2026-10-15 02:03'

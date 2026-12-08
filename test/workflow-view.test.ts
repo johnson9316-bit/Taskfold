@@ -5,7 +5,6 @@ import type {
   TaskfoldBoardSummary,
   TaskfoldCard,
   TaskfoldProjectView,
-  TaskfoldStatusDefinition,
 } from "@taskfold/core/contract/index.js";
 import { UNCONFIGURED_TASKFOLD_STATUSES } from "@taskfold/core/status-registry.js";
 import type { TaskfoldWorkflowEnvReport } from "../packages/ui/src/host.ts";
@@ -134,7 +133,6 @@ function makeProjectView(id = "demo"): TaskfoldProjectView {
     milestones: [],
     cards: [],
     statuses: [...UNCONFIGURED_TASKFOLD_STATUSES],
-    statusesConfigured: false,
   };
 }
 
@@ -198,10 +196,6 @@ function makeController(overrides: {
     blockCard: vi.fn(),
     unblockCard: vi.fn(),
     promoteCard: vi.fn(),
-    saveStatuses: vi.fn(),
-    deleteStatus: vi.fn(),
-    previewStatusMigration: vi.fn(),
-    migrateStatuses: vi.fn(),
     duplicateCard: vi.fn(),
     deleteCard: vi.fn(),
     archiveCard: vi.fn(),
@@ -380,7 +374,6 @@ describe("workflow-view UI rendering and interactions", () => {
         "Board",
         "Graph",
         "Workflow",
-        "Statuses",
         "Trash",
         "Settings",
         "Documents",
@@ -998,12 +991,6 @@ describe("workflow-view UI rendering and interactions", () => {
   });
 
   it("renders Live Board Pulse, live pill badges, and smart recommended CTA actions from loaded project state", async () => {
-    const customStatuses: TaskfoldStatusDefinition[] = [
-      { id: "queued", category: "unstarted", default: true },
-      { id: "building", category: "started" },
-      { id: "qa", category: "started", role: "review" },
-      { id: "shipped", category: "completed" },
-    ];
     const makeCard = (id: string, status: string, extra: Partial<TaskfoldCard> = {}): TaskfoldCard => ({
       id,
       title: `Task ${id}`,
@@ -1018,8 +1005,7 @@ describe("workflow-view UI rendering and interactions", () => {
     });
     const project: TaskfoldProjectView = {
       ...makeProjectView("live-alpha"),
-      statuses: customStatuses,
-      statusesConfigured: true,
+      statuses: [...UNCONFIGURED_TASKFOLD_STATUSES],
       milestones: [
         {
           id: "m1",
@@ -1032,18 +1018,18 @@ describe("workflow-view UI rendering and interactions", () => {
         },
       ],
       cards: [
-        makeCard("c1", "queued"),
-        makeCard("c2", "queued"),
-        makeCard("c3", "queued"),
-        makeCard("c4", "building"),
-        makeCard("c5", "qa"),
-        makeCard("c6", "qa"),
-        makeCard("c7", "queued", {
+        makeCard("c1", "ready-for-agent"),
+        makeCard("c2", "ready-for-agent"),
+        makeCard("c3", "ready-for-agent"),
+        makeCard("c4", "claimed"),
+        makeCard("c5", "claimed", { delivery: { implementationState: "code_complete", updatedAt: 1000 } }),
+        makeCard("c6", "claimed", { delivery: { implementationState: "code_complete", updatedAt: 1000 } }),
+        makeCard("c7", "ready-for-agent", {
           metadata: {
             questions: [{ id: "q1", text: "Need spec decision?", status: "open", askedAt: 1000 }],
           },
         }),
-        makeCard("c8", "queued", {
+        makeCard("c8", "ready-for-agent", {
           metadata: { blocked: { at: 1000, reason: "waiting" } },
         }),
       ],

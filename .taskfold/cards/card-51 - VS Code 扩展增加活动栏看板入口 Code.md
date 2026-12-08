@@ -1,7 +1,7 @@
 ---
 id: CARD-51
 title: VS Code 扩展增加活动栏看板入口
-status: done
+status: resolved
 assignee: []
 created_date: '2026-10-08 09:34'
 updated_date: '2026-10-08 09:34'

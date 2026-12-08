@@ -809,7 +809,7 @@ describe("<taskfold-app> card detail host interactions", () => {
   });
 
   it("queues rapid consecutive status changes without dropping the second one and preserves updated CAS revisions", async () => {
-    const card = makeCard("1", { title: "Rapid status", status: "todo", revision: 1 });
+    const card = makeCard("1", { title: "Rapid status", status: "ready-for-agent", revision: 1 });
     const current = { project: makeProject([card]) };
     const resolvers: Array<(value: unknown) => void> = [];
     const fake = fakeHost(current, {
@@ -824,24 +824,24 @@ describe("<taskfold-app> card detail host interactions", () => {
     const app = await openCardInApp(fake, "Rapid status");
     const statusSelect = app.querySelector<HTMLSelectElement>(".taskfold-project__detail-side select")!;
 
-    statusSelect.value = "review";
+    statusSelect.value = "claimed";
     statusSelect.dispatchEvent(new Event("change", { bubbles: true }));
     await vi.waitFor(() => expect(resolvers).toHaveLength(1));
 
     // Select must stay enabled and reflect the latest chosen value when clicked again immediately.
     expect(statusSelect.disabled).toBe(false);
-    statusSelect.value = "done";
+    statusSelect.value = "resolved";
     statusSelect.dispatchEvent(new Event("change", { bubbles: true }));
     await Promise.resolve();
-    expect(statusSelect.value).toBe("done");
+    expect(statusSelect.value).toBe("resolved");
 
     resolvers[0]!({});
     await vi.waitFor(() => expect(resolvers).toHaveLength(2));
     resolvers[1]!({});
 
-    await vi.waitFor(() => expect(fake.request).toHaveBeenCalledWith("taskfold.cards.move", { id: "1", status: "done", expectedRevision: 2 }));
-    expect(fake.request).toHaveBeenCalledWith("taskfold.cards.move", { id: "1", status: "review", expectedRevision: 1 });
-    expect(statusSelect.value).toBe("done");
+    await vi.waitFor(() => expect(fake.request).toHaveBeenCalledWith("taskfold.cards.move", { id: "1", status: "resolved", expectedRevision: 2 }));
+    expect(fake.request).toHaveBeenCalledWith("taskfold.cards.move", { id: "1", status: "claimed", expectedRevision: 1 });
+    expect(statusSelect.value).toBe("resolved");
   });
 
   it("persists delivery verificationState='partial' to card file store and displays it on board and detail after reload", async () => {

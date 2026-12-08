@@ -1,13 +1,14 @@
-// Claude Code hook（card-86）：把「AI 只走 CLI」从 AGENTS.md 里的文字约定变成强制。
+// Claude Code / Codex hook（card-86）：把「AI 只走 CLI / MCP」从指引里的文字约定变成强制。
 //
-// - `taskfold hooks install` 往主 checkout 的 `.claude/settings.local.json` 合并三条 hook，命令写成
-//   本机 Node 与 CLI bundle 的绝对路径（所以只放 settings.local.json，不进 Git）。
-// - PreToolUse：agent 用 Edit / Write / MultiEdit / NotebookEdit 直接写 `.taskfold/` 下 Taskfold 管理的
-//   文件时拒绝（退出 2，stderr 给出对应的 CLI 命令）；`documents/` 下的文档正文照常可写。
+// - `taskfold hooks install --target <claude|codex|all>` 往主 checkout 的 `.claude/settings.local.json`
+//   与/或 `.codex/hooks.json` 合并三条 hook，命令写成本机 Node 与 CLI bundle 的绝对路径（不进 Git）。
+// - PreToolUse：agent 用 apply_patch / Edit / Write / MultiEdit / NotebookEdit 直接写 `.taskfold/` 下
+//   Taskfold 管理的文件时拒绝（退出 2，stderr 给出对应的 CLI 命令）；`.scratch/` 与 `documents/` 下的
+//   文档正文照常可写。
 // - SessionStart：记下会话起点，把 `taskfold brief` 注入会话开头。
 // - Stop：本会话改了代码却一张卡都没写过时，提醒一次补进展。
 //
-// hook 自己出错一律放行（退出 1：Claude Code 视为非阻塞错误），绝不因为 Taskfold 的问题挡住 agent。
+// hook 自己出错一律放行（退出 1：宿主视为非阻塞错误），绝不因为 Taskfold 的问题挡住 agent。
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -16,11 +17,28 @@ import path from "node:path";
 export const TASKFOLD_HOOK_EVENTS = ["pre-tool-use", "session-start", "stop"] as const;
 export type TaskfoldHookEvent = (typeof TASKFOLD_HOOK_EVENTS)[number];
 
+export const HOOK_TARGETS = ["claude", "codex"] as const;
+export type HookTarget = (typeof HOOK_TARGETS)[number];
+
+type HookEventDefinition = { name: string; matcher?: string; timeout: number };
+
 /** Claude Code 的事件名与 matcher。 */
-const CLAUDE_EVENTS: Record<TaskfoldHookEvent, { name: string; matcher?: string; timeout: number }> = {
+const CLAUDE_EVENTS: Record<TaskfoldHookEvent, HookEventDefinition> = {
   "pre-tool-use": { name: "PreToolUse", matcher: "Edit|Write|MultiEdit|NotebookEdit", timeout: 10 },
   "session-start": { name: "SessionStart", matcher: "startup|resume|clear|compact", timeout: 15 },
   stop: { name: "Stop", timeout: 15 },
+};
+
+/** Codex 的事件名与 matcher（含 apply_patch 拦截）。 */
+const CODEX_EVENTS: Record<TaskfoldHookEvent, HookEventDefinition> = {
+  "pre-tool-use": { name: "PreToolUse", matcher: "apply_patch|Edit|Write|MultiEdit|NotebookEdit", timeout: 10 },
+  "session-start": { name: "SessionStart", timeout: 15 },
+  stop: { name: "Stop", timeout: 15 },
+};
+
+const HOOK_EVENT_CONFIGS: Record<HookTarget, Record<TaskfoldHookEvent, HookEventDefinition>> = {
+  claude: CLAUDE_EVENTS,
+  codex: CODEX_EVENTS,
 };
 
 /** hook 命令里的这一段认出「是我们装的」：`… taskfold.js' hook pre-tool-use`。 */
@@ -107,11 +125,13 @@ export function removeTaskfoldHooks(settings: Settings): { settings: Settings; c
 export function mergeTaskfoldHooks(
   settings: Settings,
   commands: Record<TaskfoldHookEvent, string>,
+  target: HookTarget = "claude",
 ): { settings: Settings; changed: boolean } {
   const base = removeTaskfoldHooks(settings).settings;
   const hooks: Record<string, unknown> = isRecord(base.hooks) ? { ...base.hooks } : {};
+  const eventConfig = HOOK_EVENT_CONFIGS[target];
   for (const event of TASKFOLD_HOOK_EVENTS) {
-    const { name, matcher, timeout } = CLAUDE_EVENTS[event];
+    const { name, matcher, timeout } = eventConfig[event];
     const groups = Array.isArray(hooks[name]) ? [...(hooks[name] as unknown[])] : [];
     groups.push({
       ...(matcher ? { matcher } : {}),
@@ -146,6 +166,64 @@ export function installedTaskfoldHooks(settings: Settings): Partial<Record<Taskf
 // ---------------------------------------------------------------------------
 
 export type PreToolUseVerdict = { block: false } | { block: true; reason: string };
+
+const APPLY_PATCH_HEADER = /^\s*\*\*\*\s+(?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$/;
+
+function extractPatchHeaderPaths(patchText: string): string[] {
+  const paths: string[] = [];
+  for (const line of patchText.split(/\r?\n/)) {
+    const match = APPLY_PATCH_HEADER.exec(line);
+    if (!match) {
+      continue;
+    }
+    const normalized = match[1]!.trim().replace(/^[ab]\//, "");
+    if (normalized) {
+      paths.push(normalized);
+    }
+  }
+  return paths;
+}
+
+/** 从 PreToolUse 事件里提取所有写入目标路径（兼容 Claude Code 工具字段与 Codex `apply_patch` 载荷）。 */
+export function extractPreToolUsePaths(input: Record<string, unknown>): string[] {
+  const paths: string[] = [];
+  const seen = new Set<string>();
+  const add = (candidate: string): void => {
+    if (!candidate || !candidate.trim() || seen.has(candidate)) {
+      return;
+    }
+    seen.add(candidate);
+    paths.push(candidate);
+  };
+
+  const toolInput = isRecord(input.tool_input) ? input.tool_input : undefined;
+  if (toolInput) {
+    if (typeof toolInput.file_path === "string") {
+      add(toolInput.file_path);
+    }
+    if (typeof toolInput.notebook_path === "string") {
+      add(toolInput.notebook_path);
+    }
+  }
+
+  const patchSources: unknown[] = [
+    typeof input.tool_input === "string" ? input.tool_input : undefined,
+    toolInput?.patch,
+    toolInput?.input,
+    toolInput?.cmd,
+    input.patch,
+  ];
+  for (const source of patchSources) {
+    if (typeof source !== "string" || !source) {
+      continue;
+    }
+    for (const target of extractPatchHeaderPaths(source)) {
+      add(target);
+    }
+  }
+
+  return paths;
+}
 
 /**
  * `filePath` 指向 Taskfold 管理的文件吗？看路径里最后一个 `.taskfold` 段之后的部分，且那个目录确实是
@@ -184,7 +262,7 @@ export function checkTaskfoldWrite(filePath: string, cwd: string): PreToolUseVer
     return block("Use `taskfold milestone ...` (see `taskfold milestone --help`).");
   }
   if (head === "config.yml" && tail.length === 0) {
-    return block("Use `taskfold statuses ...` to change the project's statuses.");
+    return block(".taskfold/config.yml is managed by Taskfold (stores format_version).");
   }
   if (head === "documents" && tail.length === 1 && tail[0]!.endsWith(".json")) {
     return block("Use `taskfold docs ...` to change the document library registry.");

@@ -39,6 +39,7 @@ import {
 import { nextTaskfoldCardRevision, POSITION_STEP } from "@taskfold/core/store-constants.js";
 import { TaskfoldDispatchStore } from "@taskfold/core/store-dispatch.js";
 import {
+  deriveUniqueTaskfoldBoardId,
   normalizeBoardIdRequired,
   normalizeBoardMetadata,
   normalizeOptionalString,
@@ -93,21 +94,8 @@ export class AntigravityUnsupportedMethodError extends Error {
   }
 }
 
-function projectKeyBase(name: string): string {
-  const slug = name
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^[^a-z0-9]+|[-_.]+$/g, "")
-    .slice(0, 64);
-  return slug || "project";
-}
-
 function uniqueProjectKey(usedKeys: Set<string>, baseName: string): string {
-  const base = projectKeyBase(baseName);
-  let candidate = base;
-  for (let suffix = 2; usedKeys.has(candidate); suffix += 1) {
-    candidate = `${base.slice(0, 72)}-${suffix}`;
-  }
+  const candidate = deriveUniqueTaskfoldBoardId({ name: baseName, usedIds: usedKeys });
   usedKeys.add(candidate);
   return candidate;
 }
@@ -875,12 +863,29 @@ export class AntigravityProjectRegistry {
     return await Promise.all(matchingEntries.map((entry) => this.toProject(entry, matchingEntries)));
   }
 
+  private collectUsedProjectKeys(
+    registry: AntigravityRegistryFile,
+    options?: { includeStandaloneDirs?: boolean; extra?: Iterable<string> },
+  ): Set<string> {
+    const used = new Set(registry.projects.map((entry) => entry.key));
+    if (options?.extra) {
+      for (const key of options.extra) {
+        used.add(key);
+      }
+    }
+    if (options?.includeStandaloneDirs && isDirectory(this.standaloneRootDir)) {
+      for (const entry of fs.readdirSync(this.standaloneRootDir, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+          used.add(entry.name);
+        }
+      }
+    }
+    return used;
+  }
+
   async createProject(params: Record<string, unknown>): Promise<TaskfoldProjectView> {
     const rawId = typeof params.id === "string" ? params.id.trim() : "";
-    if (!rawId) {
-      throw new Error("project id is required.");
-    }
-    const key = normalizeBoardIdRequired(rawId);
+    const explicitKey = rawId ? normalizeBoardIdRequired(rawId) : undefined;
     const name = normalizeTitle(params.name);
     const projectMode =
       params.projectMode === undefined || params.projectMode === "new"
@@ -896,61 +901,86 @@ export class AntigravityProjectRegistry {
         ? params.position
         : undefined;
     const initialRegistry = this.readRegistry();
-    if (initialRegistry.projects.some((entry) => entry.key === key)) {
-      throw new Error(`project already exists: ${key}`);
+    if (explicitKey && initialRegistry.projects.some((entry) => entry.key === explicitKey)) {
+      throw new Error(`project already exists: ${explicitKey}`);
     }
     const initialPosition = this.nextProjectPosition(initialRegistry, explicitPosition);
 
     if (projectMode === "new") {
-      const dataDir = path.join(this.standaloneRootDir, key);
-      const root = await this.openRoot(dataDir, { createIfMissing: true, entries: [] });
-      const boardId = "default";
-      const created = await root.store.createProject({
-        id: boardId,
-        name,
-        projectMode: "new",
-        initialMilestoneTitle: params.initialMilestoneTitle,
-        description: params.description,
-        icon: params.icon,
-        color: params.color,
-        position: initialPosition,
-        version: params.version,
-        currentObjective: params.currentObjective,
-        coreValue: params.coreValue,
-        sourceOfTruth: params.sourceOfTruth,
-        repositoryUrl: params.repositoryUrl,
-        planningPath: params.planningPath,
-        homepageUrl: params.homepageUrl,
-        orchestration: params.orchestration,
-        boardView: params.boardView,
-      });
-      const entry = await this.mutateRegistry((registry) => {
-        if (registry.projects.some((candidate) => candidate.key === key)) {
-          throw new Error(`project already exists: ${key}`);
-        }
-        const position = this.nextProjectPosition(registry, explicitPosition);
-        const nextEntry: AntigravityRegistryProjectEntry = {
-          key,
+      const triedKeys = new Set<string>();
+      for (let attempt = 0; ; attempt += 1) {
+        const registrySnapshot = attempt === 0 ? initialRegistry : this.readRegistry();
+        const key =
+          explicitKey ??
+          deriveUniqueTaskfoldBoardId({
+            name,
+            usedIds: this.collectUsedProjectKeys(registrySnapshot, {
+              includeStandaloneDirs: true,
+              extra: triedKeys,
+            }),
+          });
+        triedKeys.add(key);
+        const dataDir = path.join(this.standaloneRootDir, key);
+        const dirExistedBefore = fs.existsSync(dataDir);
+        const root = await this.openRoot(dataDir, { createIfMissing: true, entries: [] });
+        const boardId = "default";
+        const created = await root.store.createProject({
+          id: boardId,
           name,
-          boardId,
-          dataDir: root.dataDir,
-          standalone: true,
-          position,
-          ...(created.board.boardView ? { boardView: created.board.boardView } : {}),
-          metadata: extractProjectMetadata(created.board),
+          projectMode: "new",
+          initialMilestoneTitle: params.initialMilestoneTitle,
+          description: params.description,
+          icon: params.icon,
+          color: params.color,
+          position: initialPosition,
+          version: params.version,
+          currentObjective: params.currentObjective,
+          coreValue: params.coreValue,
+          sourceOfTruth: params.sourceOfTruth,
+          repositoryUrl: params.repositoryUrl,
+          planningPath: params.planningPath,
+          homepageUrl: params.homepageUrl,
+          orchestration: params.orchestration,
+          boardView: params.boardView,
+        });
+        const entryOrRetry = await this.mutateRegistry((registry) => {
+          if (registry.projects.some((candidate) => candidate.key === key)) {
+            if (!explicitKey && attempt < 5) {
+              return { changed: false, result: undefined };
+            }
+            throw new Error(`project already exists: ${key}`);
+          }
+          const position = this.nextProjectPosition(registry, explicitPosition);
+          const nextEntry: AntigravityRegistryProjectEntry = {
+            key,
+            name,
+            boardId,
+            dataDir: root.dataDir,
+            standalone: true,
+            position,
+            ...(created.board.boardView ? { boardView: created.board.boardView } : {}),
+            metadata: extractProjectMetadata(created.board),
+          };
+          registry.projects.push(nextEntry);
+          return { changed: true, result: nextEntry };
+        });
+        if (!entryOrRetry) {
+          if (!dirExistedBefore) {
+            this.roots.delete(root.dataDir);
+            root.unsubscribeChanges();
+            fs.rmSync(dataDir, { recursive: true, force: true });
+          }
+          continue;
+        }
+        await this.hydrateRootBoards(root, [entryOrRetry]);
+        this.bumpChangeRevision();
+        return {
+          board: presentBoard(entryOrRetry, created.board),
+          milestones: created.milestones.map((milestone) => presentMilestone(entryOrRetry, milestone)),
+          cards: [],
+          statuses: created.statuses,
         };
-        registry.projects.push(nextEntry);
-        return { changed: true, result: nextEntry };
-      });
-      await this.hydrateRootBoards(root, [entry]);
-      this.bumpChangeRevision();
-      return {
-        board: presentBoard(entry, created.board),
-        milestones: created.milestones.map((milestone) => presentMilestone(entry, milestone)),
-        cards: [],
-        statuses: created.statuses,
-        statusesConfigured: created.statusesConfigured,
-      };
+      }
     }
 
     const ws = normalizeWorkspaceInput(params.defaultWorkspace);
@@ -973,13 +1003,20 @@ export class AntigravityProjectRegistry {
       const root = await this.openRoot(canonicalDataDir, { createIfMissing: false });
       const cards = await root.store.list();
       const boards = boardsInUse(cards);
+      const preferredBoardId =
+        explicitKey ??
+        deriveUniqueTaskfoldBoardId({
+          name,
+          workspacePath: canonicalWorkspace,
+          usedIds: new Set(),
+        });
       const boardId =
         boards.length === 0
           ? "default"
           : boards.length === 1
             ? boards[0]!
-            : boards.includes(key)
-              ? key
+            : boards.includes(preferredBoardId)
+              ? preferredBoardId
               : boards[0]!;
       if (
         initialRegistry.projects.some(
@@ -1011,6 +1048,13 @@ export class AntigravityProjectRegistry {
         undefined,
       );
       const { entry, dirEntries } = await this.mutateRegistry((registry) => {
+        const key =
+          explicitKey ??
+          deriveUniqueTaskfoldBoardId({
+            name,
+            workspacePath: canonicalWorkspace,
+            usedIds: this.collectUsedProjectKeys(registry),
+          });
         if (registry.projects.some((candidate) => candidate.key === key)) {
           throw new Error(`project already exists: ${key}`);
         }
@@ -1072,7 +1116,6 @@ export class AntigravityProjectRegistry {
         milestones: view.milestones.map((milestone) => presentMilestone(entry, milestone)),
         cards: view.cards.map((card) => presentCard(entry, card)),
         statuses: view.statuses,
-        statusesConfigured: view.statusesConfigured,
       };
     }
 
@@ -1103,6 +1146,13 @@ export class AntigravityProjectRegistry {
       defaultWorkspace: { kind: "dir", path: canonicalWorkspace },
     });
     const entry = await this.mutateRegistry((registry) => {
+      const key =
+        explicitKey ??
+        deriveUniqueTaskfoldBoardId({
+          name,
+          workspacePath: canonicalWorkspace,
+          usedIds: this.collectUsedProjectKeys(registry),
+        });
       if (registry.projects.some((candidate) => candidate.key === key)) {
         throw new Error(`project already exists: ${key}`);
       }
@@ -1135,7 +1185,6 @@ export class AntigravityProjectRegistry {
       milestones: created.milestones.map((milestone) => presentMilestone(entry, milestone)),
       cards: [],
       statuses: created.statuses,
-      statusesConfigured: created.statusesConfigured,
     };
   }
 

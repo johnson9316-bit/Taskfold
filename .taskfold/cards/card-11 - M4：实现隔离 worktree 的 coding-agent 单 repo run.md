@@ -1,7 +1,7 @@
 ---
 id: CARD-11
 title: 实现隔离 worktree 的 coding-agent 单 repo run
-status: backlog
+status: needs-triage
 assignee: []
 created_date: '2026-07-29 03:46'
 updated_date: '2026-10-08 10:16'

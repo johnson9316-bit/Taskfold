@@ -232,52 +232,40 @@ describe("projects", () => {
     await expect(registry.byCardId(card.id)).rejects.toThrow();
   });
 
-  it("statuses.list / save / migrate；projects.get 带着状态定义；新状态能当卡片状态", async () => {
+  it("statuses.list returns the unified 7 statuses and projects.get carries them; removed status mutation RPCs throw", async () => {
     const repo = initRepo();
     const { methods } = setup([{ name: "alpha", path: repo }]);
     const project = await firstProject(methods);
 
     const listed = (await methods.call("taskfold.statuses.list", { boardId: project.id })) as any;
-    expect(listed.statuses.map((status: { id: string }) => status.id)).toContain("todo");
-
-    const saved = (await methods.call("taskfold.statuses.save", {
-      boardId: project.id,
-      statuses: [
-        { id: "todo", category: "unstarted", default: true },
-        { id: "doing", name: "开发中", category: "started" },
-        { id: "done", category: "completed" },
-      ],
-    })) as any;
-    expect(saved.statuses.map((status: { id: string }) => status.id)).toEqual(["todo", "doing", "done"]);
-    expect(fs.readFileSync(path.join(repo, ".taskfold", "config.yml"), "utf8")).toMatch(/^format_version: 4$/m);
+    expect(listed.statuses.map((status: { id: string }) => status.id)).toEqual([
+      "needs-triage",
+      "needs-info",
+      "ready-for-agent",
+      "ready-for-human",
+      "claimed",
+      "resolved",
+      "wontfix",
+    ]);
 
     const view = (await methods.call("taskfold.projects.get", { id: project.id })) as any;
-    expect(view.project.statuses.map((status: { id: string }) => status.id)).toEqual(["todo", "doing", "done"]);
+    expect(view.project.statuses.map((status: { id: string }) => status.id)).toEqual([
+      "needs-triage",
+      "needs-info",
+      "ready-for-agent",
+      "ready-for-human",
+      "claimed",
+      "resolved",
+      "wontfix",
+    ]);
 
     const card = await createCard(methods, project.id);
-    const moved = (await methods.call("taskfold.cards.move", { id: card.id, status: "doing" })) as any;
-    expect(moved.card.status).toBe("doing");
-    await expect(methods.call("taskfold.cards.move", { id: card.id, status: "running" })).rejects.toThrow(
-      "status must be one of: todo, doing, done.",
+    const moved = (await methods.call("taskfold.cards.move", { id: card.id, status: "claimed" })) as any;
+    expect(moved.card.status).toBe("claimed");
+    await expect(methods.call("taskfold.cards.move", { id: card.id, status: "doing" })).rejects.toThrow(
+      /status must be one of:/,
     );
-
-    const migrated = (await methods.call("taskfold.statuses.migrate", { boardId: project.id, dryRun: true })) as any;
-    expect(migrated).toMatchObject({ dryRun: true, changed: false });
-
-    // 删除还有卡在用的状态：必须给去处，卡先移走再删。
-    await expect(methods.call("taskfold.statuses.delete", { boardId: project.id, id: "doing" })).rejects.toThrow(
-      /used by 1 card/,
-    );
-    const removed = (await methods.call("taskfold.statuses.delete", {
-      boardId: project.id,
-      id: "doing",
-      moveCardsTo: "todo",
-    })) as any;
-    expect(removed.moved).toBe(1);
-    expect(removed.statuses.map((status: { id: string }) => status.id)).toEqual(["todo", "done"]);
-    const after = (await methods.call("taskfold.projects.get", { id: project.id })) as any;
-    expect(after.project.cards.find((entry: { id: string }) => entry.id === card.id).status).toBe("todo");
-    expect(after.project.statusesConfigured).toBe(true);
+    await expect(methods.call("taskfold.statuses.save", { boardId: project.id, statuses: [] })).rejects.toThrow();
   });
 
   it("cards.images.add / get store a pasted image under .taskfold/attachments/<card>/ without touching the card", async () => {
@@ -532,17 +520,17 @@ describe("card CAS and the Reload / Overwrite / View Diff choice", () => {
   it("drag to another status column (cards.move) is a CAS too", async () => {
     const { methods, card, store, ui } = await conflicted(["reload"]);
     expect(
-      await methods.call("taskfold.cards.move", { id: card.id, status: "review", expectedRevision: card.revision }),
+      await methods.call("taskfold.cards.move", { id: card.id, status: "claimed", expectedRevision: card.revision }),
     ).toEqual({ conflict: "reloaded" });
-    expect((await store.get(card.id))?.status).toBe("todo");
+    expect((await store.get(card.id))?.status).toBe("ready-for-agent");
 
     ui.chooseConflictResolution.mockResolvedValueOnce("overwrite");
     const result = (await methods.call("taskfold.cards.move", {
       id: card.id,
-      status: "review",
+      status: "claimed",
       expectedRevision: card.revision,
     })) as any;
-    expect(result).toMatchObject({ conflict: "overwritten", card: { status: "review", title: "changed by CLI" } });
+    expect(result).toMatchObject({ conflict: "overwritten", card: { status: "claimed", title: "changed by CLI" } });
   });
 
   it("drag to another milestone (cards.moveMilestone) is a CAS too, and only the dragged card changes", async () => {
@@ -614,7 +602,7 @@ describe("card questions (card-88)", () => {
     const repo = initRepo();
     const { methods, registry } = setup([{ name: "alpha", path: repo }]);
     const card = await createCard(methods, (await firstProject(methods)).id);
-    expect(formatVersion(repo)).toBe("2");
+    expect(formatVersion(repo)).toBe("4");
 
     const { project } = await registry.byCardId(card.id);
     await project.store.askQuestion(card.id, { text: "用哪个方案？" });
@@ -803,9 +791,9 @@ describe("completing a card on the board is not gated by evidence (card-89)", ()
 
     // 没有任何证据：直接移到完成。
     const bare = await createCard(methods, project.id, { title: "没有证据" });
-    const bareDone = (await methods.call("taskfold.cards.move", { id: bare.id, status: "done" })) as any;
+    const bareDone = (await methods.call("taskfold.cards.move", { id: bare.id, status: "resolved" })) as any;
     expect(bareDone.conflict).toBeUndefined();
-    expect(bareDone.card.status).toBe("done");
+    expect(bareDone.card.status).toBe("resolved");
 
     // 有未答问题：agent 的 requestCompletion 被拒，人在看板上完成不拦。
     const asked = await createCard(methods, project.id, { title: "还有问题没答" });
@@ -814,23 +802,24 @@ describe("completing a card on the board is not gated by evidence (card-89)", ()
     await expect(
       vscodeProject.store.requestCompletion(asked.id, { evidence: [{ kind: "url", url: "https://example.com/pr/1" }] }),
     ).rejects.toThrow("unanswered questions");
-    const askedDone = (await methods.call("taskfold.cards.move", { id: asked.id, status: "done" })) as any;
-    expect(askedDone.card.status).toBe("done");
+    const askedDone = (await methods.call("taskfold.cards.move", { id: asked.id, status: "resolved" })) as any;
+    expect(askedDone.card.status).toBe("resolved");
 
-    // agent 提交证据进了 review：看板上批准（移到完成）照常。
+    // agent 提交证据进了待验收阶段：看板上批准（移到完成）照常。
     const reviewed = await createCard(methods, project.id, { title: "待验收" });
     const submitted = await vscodeProject.store.requestCompletion(reviewed.id, {
       evidence: [{ kind: "url", url: "https://example.com/pr/2" }],
     });
     expect(submitted.target).toBe("review");
-    expect(submitted.card.status).toBe("review");
+    expect(submitted.card.status).toBe("claimed");
+    expect(submitted.card.delivery?.implementationState).toBe("code_complete");
     const approved = (await methods.call("taskfold.cards.move", {
       id: reviewed.id,
-      status: "done",
+      status: "resolved",
       expectedRevision: submitted.card.revision,
     })) as any;
     expect(approved.conflict).toBeUndefined();
-    expect(approved.card.status).toBe("done");
-    expect((await vscodeProject.store.get(reviewed.id))?.status).toBe("done");
+    expect(approved.card.status).toBe("resolved");
+    expect((await vscodeProject.store.get(reviewed.id))?.status).toBe("resolved");
   });
 });

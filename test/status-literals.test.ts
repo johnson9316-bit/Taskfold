@@ -8,14 +8,16 @@ const ENGINE_DIRS = ["packages/core/src", "packages/openclaw/src/backend/src"];
 const EXEMPT = new Set(["status-registry.ts", "card-phase.ts"]);
 // 卡片对象上的 `.status` 与字符串字面量比较（执行 / 尝试 / 证明的 status 是另一套枚举，不在此列）。
 const CARD_STATUS_LITERAL = /\b(card|existing|latest|guarded|parent|child|next|entry|claimable|reclaimed)\.status\s*[!=]==?\s*"/;
-// 把状态当字面量写进补丁：`status: "running"`（execution / attempts 的 status 不会出现在这几个文件里）。
-const STATUS_PATCH_LITERAL = /^\s*status:\s*"(triage|backlog|todo|scheduled|ready|running|review|blocked|done|cancelled)"/;
+// 把状态当字面量写进补丁：`status: "running"` / `status: "claimed"`（execution / attempts 的 status 不会出现在这几个文件里）。
+const STATUS_PATCH_LITERAL =
+  /^\s*status:\s*"(triage|backlog|todo|scheduled|ready|running|review|blocked|done|cancelled|needs-triage|needs-info|ready-for-agent|ready-for-human|claimed|resolved|wontfix)"/;
 const PATCH_LITERAL_FILES = new Set([
   "store-core.ts",
   "store-dispatch.ts",
   "store-enrichment.ts",
   "store-projects.ts",
   "store-promote.ts",
+  "store-workflow.ts",
   "reconciler.ts",
   "lifecycle.ts",
 ]);

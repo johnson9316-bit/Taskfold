@@ -396,39 +396,37 @@ describe("renderQuestionsSection", () => {
 describe("renderApproveCompletion", () => {
   it("review phase: shows the button; clicking moves the card to the completed status", () => {
     const { controller, updateCardStatus } = makeController();
-    const container = mount(renderApproveCompletion(controller, card("c1", "review"), UNCONFIGURED_STATUS_REGISTRY));
+    const container = mount(
+      renderApproveCompletion(
+        controller,
+        card("c1", "claimed", undefined, {
+          delivery: { implementationState: "code_complete", updatedAt: NOW },
+        } as Partial<TaskfoldCard>),
+        UNCONFIGURED_STATUS_REGISTRY,
+      ),
+    );
 
     const button = container.querySelector<HTMLButtonElement>('[data-taskfold-action="approve-completion"]');
     expect(button).not.toBeNull();
     expect(text(button)).toBe("Approve completion");
     expect(button!.disabled).toBe(false);
     expect(text(container.querySelector("small"))).toBe(
-      "The agent submitted this card with evidence. Approving moves it to Done.",
+      "The agent submitted this card with evidence. Approving moves it to Resolved.",
     );
 
     button!.click();
     expect(updateCardStatus).toHaveBeenCalledTimes(1);
-    expect(updateCardStatus).toHaveBeenCalledWith("c1", "done");
+    expect(updateCardStatus).toHaveBeenCalledWith("c1", "resolved");
   });
 
-  it("follows the project's own statuses: the review role and the first completed status, not the names", () => {
-    const registry = createStatusRegistry([
-      { id: "next", category: "unstarted", default: true },
-      { id: "dev", category: "started" },
-      { id: "qa", name: "测试中", category: "started", role: "review" },
-      { id: "shipped", name: "已上线", category: "completed" },
-      { id: "dropped", category: "cancelled" },
-    ]);
+  it("legacy review status is also recognized for approval and moves to resolved", () => {
     const { controller, updateCardStatus } = makeController();
-
-    // qa 是 review 阶段：有按钮，批准到 shipped，帮助文字里是项目自己起的名字。
-    const container = mount(renderApproveCompletion(controller, card("c1", "qa"), registry));
-    expect(text(container.querySelector("small"))).toContain("已上线");
+    const container = mount(renderApproveCompletion(controller, card("c1", "review"), UNCONFIGURED_STATUS_REGISTRY));
+    expect(text(container.querySelector("small"))).toContain("Resolved");
     container.querySelector<HTMLButtonElement>("button")!.click();
-    expect(updateCardStatus).toHaveBeenCalledWith("c1", "shipped");
-
-    // dev 是普通的进行中：没有按钮。
-    expect(text(mount(renderApproveCompletion(controller, card("c2", "dev"), registry)))).toBe("");
+    expect(updateCardStatus).toHaveBeenCalledWith("c1", "resolved");
+    // plain claimed (not code_complete) has no approve button
+    expect(text(mount(renderApproveCompletion(controller, card("c2", "claimed"), UNCONFIGURED_STATUS_REGISTRY)))).toBe("");
   });
 
   it("renders nothing outside the review phase (todo, running, done, cancelled, blocked)", () => {
@@ -450,10 +448,13 @@ describe("renderApproveCompletion", () => {
   it("renders nothing when the project has no completed status to move to", () => {
     const registry = createStatusRegistry([
       { id: "todo", category: "unstarted", default: true },
-      { id: "qa", category: "started", role: "review" },
+      { id: "claimed", category: "started" },
     ]);
     const { controller } = makeController();
-    expect(mount(renderApproveCompletion(controller, card("c1", "qa"), registry)).querySelector("button")).toBeNull();
+    const subject = card("c1", "claimed", undefined, {
+      delivery: { implementationState: "code_complete", updatedAt: NOW },
+    });
+    expect(mount(renderApproveCompletion(controller, subject, registry)).querySelector("button")).toBeNull();
   });
 
   it("is disabled while busy or disconnected", () => {
@@ -795,7 +796,7 @@ describe("project board page", () => {
       expect(text(check)).toContain("work on the thing");
 
       container.querySelector<HTMLButtonElement>('[data-taskfold-action="approve-completion"]')!.click();
-      expect(updateCardStatus).toHaveBeenCalledWith("c1", "done");
+      expect(updateCardStatus).toHaveBeenCalledWith("c1", "resolved");
     });
 
     it("a todo card has no approve button", () => {

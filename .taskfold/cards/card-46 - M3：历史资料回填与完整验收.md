@@ -1,7 +1,7 @@
 ---
 id: CARD-46
 title: 历史资料回填与完整验收
-status: todo
+status: ready-for-agent
 assignee: []
 created_date: '2026-09-28 09:51'
 updated_date: '2026-10-14 07:51'

@@ -136,7 +136,7 @@ describe("OpenClaw 适配层与 CLI 并发写同一张卡（TASK-6 AC#3）", () 
     const { token } = await shared.store.claim(shared.cardId, { ownerId: OWNER });
     expect(shared.gate.fired()).toBe(true);
     const card = await expectConsistentWithCliNote(shared);
-    expect(card.status).toBe("running");
+    expect(card.status).toBe("claimed");
     expect(card.metadata?.claim?.token).toBe(token);
   }, 30_000);
 

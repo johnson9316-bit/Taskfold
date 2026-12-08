@@ -221,18 +221,18 @@ describe("Taskfold lifecycle", () => {
 
   describe("status write guards", () => {
     it("only advances a card out of a pre-work or in-flight status", () => {
-      for (const status of ["backlog", "todo", "ready"] as const) {
+      for (const status of ["ready-for-agent", "todo", "ready"] as const) {
         expect(shouldSyncCardStatus(card({ status }), "running")).toBe(true);
       }
-      for (const status of ["running", "todo", "ready"] as const) {
+      for (const status of ["running", "claimed", "todo", "ready-for-agent", "ready"] as const) {
         expect(shouldSyncCardStatus(card({ status }), "blocked")).toBe(true);
         expect(shouldSyncCardStatus(card({ status }), "review")).toBe(true);
       }
     });
 
     it("never disturbs a status a human parked or walks a finished card back", () => {
-      // done/archived/triage are deliberate placements lifecycle must not touch.
-      for (const status of ["done", "review", "blocked", "triage", "scheduled"] as const) {
+      // done/resolved/review/blocked/triage/backlog/needs-triage/scheduled are deliberate placements lifecycle must not touch.
+      for (const status of ["done", "resolved", "review", "blocked", "triage", "backlog", "needs-triage", "scheduled"] as const) {
         expect(shouldSyncCardStatus(card({ status }), "running")).toBe(false);
       }
       expect(shouldSyncCardStatus(card({ status: "done" }), "review")).toBe(false);

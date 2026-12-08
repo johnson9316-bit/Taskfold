@@ -5,6 +5,7 @@ import "./graph-canvas.ts";
 import "./graph-mind-canvas.ts";
 import "../../styles/taskfold-project.css";
 import { t, type TaskfoldLocale } from "../../i18n/index.ts";
+import { styleProperties } from "../../lib/style-properties.ts";
 import { renderBoard } from "./board-view.ts";
 import { renderDocuments } from "./documents-view.ts";
 import { renderGraph } from "./graph-view.ts";
@@ -12,10 +13,10 @@ import {
   renderOverview,
   renderProjectSwitcher,
   renderSettings,
-  renderStatuses,
   renderTrash,
 } from "./overview-view.ts";
 import { renderModal } from "./project-modals.ts";
+import { boardName } from "./project-view-helpers.ts";
 import { renderWorkflow } from "./workflow-view.ts";
 import type {
   TaskfoldProjectUiState,
@@ -55,7 +56,6 @@ function renderProjectTabs(controller: TaskfoldProjectViewController): TemplateR
       : []),
   ];
   const secondaryTabs: Array<readonly [TaskfoldProjectUiState["screen"], string]> = [
-    ["statuses", "taskfoldProject.statuses"],
     ["trash", "taskfoldProject.trash"],
     ...(controller.projectManagementEnabled
       ? ([["settings", "taskfoldProject.settings"]] as const)
@@ -220,6 +220,7 @@ function renderLanguageSwitcher(controller: TaskfoldProjectViewController): Temp
 
 export function renderTaskfoldProjects(controller: TaskfoldProjectViewController): TemplateResult {
   const { state } = controller;
+  const activeProject = state.screen !== "overview" ? state.project : null;
   const projectView =
     state.screen === "overview"
       ? renderOverview(controller)
@@ -233,66 +234,73 @@ export function renderTaskfoldProjects(controller: TaskfoldProjectViewController
               ? renderGraph(controller)
               : state.screen === "settings"
                 ? renderSettings(controller)
-                : state.screen === "statuses"
-                  ? renderStatuses(controller)
-                  : state.screen === "trash"
-                    ? renderTrash(controller)
-                    : renderDocuments(controller);
+                : state.screen === "trash"
+                  ? renderTrash(controller)
+                  : renderDocuments(controller);
   return html`
     <section class="taskfold-project" translate="no" lang=${controller.locale}>
-      <div class="taskfold-project__topbar">
-        <div class="taskfold-project__brand">
-          <strong>taskfold</strong>
-          <span>${t("taskfoldProject.title")}</span>
+      <header class="taskfold-project__topbar">
+        <div class="taskfold-project__topbar-left">
+          ${activeProject
+            ? controller.projectManagementEnabled
+              ? renderProjectSwitcher(controller)
+              : html`
+                  <div
+                    class="taskfold-project__brand taskfold-project__brand--project"
+                    title=${activeProject.board.currentObjective || boardName(activeProject.board)}
+                  >
+                    <span
+                      class="taskfold-project__project-color"
+                      ${styleProperties({ "--project-color": activeProject.board.color })}
+                    ></span>
+                    <strong class="taskfold-project__switcher-name">${boardName(activeProject.board)}</strong>
+                  </div>
+                `
+            : html`
+                <div class="taskfold-project__brand">
+                  <strong>taskfold</strong>
+                  ${!controller.projectManagementEnabled
+                    ? html`<span>${t("taskfoldProject.title")}</span>`
+                    : nothing}
+                </div>
+                ${controller.projectManagementEnabled ? renderProjectSwitcher(controller) : nothing}
+              `}
+          ${activeProject
+            ? renderProjectTabs(controller)
+            : !state.project && state.screen === "workflow"
+              ? html`
+                  <nav class="taskfold-project__tabs" aria-label=${t("taskfoldProject.title")}>
+                    <button
+                      type="button"
+                      data-workflow-action="back-overview"
+                      @click=${() => controller.setScreen("overview")}
+                    >&larr; ${t("taskfoldProject.common.back")} · ${t("taskfoldProject.overview")}</button>
+                    <button
+                      class="tf-is-active"
+                      type="button"
+                      aria-current="page"
+                      @click=${() => controller.setScreen("workflow")}
+                    >${t("taskfoldProject.workflow")}</button>
+                  </nav>
+                `
+              : nothing}
         </div>
         <div class="taskfold-project__topbar-actions">
           ${state.loading ? html`<span class="taskfold-project__refreshing">${t("taskfoldProject.loading")}</span>` : nothing}
           <button class="taskfold-project__refresh" type="button" title=${t("taskfoldProject.refresh")} @click=${controller.refresh}>
             &#8635;
           </button>
-          ${renderProjectSwitcher(controller)}
           ${renderLanguageSwitcher(controller)}
-          ${controller.projectManagementEnabled
-            ? html`
-                <button
-                  class="tf-btn tf-btn--primary"
-                  type="button"
-                  ?disabled=${!controller.connected}
-                  @click=${() => controller.openModal({ kind: "project" })}
-                >
-                  ${t("taskfoldProject.newProject")}
-                </button>
-              `
-            : nothing}
           ${state.languageError
             ? html`<span class="taskfold-project__language-error" role="status">${state.languageError}</span>`
             : nothing}
         </div>
-      </div>
+      </header>
       ${!controller.connected
         ? html`<div class="tf-callout">${t("taskfoldProject.connectionRequired")}</div>`
         : nothing}
       ${state.error ? html`<div class="tf-callout tf-danger" role="alert">${state.error}</div>` : nothing}
       <main class="taskfold-project__main">
-        ${state.project && state.screen !== "overview"
-          ? renderProjectTabs(controller)
-          : !state.project && state.screen === "workflow"
-            ? html`
-                <nav class="taskfold-project__tabs" aria-label=${t("taskfoldProject.title")}>
-                  <button
-                    type="button"
-                    data-workflow-action="back-overview"
-                    @click=${() => controller.setScreen("overview")}
-                  >&larr; ${t("taskfoldProject.common.back")} · ${t("taskfoldProject.overview")}</button>
-                  <button
-                    class="tf-is-active"
-                    type="button"
-                    aria-current="page"
-                    @click=${() => controller.setScreen("workflow")}
-                  >${t("taskfoldProject.workflow")}</button>
-                </nav>
-              `
-            : nothing}
         ${projectView}
       </main>
       ${renderModal(controller)}

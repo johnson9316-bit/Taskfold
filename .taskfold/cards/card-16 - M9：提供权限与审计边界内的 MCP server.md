@@ -1,7 +1,7 @@
 ---
 id: CARD-16
 title: 提供权限与审计边界内的 MCP server
-status: backlog
+status: needs-triage
 assignee: []
 created_date: '2026-07-29 03:46'
 updated_date: '2026-10-14 08:41'

@@ -1,7 +1,7 @@
 ---
 id: CARD-66
 title: 评审：子需求与子看板（R1~R4 定案）
-status: done
+status: resolved
 assignee: []
 created_date: '2026-10-14 10:46'
 updated_date: '2026-10-14 10:50'

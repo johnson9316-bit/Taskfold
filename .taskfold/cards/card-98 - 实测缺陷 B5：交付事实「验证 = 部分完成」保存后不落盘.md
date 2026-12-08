@@ -1,7 +1,7 @@
 ---
 id: CARD-98
 title: 实测缺陷 B5：交付事实「验证 = 部分完成」保存后不落盘
-status: review
+status: claimed
 assignee: []
 created_date: '2026-10-23 07:24'
 updated_date: '2026-12-07 04:04'
@@ -28,6 +28,11 @@ ordinal: 8000
   "position": 8000,
   "createdAt": 1792740262460,
   "notes": "## 现象\n卡片详情「交付事实」里把「验证」选成「部分完成」并点保存，运行态文件没有这个字段，刷新后看板也不显示——疑似未真正保存，或该字段只在 agent run 场景下生效。\n\n## 复现线索\n任一卡片（实测 card-8）→ 详情「交付事实」→ 验证 = 部分完成 → 保存 → 查 `.taskfold/.runtime/cards/<uuid>.json` 与刷新后的界面。\n\n## 期望\n保存成功就落盘并回显；若该字段不适用于人工卡，界面就不要允许编辑。\n\n来源：需求/27-竞品实测-缺陷看板 第五节 P0（2026-10-23 用 vmcloud 的 10 个真实缺陷回放时撞到）。\n注意：现象来自 AI 子代理通过浏览器扩展的自动化操作，部分可能被自动化放大；修之前先人工复现，复现不了就记录后关闭。现场数据在 vmcloud 仓库 `.taskfold/`（card-4～card-13）。",
+  "delivery": {
+    "implementationState": "code_complete",
+    "verificationState": "human_required",
+    "updatedAt": 1796638409227
+  },
   "startedAt": 1796616260833,
   "metadata": {
     "comments": [

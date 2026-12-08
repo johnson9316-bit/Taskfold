@@ -107,15 +107,15 @@ describe("门控：--status 不能直接把卡改成完成类或 review", () => 
     expect(error.details.status).toBe("done");
     expect(error.details.fix).toContain(FIX_FORMS);
     expect(error.message).toContain("taskfold submit card-1 --evidence");
-    expect(await statusOf(repo, displayId)).toBe("todo");
+    expect(await statusOf(repo, displayId)).toBe("ready-for-agent");
   });
 
-  it("update --status review 同样被拒（review 角色也不能直接进）", async () => {
+  it("update --status review 同样被拒（直接改成 review 也需走 submit）", async () => {
     const { repo } = await repoWithCommit();
     const { displayId } = await createCard(repo);
     const error = await expectError(["update", displayId, "--status", "review"], repo, "REJECTED");
     expect(error.details.fix).toContain(FIX_FORMS);
-    expect(await statusOf(repo, displayId)).toBe("todo");
+    expect(await statusOf(repo, displayId)).toBe("ready-for-agent");
   });
 
   it("fix 里用的是你传进去的卡号写法（uuid 前缀也一样）", async () => {
@@ -131,39 +131,26 @@ describe("门控：--status 不能直接把卡改成完成类或 review", () => 
     const { displayId } = await createCard(repo, "Original");
     await expectError(["update", displayId, "--title", "Renamed", "--add-label", "x", "--status", "done"], repo, "REJECTED");
     const { card } = await runJson(bundle, ["show", displayId], { cwd: repo });
-    expect(card).toMatchObject({ title: "Original", labels: [], status: "todo", revision: 1 });
+    expect(card).toMatchObject({ title: "Original", labels: [], status: "ready-for-agent", revision: 1 });
   });
 
-  it("create X --status done / review → REJECTED，fix 里卡号是占位的 <card>，没有建出卡", async () => {
+  it("create X --status done / resolved / review → REJECTED，fix 里卡号是占位的 <card>，没有建出卡", async () => {
     const { repo } = await repoWithCommit();
-    for (const status of ["done", "review"]) {
+    for (const status of ["done", "resolved", "review"]) {
       const error = await expectError(["create", "Sneaky", "--status", status], repo, "REJECTED");
-      expect(error.details.status).toBe(status);
       expect(error.details.fix).toContain("taskfold submit <card> --evidence <commit-sha|./path|https://url>");
     }
     expect((await runJson(bundle, ["list"], { cwd: repo })).cards).toEqual([]);
   });
 
-  it("取消类与普通进行中状态照常：update / create --status cancelled、running 成功", async () => {
+  it("取消类（wontfix/cancelled）与进行中（claimed/running）状态照常：update / create 成功且规整为标准态", async () => {
     const { repo } = await repoWithCommit();
     const { displayId } = await createCard(repo);
-    expect((await runJson(bundle, ["update", displayId, "--status", "running"], { cwd: repo })).card.status).toBe("running");
+    expect((await runJson(bundle, ["update", displayId, "--status", "running"], { cwd: repo })).card.status).toBe("claimed");
     const cancelled = await runJson(bundle, ["update", displayId, "--status", "cancelled"], { cwd: repo });
-    expect(cancelled.card).toMatchObject({ status: "cancelled", phase: "cancelled" });
+    expect(cancelled.card).toMatchObject({ status: "wontfix", phase: "cancelled" });
     const created = await runJson(bundle, ["create", "Dropped", "--status", "cancelled"], { cwd: repo });
-    expect(created.card.status).toBe("cancelled");
-  });
-
-  it("门控看类别与 role、不看状态名：自定义完成类状态与 review role 状态被拒，摘掉 role 的 review 就不拦", async () => {
-    const { repo } = await repoWithCommit();
-    await runJson(bundle, ["statuses", "add", "shipped", "--category", "completed"], { cwd: repo });
-    await runJson(bundle, ["statuses", "add", "qa", "--category", "started", "--role", "review"], { cwd: repo });
-    const { displayId } = await createCard(repo);
-    await expectError(["update", displayId, "--status", "shipped"], repo, "REJECTED");
-    await expectError(["update", displayId, "--status", "qa"], repo, "REJECTED");
-    await expectError(["create", "X", "--status", "shipped"], repo, "REJECTED");
-    // role 已经搬到 qa 上，名叫 review 的状态只是个普通进行中状态
-    expect((await runJson(bundle, ["update", displayId, "--status", "review"], { cwd: repo })).card.status).toBe("review");
+    expect(created.card.status).toBe("wontfix");
   });
 });
 
@@ -196,7 +183,7 @@ describe("submit：证据核实", () => {
       const error = await expectError(["submit", displayId, "--evidence", ref], repo, "INVALID_ARGUMENT");
       expect(error.message, ref).toContain("--evidence");
     }
-    expect(await statusOf(repo, displayId)).toBe("todo");
+    expect(await statusOf(repo, displayId)).toBe("ready-for-agent");
 
     const empty = makeTempGitRepo();
     await runJson(bundle, ["init"], { cwd: empty });
@@ -258,7 +245,7 @@ describe("submit：证据核实", () => {
       const error = await expectError(["submit", displayId, "--evidence", ref], cwd, "INVALID_ARGUMENT");
       expect(error.message, ref).toContain("--evidence");
     }
-    expect(await statusOf(repo, displayId)).toBe("todo");
+    expect(await statusOf(repo, displayId)).toBe("ready-for-agent");
   });
 
   it("URL：http / https 合法（大小写不敏感、原样记录）；缺主体、带空白、不是 http 的 → INVALID_ARGUMENT", async () => {
@@ -278,7 +265,7 @@ describe("submit：证据核实", () => {
       const error = await expectError(["submit", other.displayId, "--evidence", bad], repo, "INVALID_ARGUMENT");
       expect(error.message, bad).toContain("--evidence");
     }
-    expect(await statusOf(repo, other.displayId)).toBe("todo");
+    expect(await statusOf(repo, other.displayId)).toBe("ready-for-agent");
   });
 
   it("同一条证据重复给只记一次（commit 的不同写法、./x 的不同写法、同一个 URL）", async () => {
@@ -319,7 +306,7 @@ describe("submit：证据核实", () => {
       "INVALID_ARGUMENT",
     );
     const { card } = await runJson(bundle, ["show", displayId], { cwd: repo });
-    expect(card).toMatchObject({ status: "todo", revision: 1 });
+    expect(card).toMatchObject({ status: "ready-for-agent", revision: 1 });
     expect(cardRecord(repo, id).metadata?.proof).toBeUndefined();
   });
 
@@ -330,7 +317,7 @@ describe("submit：证据核实", () => {
     await expectError(["submit", displayId, "--summary", "done"], repo, "INVALID_ARGUMENT");
     await expectError(["submit", displayId, "--evidence", ""], repo, "INVALID_ARGUMENT");
     await expectError(["submit", displayId, "--evidence", "   "], repo, "INVALID_ARGUMENT");
-    expect(await statusOf(repo, displayId)).toBe("todo");
+    expect(await statusOf(repo, displayId)).toBe("ready-for-agent");
   });
 
   it("证据条数上限 10：10 条（去重后）通过，11 条 → REJECTED", async () => {
@@ -340,7 +327,7 @@ describe("submit：证据核实", () => {
     const over = await createCard(repo, "over");
     const error = await expectError(["submit", over.displayId, ...urls(11)], repo, "REJECTED");
     expect(error.message).toContain("at most 10");
-    expect(await statusOf(repo, over.displayId)).toBe("todo");
+    expect(await statusOf(repo, over.displayId)).toBe("ready-for-agent");
 
     const exact = await createCard(repo, "exact");
     const result = await runJson(bundle, ["submit", exact.displayId, ...urls(10)], { cwd: repo });
@@ -355,7 +342,7 @@ describe("submit：证据核实", () => {
 });
 
 describe("submit：结果与 core 拒绝", () => {
-  it("--json：kind submission，键集合固定；target review；evidence 是 {kind, value}；card 与 show 同形，状态是 review", async () => {
+  it("--json：kind submission，键集合固定；target review；evidence 是 {kind, value}；card 落在 claimed+code_complete，phase=review", async () => {
     const { repo, head } = await repoWithCommit();
     const { displayId } = await createCard(repo);
     const result = await runJson(
@@ -373,17 +360,40 @@ describe("submit：结果与 core 拒绝", () => {
     for (const entry of result.evidence) expect(Object.keys(entry).toSorted()).toEqual(["kind", "value"]);
     const shown = (await runJson(bundle, ["show", displayId], { cwd: repo })).card;
     expect(Object.keys(result.card).toSorted()).toEqual(Object.keys(shown).toSorted());
-    expect(result.card).toMatchObject({ displayId, status: "review", phase: "review", revision: 2 });
+    expect(result.card).toMatchObject({ displayId, status: "claimed", phase: "review", revision: 2 });
     expect(result.card).toEqual(shown);
   });
 
-  it("文本输出：review 项目说明已提交等人批准，证据条数对", async () => {
+  it("文本输出：说明已提交待验收，包含 status 与证据条数", async () => {
     const { repo } = await repoWithCommit();
     const { displayId } = await createCard(repo);
     const run = await runCliProcess(bundle, ["submit", displayId, "--evidence", "HEAD", "--evidence", "./README.md"], { cwd: repo });
     expect(run.code).toBe(0);
     expect(run.stderr).toBe("");
-    expect(run.stdout).toBe(`Submitted ${displayId} for review with 2 piece(s) of evidence; a human approves it on the board.\n`);
+    expect(run.stdout).toBe(
+      `Submitted ${displayId} for review (status: claimed) with 2 piece(s) of evidence; a human approves it on the board.\n`,
+    );
+  });
+
+  it("submit 后 list 文本对齐 15 字符状态列并标出 (review)，--status review / running 均可筛选", async () => {
+    const { repo } = await repoWithCommit();
+    const submitted = await createCard(repo, "Submitted item");
+    const open = await createCard(repo, "Open item");
+    await runJson(bundle, ["submit", submitted.displayId, "--evidence", "HEAD"], { cwd: repo });
+
+    const listedText = await runCliProcess(bundle, ["list"], { cwd: repo });
+    expect(listedText.code).toBe(0);
+    expect(listedText.stdout).toMatch(
+      new RegExp(`^${submitted.displayId} {2}${"claimed".padEnd(15)} normal {2}default {2}Submitted item {2}\\(review\\)$`, "m"),
+    );
+    expect(listedText.stdout).toMatch(
+      new RegExp(`^${open.displayId} {2}ready-for-agent normal {2}default {2}Open item$`, "m"),
+    );
+
+    const byReview = await runJson(bundle, ["list", "--status", "review"], { cwd: repo });
+    expect(byReview.cards.map((card: any) => card.id)).toEqual([submitted.id]);
+    const byRunning = await runJson(bundle, ["list", "--status", "running"], { cwd: repo });
+    expect(byRunning.cards.map((card: any) => card.id)).toEqual([submitted.id]);
   });
 
   it("按 uuid、uuid 前缀、card-N 都能定位卡", async () => {
@@ -426,7 +436,7 @@ describe("submit：结果与 core 拒绝", () => {
     const other = await createCard(repo, "other");
     await expectError(["submit", other.displayId, "--evidence", "HEAD", "--summary", "a", "--summary-file", "-"], repo, "INVALID_ARGUMENT", "b");
     await expectError(["submit", other.displayId, "--evidence", "HEAD", "--summary", "x".repeat(2001)], repo, "REJECTED");
-    expect(await statusOf(repo, other.displayId)).toBe("todo");
+    expect(await statusOf(repo, other.displayId)).toBe("ready-for-agent");
   });
 
   it("卡不存在 → NOT_FOUND；已完成 / 已取消的卡 → REJECTED；有未答问题的卡 → REJECTED（回答前不能交）", async () => {
@@ -442,57 +452,30 @@ describe("submit：结果与 core 拒绝", () => {
     await runJson(bundle, ["ask", asked.displayId, "Keep", "the", "old", "route?"], { cwd: repo });
     const blocked = await expectError(["submit", asked.displayId, "--evidence", "HEAD"], repo, "REJECTED");
     expect(blocked.message).toContain("unanswered questions");
-    expect(await statusOf(repo, asked.displayId)).toBe("todo");
+    expect(await statusOf(repo, asked.displayId)).toBe("ready-for-agent");
   });
 });
 
-describe("submit：没有 review role 的项目直接完成", () => {
-  async function repoWithoutReviewRole(): Promise<{ repo: string; head: string }> {
-    const fixture = await repoWithCommit();
-    // review 状态还在，只是不再是 review 角色
-    await runJson(bundle, ["statuses", "edit", "review", "--role", "none"], { cwd: fixture.repo });
-    return fixture;
-  }
-
-  it("target done：卡进完成类状态，phase done，文本输出说明没有 review 状态", async () => {
-    const { repo, head } = await repoWithoutReviewRole();
-    const first = await createCard(repo);
-    const result = await runJson(bundle, ["submit", first.displayId, "--evidence", "HEAD", "--summary", "shipped it"], { cwd: repo });
-    expect(result).toMatchObject({ kind: "submission", target: "done", evidence: [{ kind: "commit", value: head }] });
-    expect(result.card).toMatchObject({ status: "done", phase: "done" });
-    expect(cardRecord(repo, first.id).metadata!.comments!.map((entry) => entry.body)).toEqual(["shipped it"]);
-
-    const second = await createCard(repo, "second");
-    const text = await runCliProcess(bundle, ["submit", second.displayId, "--evidence", "HEAD"], { cwd: repo });
-    expect(text.code).toBe(0);
-    expect(text.stdout).toBe(`Completed ${second.displayId} with 1 piece(s) of evidence (this project has no review status).\n`);
-  });
-
-  it("完成后再 submit → REJECTED；摘掉 role 后 update --status review 不再被门控（它只是个普通进行中状态）", async () => {
-    const { repo } = await repoWithoutReviewRole();
+describe("submit：重复提交与在 git worktree 里", () => {
+  it("submitted 进 claimed+code_complete 后可再 submit 补充证据；resolved 后再 submit → REJECTED", async () => {
+    const { repo } = await repoWithCommit();
     const first = await createCard(repo);
     await runJson(bundle, ["submit", first.displayId, "--evidence", "HEAD"], { cwd: repo });
+    const second = await runJson(bundle, ["submit", first.displayId, "--evidence", "./README.md"], { cwd: repo });
+    expect(second.card).toMatchObject({ status: "claimed", phase: "review" });
+
+    // 模拟人工在看板移入 resolved 后不能再 submit
+    const { createTaskfoldFileStores } = await import("@taskfold/core/file-store.js");
+    const { TaskfoldProjectStore } = await import("@taskfold/core/store-projects.js");
+    const stores = createTaskfoldFileStores({ dataDir: path.join(repo, ".taskfold") });
+    try {
+      await new TaskfoldProjectStore(stores.cards, stores).move(first.id, "resolved", undefined);
+    } finally {
+      stores.close();
+    }
     const error = await expectError(["submit", first.displayId, "--evidence", "HEAD"], repo, "REJECTED");
     expect(error.message).toContain("already done or cancelled");
-
-    const second = await createCard(repo, "second");
-    expect((await runJson(bundle, ["update", second.displayId, "--status", "review"], { cwd: repo })).card.status).toBe("review");
-    // 完成类状态仍然被门控
-    await expectError(["update", second.displayId, "--status", "done"], repo, "REJECTED");
   });
-
-  it("review role 搬到自定义状态 qa：submit 进 qa，target review", async () => {
-    const { repo } = await repoWithCommit();
-    await runJson(bundle, ["statuses", "edit", "review", "--role", "none"], { cwd: repo });
-    await runJson(bundle, ["statuses", "add", "qa", "--category", "started", "--role", "review"], { cwd: repo });
-    const { displayId } = await createCard(repo);
-    const result = await runJson(bundle, ["submit", displayId, "--evidence", "HEAD"], { cwd: repo });
-    expect(result).toMatchObject({ target: "review" });
-    expect(result.card).toMatchObject({ status: "qa", phase: "review" });
-  });
-});
-
-describe("submit：在 git worktree 里", () => {
   async function mainWithWorktree(): Promise<{ main: string; worktree: string }> {
     const { repo: main } = await repoWithCommit();
     const worktree = path.join(makeTempDir("taskfold-submit-wt-"), "wt");
@@ -522,7 +505,9 @@ describe("submit：在 git worktree 里", () => {
       { kind: "path", path: "./some/file" },
       { kind: "commit", sha: featureHead },
     ]);
-    expect((await runJson(bundle, ["show", displayId], { cwd: main })).card.status).toBe("review");
+    const reloaded = (await runJson(bundle, ["show", displayId], { cwd: main })).card;
+    expect(reloaded.status).toBe("claimed");
+    expect(reloaded.phase).toBe("review");
   });
 
   it("worktree 根目录下写 ./some/file 同样记成 ./some/file；只存在于主 checkout 的文件不算 worktree 里的证据", async () => {

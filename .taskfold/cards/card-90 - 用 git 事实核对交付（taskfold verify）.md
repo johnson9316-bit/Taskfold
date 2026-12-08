@@ -1,7 +1,7 @@
 ---
 id: CARD-90
 title: 用 git 事实核对交付（taskfold verify）
-status: review
+status: claimed
 assignee: []
 created_date: '2026-10-22 06:07'
 updated_date: '2026-12-05 10:36'
@@ -27,6 +27,11 @@ ordinal: 5000
   "position": 5000,
   "createdAt": 1792649230413,
   "notes": "来源：需求/12「2026-10-22 增补：创意调研」第 5 条（workglance、yuiboard「Evidence over claims」、epic-board refresh）。\n\n## 背景\n卡片标了完成，不代表活真的交付了：commit 可能还没进 main，分支可能没推送，PR / CI 可能没过。现在 Taskfold 只有卡片里的 delivery records，靠 agent 自述。\n\n## 做法候选\n- core 读时派生，不落盘：按卡片关联的 commit / 分支，用 git（和可选的 `gh`）判断是否已进主分支、领先 / 落后、未推送、PR 与 CI 状态。\n- CLI：`taskfold verify [card]`，列出「标了完成但 commit 没进 main」的卡。\n- VS Code / OpenClaw：卡片上显示交付徽标。\n- 需要先确定卡片与 commit 的关联方式（commit message 带卡号，或 delivery records）。\n\n## 验收\n- 构造一张完成卡、其 commit 只在未合并分支上，`verify` 给出警告。\n- 没装 `gh` 时降级为只看 git，不报错。",
+  "delivery": {
+    "implementationState": "code_complete",
+    "verificationState": "human_required",
+    "updatedAt": 1796638409227
+  },
   "sourceReferences": [
     {
       "id": "021eac28-fa30-4064-9a29-c59490e4fdad",

@@ -185,8 +185,8 @@ describe("taskfold brief：90 张卡", () => {
     for (const card of result.sections.blocked.cards) {
       expect(card.detail).toMatch(/^reason \d+$/);
     }
-    // 阻塞的卡留在 todo 状态，阶段是 blocked，只进 blocked 段
-    expect(result.sections.blocked.cards.every((card) => card.phase === "blocked" && card.status === "todo")).toBe(true);
+    // 阻塞的卡留在 ready-for-agent 状态，阶段是 blocked，只进 blocked 段
+    expect(result.sections.blocked.cards.every((card) => card.phase === "blocked" && card.status === "ready-for-agent")).toBe(true);
     expect(titles(result.sections.next).every((title) => title.startsWith("todo-"))).toBe(true);
   }, 30_000);
 });

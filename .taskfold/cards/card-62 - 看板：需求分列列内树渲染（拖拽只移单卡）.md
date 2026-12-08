@@ -1,7 +1,7 @@
 ---
 id: CARD-62
 title: 看板：需求分列列内树渲染（拖拽只移单卡）
-status: done
+status: resolved
 assignee: []
 created_date: '2026-10-14 10:38'
 updated_date: '2026-10-15 02:03'

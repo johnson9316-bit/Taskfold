@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TaskfoldCard, TaskfoldStatusDefinition } from "@taskfold/core/contract/index.js";
+import { MATTPOCOCK_STATUS_IDS } from "@taskfold/core/status-registry.js";
 import {
   boardStatusColumns,
   cardMark,
@@ -13,78 +14,102 @@ import {
 
 const NOW = 1_800_000_000_000;
 const dictionary: Record<string, string> = {
-  "taskfoldProject.statusDefault.todo": "待办",
+  "taskfoldProject.statusDefault.ready-for-agent": "待代理",
+  "taskfoldProject.statusDefault.claimed": "已认领",
+  "taskfoldProject.statusDefault.resolved": "已完成",
   "taskfoldProject.statusDefault.running": "进行中",
-  "taskfoldProject.statusDefault.done": "已完成",
 };
 const translate = (key: string) => dictionary[key] ?? key;
-const custom: TaskfoldStatusDefinition[] = [
+const ignoredCustom: TaskfoldStatusDefinition[] = [
   { id: "next", name: "排队", category: "unstarted", default: true },
   { id: "dev", category: "started" },
-  { id: "qa", name: "测试中", category: "started", role: "review" },
-  { id: "shipped", category: "completed" },
-  { id: "dropped", category: "cancelled" },
 ];
 function card(status: string, metadata: TaskfoldCard["metadata"] = {}): TaskfoldCard {
-  return { id: status, title: status, status, priority: "normal", labels: [], position: 1, createdAt: 1, updatedAt: 1, revision: 1, metadata };
+  return {
+    id: status,
+    title: status,
+    status,
+    priority: "normal",
+    labels: [],
+    position: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    revision: 1,
+    metadata,
+  };
 }
 
-describe("前端状态辅助", () => {
-  it("没有状态定义（旧后端 / 空列表）用未配置默认集；有定义就按定义", () => {
-    expect(statusRegistryOf(undefined).has("todo")).toBe(true);
-    expect(statusRegistryOf({ statuses: [] }).has("todo")).toBe(true);
-    const registry = statusRegistryOf({ statuses: custom });
-    expect(registry.ids).toEqual(["next", "dev", "qa", "shipped", "dropped"]);
-    // 同一份定义复用同一个注册表（按引用缓存）
-    const statuses = [...custom];
-    expect(statusRegistryOf({ statuses })).toBe(statusRegistryOf({ statuses }));
+describe("前端状态辅助（统一 7 态）", () => {
+  it("无论传入何种 statuses 定义，一律返回统一 7 态注册表并按同一实例缓存", () => {
+    expect(statusRegistryOf(undefined).ids).toEqual([...MATTPOCOCK_STATUS_IDS]);
+    expect(statusRegistryOf({ statuses: [] }).ids).toEqual([...MATTPOCOCK_STATUS_IDS]);
+    expect(statusRegistryOf({ statuses: ignoredCustom }).ids).toEqual([...MATTPOCOCK_STATUS_IDS]);
+    expect(statusRegistryOf(undefined)).toBe(statusRegistryOf({ statuses: ignoredCustom }));
   });
 
-  it("显示名：项目自己的名字 > 内置译名 > id", () => {
-    const registry = statusRegistryOf({ statuses: custom });
-    expect(statusLabel("next", registry, translate)).toBe("排队");
-    expect(statusLabel("dev", registry, translate)).toBe("dev");
-    expect(statusLabel("qa", registry, translate)).toBe("测试中");
-    const defaults = statusRegistryOf(undefined);
-    expect(statusLabel("running", defaults, translate)).toBe("进行中");
-    expect(statusLabel("whatever", defaults, translate)).toBe("whatever");
-  });
-
-  it("旧卡上已退役的 ready / scheduled / blocked 落在迁移后的归宿列，不会凭空消失", () => {
+  it("显示名：内置译名 > 状态自定义 name > id", () => {
     const registry = statusRegistryOf(undefined);
-    expect(displayStatusId(card("ready"), registry)).toBe("todo");
-    expect(displayStatusId(card("scheduled"), registry)).toBe("todo");
-    expect(displayStatusId(card("blocked"), registry)).toBe("running");
-    expect(displayStatusId(card("running"), registry)).toBe("running");
+    expect(statusLabel("ready-for-agent", registry, translate)).toBe("待代理");
+    expect(statusLabel("claimed", registry, translate)).toBe("已认领");
+    expect(statusLabel("resolved", registry, translate)).toBe("已完成");
+    expect(statusLabel("running", registry, translate)).toBe("进行中");
+    expect(statusLabel("whatever", registry, translate)).toBe("whatever");
   });
 
-  it("状态视图的列：项目状态按顺序，外加卡片上出现的、不在状态集里的 id", () => {
-    const registry = statusRegistryOf({ statuses: custom });
-    const columns = boardStatusColumns(registry, [card("dev"), card("mystery"), card("mystery")]);
-    expect(columns.map((column) => column.id)).toEqual(["next", "dev", "qa", "shipped", "dropped", "mystery"]);
+  it("旧卡上已退役与历史状态名落在 7 态归宿列，不会产生多余列", () => {
+    const registry = statusRegistryOf(undefined);
+    expect(displayStatusId(card("backlog"), registry)).toBe("needs-triage");
+    expect(displayStatusId(card("triage"), registry)).toBe("needs-triage");
+    expect(displayStatusId(card("todo"), registry)).toBe("ready-for-agent");
+    expect(displayStatusId(card("ready"), registry)).toBe("ready-for-agent");
+    expect(displayStatusId(card("scheduled"), registry)).toBe("ready-for-agent");
+    expect(displayStatusId(card("running"), registry)).toBe("claimed");
+    expect(displayStatusId(card("review"), registry)).toBe("claimed");
+    expect(displayStatusId(card("blocked"), registry)).toBe("claimed");
+    expect(displayStatusId(card("done"), registry)).toBe("resolved");
+    expect(displayStatusId(card("cancelled"), registry)).toBe("wontfix");
+  });
+
+  it("状态视图固定展示 7 列，未知 orphan id 才额外追加", () => {
+    const registry = statusRegistryOf(undefined);
+    const columns = boardStatusColumns(registry, [card("claimed"), card("todo"), card("mystery"), card("mystery")]);
+    expect(columns.map((column) => column.id)).toEqual([...MATTPOCOCK_STATUS_IDS, "mystery"]);
     expect(columns.at(-1)).toMatchObject({ id: "mystery", orphan: true });
-    expect(columns[0]!.definition?.name).toBe("排队");
+    expect(columns.slice(0, 7).every((column) => !column.orphan)).toBe(true);
   });
 
   it("已完成与已取消都置灰；勾选框只对已完成打勾", () => {
-    const registry = statusRegistryOf({ statuses: custom });
-    expect(isFinishedCard(card("shipped"), registry)).toBe(true);
-    expect(isFinishedCard(card("dropped"), registry)).toBe(true);
-    expect(isFinishedCard(card("dev"), registry)).toBe(false);
-    expect(isCompletedCard(card("dropped"), registry)).toBe(false);
-    expect(isCompletedCard(card("shipped"), registry)).toBe(true);
-    expect(checkedStatusFor(registry, true)).toBe("shipped");
-    expect(checkedStatusFor(registry, false)).toBe("next");
+    const registry = statusRegistryOf(undefined);
+    expect(isFinishedCard(card("resolved"), registry)).toBe(true);
+    expect(isFinishedCard(card("wontfix"), registry)).toBe(true);
+    expect(isFinishedCard(card("done"), registry)).toBe(true);
+    expect(isFinishedCard(card("cancelled"), registry)).toBe(true);
+    expect(isFinishedCard(card("claimed"), registry)).toBe(false);
+    expect(isCompletedCard(card("wontfix"), registry)).toBe(false);
+    expect(isCompletedCard(card("resolved"), registry)).toBe(true);
+    expect(isCompletedCard(card("done"), registry)).toBe(true);
+    expect(checkedStatusFor(registry, true)).toBe("resolved");
+    expect(checkedStatusFor(registry, false)).toBe("ready-for-agent");
   });
 
-  it("卡片标记：阻塞 / 已派发 / 定时未到；普通卡没有标记", () => {
-    const registry = statusRegistryOf({ statuses: custom });
-    expect(cardMark(card("dev", { blocked: { at: NOW } }), registry, NOW)).toBe("blocked");
-    expect(cardMark(card("next", { dispatchReady: true }), registry, NOW)).toBe("ready");
-    expect(cardMark(card("next", { automation: { scheduledAt: NOW + 1000 } }), registry, NOW)).toBe("scheduled");
-    expect(cardMark(card("dev"), registry, NOW)).toBeUndefined();
-    expect(cardMark(card("shipped", { blocked: { at: NOW } }), registry, NOW)).toBeUndefined();
+  it("卡片标记：阻塞 / 已派发 / 定时未到 / 待评审；普通卡没有标记", () => {
+    const registry = statusRegistryOf(undefined);
+    expect(cardMark(card("claimed", { blocked: { at: NOW } }), registry, NOW)).toBe("blocked");
+    expect(cardMark(card("ready-for-agent", { dispatchReady: true }), registry, NOW)).toBe("ready");
+    expect(cardMark(card("ready-for-agent", { automation: { scheduledAt: NOW + 1000 } }), registry, NOW)).toBe("scheduled");
+    expect(cardMark(card("claimed"), registry, NOW)).toBeUndefined();
+    expect(
+      cardMark(
+        {
+          ...card("claimed"),
+          delivery: { implementationState: "code_complete", updatedAt: 1 },
+        },
+        registry,
+        NOW,
+      ),
+    ).toBe("review");
+    expect(cardMark(card("resolved", { blocked: { at: NOW } }), registry, NOW)).toBeUndefined();
     // 旧的 ready 状态（磁盘上还没迁移）也认
-    expect(cardMark(card("ready"), statusRegistryOf(undefined), NOW)).toBe("ready");
+    expect(cardMark(card("ready"), registry, NOW)).toBe("ready");
   });
 });

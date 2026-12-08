@@ -198,6 +198,29 @@ describe("AntigravityProjectRegistry", () => {
     expect(fs.existsSync(path.join(bareDir, ".taskfold", "config.yml"))).toBe(true);
   });
 
+  it("derives unique project keys automatically when id is omitted for both new and existing projects", async () => {
+    const bareDir = makeTempGitRepo();
+    const { pluginDataDir, registry } = makeRegistry();
+
+    // 即使 standalone/ 下存在未登记的残留目录，自动分配也能避开它
+    fs.mkdirSync(path.join(pluginDataDir, "standalone", "project"), { recursive: true });
+
+    const soloA = await registry.createProject({ name: "测试项目", projectMode: "new" });
+    const soloB = await registry.createProject({ name: "Alpha Board", projectMode: "new" });
+    const soloC = await registry.createProject({ name: "Alpha Board", projectMode: "new" });
+    const repoProj = await registry.createProject({
+      name: "仓库中文名",
+      projectMode: "existing",
+      workspacePath: bareDir,
+    });
+
+    expect(soloA.board.id).toBe("project-2");
+    expect(soloB.board.id).toBe("alpha-board");
+    expect(soloC.board.id).toBe("alpha-board-2");
+    expect(repoProj.board.id).toBe(path.basename(bareDir).toLowerCase());
+    expect(fs.existsSync(path.join(bareDir, ".taskfold", "config.yml"))).toBe(true);
+  });
+
   it("enforces standalone project boundaries (rejects type:'path' docs and returns not-a-repository for delivery.verify)", async () => {
     const { pluginDataDir, registry } = makeRegistry();
     const created = await registry.createProject({

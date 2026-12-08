@@ -5,15 +5,15 @@ import { buildMindTree, MIND_GROUP_CAP, resolveMindCreate, type MindTreeOptions 
 
 const filter: GraphFilter = { query: "", milestoneId: "", status: "", tag: "", relation: "all", focusCardId: "" };
 const labels = { requirements: "Requirements", noMilestone: "Unassigned", status: (value: string) => value };
-const options: MindTreeOptions = { expandedMore: new Set<string>(), toggled: new Set<string>(), isDone: (status: string) => status === "done", moreLabel: (count: number) => `+${count}` };
+const options: MindTreeOptions = { expandedMore: new Set<string>(), toggled: new Set<string>(), isDone: (status: string) => status === "resolved", moreLabel: (count: number) => `+${count}` };
 function card(id: string, extra: Partial<TaskfoldCard> = {}): TaskfoldCard {
-  return { id, title: id, status: "todo", priority: "normal", labels: [], position: 1, createdAt: 1, updatedAt: 1, revision: 1, ...extra };
+  return { id, title: id, status: "ready-for-agent", priority: "normal", labels: [], position: 1, createdAt: 1, updatedAt: 1, revision: 1, ...extra };
 }
 function project(cards: TaskfoldCard[]): TaskfoldProjectView {
   return {
     board: { id: "project", name: "Project", position: 1, createdAt: 1, updatedAt: 1, boardView: { views: [{ id: "view-1", groupBy: "milestone", sortBy: "manual", sortDirection: "asc" }], activeViewId: "view-1" } },
     milestones: [{ id: "m1", title: "M1", position: 1, createdAt: 1, updatedAt: 1 }],
-    cards, statuses: [], statusesConfigured: false,
+    cards, statuses: [],
   } as unknown as TaskfoldProjectView;
 }
 const tree = (cards: TaskfoldCard[], overrides: Partial<MindTreeOptions> = {}) =>
@@ -43,7 +43,7 @@ describe("mind tree", () => {
 
   it("folds a requirement by default, reports progress, and lets the user flip the default", () => {
     const requirement = card("req", { kind: "requirement", milestoneId: "m1" });
-    const cards = [requirement, card("a", { milestoneId: "m1", status: "done", metadata: under("req") }), card("b", { milestoneId: "m1", metadata: under("req") })];
+    const cards = [requirement, card("a", { milestoneId: "m1", status: "resolved", metadata: under("req") }), card("b", { milestoneId: "m1", metadata: under("req") })];
     const result = tree(cards);
     const node = result.nodes.find((entry) => entry.id === "req")!;
     expect(node.collapsed).toBe(true);

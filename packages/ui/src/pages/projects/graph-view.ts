@@ -1,7 +1,7 @@
 import { html, nothing } from "lit";
 import type { TaskfoldStatus } from "@taskfold/core/contract/index.js";
 import { t } from "../../i18n/index.ts";
-import { statusLabel, statusRegistryOf } from "../../lib/statuses.ts";
+import { displayStatusId, statusLabel, statusRegistryOf } from "../../lib/statuses.ts";
 import type { TaskfoldGraphCanvas } from "./graph-canvas.ts";
 import { resolveMindCreate } from "./graph-mind-tree.ts";
 import { buildGraphModel, resolveGraphDrop, type GraphFilter, type GraphRelation } from "./graph-model.ts";
@@ -62,10 +62,38 @@ export function renderGraph(controller: TaskfoldProjectViewController) {
   };
   return html`
     <section class="taskfold-project__graph">
-      <div class="taskfold-project__section-heading">
-        <div>
-          <h1>${t("taskfoldProject.graph")}</h1>
-          <p>${project.board.currentObjective || project.board.description || project.board.id}</p>
+      <div class="taskfold-project__graph-controls">
+        <div class="taskfold-project__graph-filters">
+          <input type="search" aria-label=${t("taskfoldProject.graphSearch")} placeholder=${t("taskfoldProject.graphSearch")}
+            .value=${filter.query} @input=${(event: Event) => { filter.query = (event.currentTarget as HTMLInputElement).value; controller.requestUpdate(); }} />
+          <select aria-label=${t("taskfoldProject.graphMilestone")}
+            @change=${(event: Event) => { filter.milestoneId = (event.currentTarget as HTMLSelectElement).value; controller.requestUpdate(); }}>
+            <option value="" ?selected=${!filter.milestoneId}>${t("taskfoldProject.graphAllMilestones")}</option>
+            ${project.milestones.map((milestone) => html`<option value=${milestone.id} ?selected=${filter.milestoneId === milestone.id}>${milestone.title}</option>`)}
+          </select>
+          <select aria-label=${t("taskfoldProject.graphStatus")}
+            @change=${(event: Event) => { filter.status = (event.currentTarget as HTMLSelectElement).value; controller.requestUpdate(); }}>
+            <option value="" ?selected=${!filter.status}>${t("taskfoldProject.graphAllStatuses")}</option>
+            ${statusRegistryOf(project).ids.map((status) => html`<option value=${status} ?selected=${filter.status === status}>${statusLabel(status, statusRegistryOf(project), t)}</option>`)}
+          </select>
+          <select aria-label=${t("taskfoldProject.graphTag")}
+            @change=${(event: Event) => { filter.tag = (event.currentTarget as HTMLSelectElement).value; controller.requestUpdate(); }}>
+            <option value="" ?selected=${!filter.tag}>${t("taskfoldProject.graphAllTags")}</option>
+            ${tags.map((tag) => html`<option value=${tag} ?selected=${filter.tag === tag}>${tag}</option>`)}
+          </select>
+          ${state.graphMode === "flow" ? html`
+            <select aria-label=${t("taskfoldProject.graphRelation")}
+              @change=${(event: Event) => { filter.relation = (event.currentTarget as HTMLSelectElement).value as GraphFilter["relation"]; controller.requestUpdate(); }}>
+              <option value="all" ?selected=${filter.relation === "all"}>${t("taskfoldProject.graphAllRelations")}</option>
+              ${(["contains", ...relationTypes] as GraphRelation[]).map((relation) => html`
+                <option value=${relation} ?selected=${filter.relation === relation}>${t(`taskfoldProject.graphRelation_${relation}`)}</option>`)}
+            </select>` : nothing}
+          <select aria-label=${t("taskfoldProject.graphFocus")}
+            @change=${(event: Event) => { filter.focusCardId = (event.currentTarget as HTMLSelectElement).value; controller.requestUpdate(); }}>
+            <option value="" ?selected=${!filter.focusCardId}>${t("taskfoldProject.graphAllCards")}</option>
+            ${project.cards.filter((card) => !isArchivedCard(card)).map((card) => html`
+              <option value=${card.id} ?selected=${filter.focusCardId === card.id}>${card.title}</option>`)}
+          </select>
         </div>
         <div class="taskfold-project__heading-actions">
           <div class="taskfold-project__graph-mode" role="group" aria-label=${t("taskfoldProject.graphMode")}>
@@ -87,38 +115,6 @@ export function renderGraph(controller: TaskfoldProjectViewController) {
           <button class="taskfold-project__icon-button" type="button" title=${t("taskfoldProject.zoomIn")} aria-label=${t("taskfoldProject.zoomIn")}
             @click=${(event: Event) => canvas(event)?.zoomBy(1.25)}>+</button>
         </div>
-      </div>
-      <div class="taskfold-project__graph-filters">
-        <input type="search" aria-label=${t("taskfoldProject.graphSearch")} placeholder=${t("taskfoldProject.graphSearch")}
-          .value=${filter.query} @input=${(event: Event) => { filter.query = (event.currentTarget as HTMLInputElement).value; controller.requestUpdate(); }} />
-        <select aria-label=${t("taskfoldProject.graphMilestone")}
-          @change=${(event: Event) => { filter.milestoneId = (event.currentTarget as HTMLSelectElement).value; controller.requestUpdate(); }}>
-          <option value="" ?selected=${!filter.milestoneId}>${t("taskfoldProject.graphAllMilestones")}</option>
-          ${project.milestones.map((milestone) => html`<option value=${milestone.id} ?selected=${filter.milestoneId === milestone.id}>${milestone.title}</option>`)}
-        </select>
-        <select aria-label=${t("taskfoldProject.graphStatus")}
-          @change=${(event: Event) => { filter.status = (event.currentTarget as HTMLSelectElement).value; controller.requestUpdate(); }}>
-          <option value="" ?selected=${!filter.status}>${t("taskfoldProject.graphAllStatuses")}</option>
-          ${statusRegistryOf(project).ids.map((status) => html`<option value=${status} ?selected=${filter.status === status}>${statusLabel(status, statusRegistryOf(project), t)}</option>`)}
-        </select>
-        <select aria-label=${t("taskfoldProject.graphTag")}
-          @change=${(event: Event) => { filter.tag = (event.currentTarget as HTMLSelectElement).value; controller.requestUpdate(); }}>
-          <option value="" ?selected=${!filter.tag}>${t("taskfoldProject.graphAllTags")}</option>
-          ${tags.map((tag) => html`<option value=${tag} ?selected=${filter.tag === tag}>${tag}</option>`)}
-        </select>
-        ${state.graphMode === "flow" ? html`
-          <select aria-label=${t("taskfoldProject.graphRelation")}
-            @change=${(event: Event) => { filter.relation = (event.currentTarget as HTMLSelectElement).value as GraphFilter["relation"]; controller.requestUpdate(); }}>
-            <option value="all" ?selected=${filter.relation === "all"}>${t("taskfoldProject.graphAllRelations")}</option>
-            ${(["contains", ...relationTypes] as GraphRelation[]).map((relation) => html`
-              <option value=${relation} ?selected=${filter.relation === relation}>${t(`taskfoldProject.graphRelation_${relation}`)}</option>`)}
-          </select>` : nothing}
-        <select aria-label=${t("taskfoldProject.graphFocus")}
-          @change=${(event: Event) => { filter.focusCardId = (event.currentTarget as HTMLSelectElement).value; controller.requestUpdate(); }}>
-          <option value="" ?selected=${!filter.focusCardId}>${t("taskfoldProject.graphAllCards")}</option>
-          ${project.cards.filter((card) => !isArchivedCard(card)).map((card) => html`
-            <option value=${card.id} ?selected=${filter.focusCardId === card.id}>${card.title}</option>`)}
-        </select>
       </div>
       ${model.truncated ? html`<div class="tf-callout">${t("taskfoldProject.graphLimitReached")}</div>` : nothing}
       ${state.graphMode === "flow" && model.nodes.length > 0 && currentEdges.length === 0
@@ -147,7 +143,7 @@ export function renderGraph(controller: TaskfoldProjectViewController) {
         ${state.graphMode === "mindmap" ? nothing : html`
         <aside class="taskfold-project__graph-inspector">
           <strong>${selected?.title ?? t("taskfoldProject.graphSelectNode")}</strong>
-          ${selectedCard ? html`<small>${statusLabel(selectedCard.status, statusRegistryOf(project), t)} · ${selectedCard.priority} · ${selected?.childCount ?? 0}</small>` : nothing}
+          ${selectedCard ? html`<small>${statusLabel(displayStatusId(selectedCard, statusRegistryOf(project)), statusRegistryOf(project), t)} · ${selectedCard.priority} · ${selected?.childCount ?? 0}</small>` : nothing}
           <div class="taskfold-project__graph-inspector-actions">
             ${selectedCard ? html`<button type="button" @click=${() => controller.openModal({ kind: "card-detail", cardId: selectedCard.id })}>${t("taskfoldProject.graphOpenCard")}</button>` : nothing}
             <button type="button" ?disabled=${!controller.connected || Boolean(project.board.archivedAt)} @click=${createAtSelection}>${t("taskfoldProject.newCard")}</button>

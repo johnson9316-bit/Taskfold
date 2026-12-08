@@ -1,7 +1,7 @@
 ---
 id: CARD-33
 title: 修复 control-ui-baseline e2e 写死项目数
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:49'
 updated_date: '2026-10-08 10:16'

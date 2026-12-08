@@ -1,7 +1,7 @@
 ---
 id: CARD-12
 title: 实现 awaiting_human、接管、恢复和复盘档案
-status: backlog
+status: needs-triage
 assignee: []
 created_date: '2026-07-29 03:46'
 updated_date: '2026-10-08 10:16'

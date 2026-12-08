@@ -182,7 +182,7 @@ export function isSafeCssColor(value: string): boolean {
   return /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$/.test(value);
 }
 
-/** 卡片上的标记：阻塞、已派发、定时未到。它们不是状态，所以不会出现在列标题里，只能在卡上看到。 */
+/** 卡片上的标记：阻塞、已派发、定时未到、待评审。它们不是状态，所以不会出现在列标题里，只能在卡上看到。 */
 export function renderCardMark(card: TaskfoldCard, mark: TaskfoldCardMark, locale?: string) {
   if (mark === "blocked") {
     const reason = card.metadata?.blocked?.reason;
@@ -192,6 +192,9 @@ export function renderCardMark(card: TaskfoldCard, mark: TaskfoldCardMark, local
     const at = card.metadata?.automation?.scheduledAt;
     const time = at ? new Date(at).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" }) : "";
     return html`<span class="taskfold-project__mark tf-mark-scheduled" title=${time}>${t("taskfoldProject.mark.scheduled", { time })}</span>`;
+  }
+  if (mark === "review") {
+    return html`<span class="taskfold-project__mark tf-mark-review" title=${t("taskfoldProject.mark.reviewHelp")}>${t("taskfoldProject.mark.review")}</span>`;
   }
   return html`<span class="taskfold-project__mark tf-mark-ready" title=${t("taskfoldProject.mark.readyHelp")}>${t("taskfoldProject.mark.ready")}</span>`;
 }

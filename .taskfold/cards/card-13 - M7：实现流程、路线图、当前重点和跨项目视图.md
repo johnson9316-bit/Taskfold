@@ -1,7 +1,7 @@
 ---
 id: CARD-13
 title: 实现流程、路线图、当前重点和跨项目视图
-status: backlog
+status: needs-triage
 assignee: []
 created_date: '2026-07-29 03:46'
 updated_date: '2026-10-14 08:41'

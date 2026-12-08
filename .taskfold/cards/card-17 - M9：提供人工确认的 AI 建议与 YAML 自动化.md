@@ -1,7 +1,7 @@
 ---
 id: CARD-17
 title: 提供人工确认的 AI 建议与 YAML 自动化
-status: backlog
+status: needs-triage
 assignee: []
 created_date: '2026-07-29 03:46'
 updated_date: '2026-10-14 08:41'

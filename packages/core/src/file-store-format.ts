@@ -29,9 +29,9 @@ export const TASKFOLD_BASE_FORMAT_VERSION = 2;
 export const TASKFOLD_CARD_IMAGES_FORMAT_VERSION = 3;
 
 /**
- * 状态模型（需求/22-状态模型）所需的格式版本：`config.yml` 里有自定义 `statuses`，卡片的状态 id
- * 随之不再限于旧的九个值，还带了阻塞 / 派发标记。旧版 core 不认这些，会写坏数据，所以首次写入
- * `statuses`（或迁移）时才惰性升到 4，在此之前其他客户端的旧版 core 照常读写。
+ * 7 态状态模型与阻塞/派发卡片标记（需求/22-状态模型）所需的格式版本：卡片状态不再限于旧的九个值，
+ * 还带了阻塞 / 派发标记。旧版 core 不认这些，会写坏数据，所以首次写入相关状态或标记时才通过
+ * `file-store.ts` 的 `upgradeFormatForStatusModelWrites` 惰性升到 4，在此之前其他客户端的旧版 core 照常读写。
  */
 export const TASKFOLD_STATUS_MODEL_FORMAT_VERSION = 4;
 

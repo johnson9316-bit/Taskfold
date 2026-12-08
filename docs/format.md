@@ -21,7 +21,7 @@ worktree is a stale snapshot.
                             the document files themselves
   attachments/<card uuid>/  images pasted into or attached to a card
   archive/                  archived cards
-  config.yml                format_version + project-defined statuses
+  config.yml                format_version
   .runtime/                 per-card runtime state, changes.log   (not in Git)
   .locks/                   cross-process lock files             (not in Git)
 ```
@@ -36,8 +36,8 @@ rebuilt as needed; deleting them loses no card content.
 Renaming the title does not rename the file. A card file has three parts:
 
 1. **Frontmatter** — a Backlog.md-compatible subset of keys, including `id`
-   (`CARD-<N>`, the display ID), `title`, `status` (an id from the project's
-   statuses, see `config.yml`), `assignee`, `created_date`, `updated_date`,
+   (`CARD-<N>`, the display ID), `title`, `status` (one of the seven fixed
+   status ids described below), `assignee`, `created_date`, `updated_date`,
    `labels`, `milestone` (milestone UUID), `priority` and `ordinal`.
 2. **Standard Markdown sections** — `## Description` and, when present,
    `## Acceptance Criteria`, `## Definition of Done`, `## Implementation Plan`,
@@ -60,9 +60,19 @@ Renaming the title does not rename the file. A card file has three parts:
    in `cards/`, and the board, list and graph hide it. The panel's Trash tab lists these
    cards; *Restore* clears the marker and *Delete permanently* removes the file.
 
-`status` values are project-defined; the engine reasons about the four fixed
-categories and about card markers, never about status names — see
-[config.yml](#configyml).
+`status` uses the uniform fixed set of seven `mattpocock/skills` statuses across
+four fixed categories (`unstarted`, `started`, `completed`, `cancelled`):
+
+- `unstarted` — `needs-triage` (`intake` role), `needs-info`,
+  `ready-for-agent` (default), `ready-for-human`
+- `started` — `claimed`
+- `completed` — `resolved`
+- `cancelled` — `wontfix`
+
+Legacy status names are accepted as read-time compatibility aliases. `blocked`
+(`metadata.blocked`), `ready` (`dispatchReady`), `scheduled` (`scheduledAt`),
+and `review` (`claimed` with `delivery.implementationState = "code_complete"`)
+are **card markers or delivery states**, not separate status columns.
 
 ## Milestone files
 
@@ -75,26 +85,13 @@ by UUID, so title changes never break associations.
 ## config.yml
 
 ```yaml
-format_version: 4
-statuses:
-  - id: todo
-    category: unstarted
-    default: true
-  - id: running
-    category: started
-  - id: done
-    category: completed
-  - id: cancelled
-    category: cancelled
-  # ... project-defined; entries may also carry role, color and a display name
+format_version: 5
 ```
 
 - `format_version` — see [Format version](#format-version).
-- `statuses` — the project's statuses. Every status has an `id` and one of four
-  fixed `category` values (`unstarted`, `started`, `completed`, `cancelled`),
-  plus optional `role` (for example the review or intake role), `default`,
-  `color` and a display `name`. Blocked, queued-for-dispatch and scheduled are
-  **marks on a card, not statuses**.
+- Any legacy `statuses` key left over in older `config.yml` files is ignored;
+  Taskfold uses the fixed seven-status model described under
+  [Card files](#card-files).
 
 ## Document library
 
@@ -122,7 +119,7 @@ are ordinary Markdown that you own.
 | 1 | initial file format (cards, milestones, documents) |
 | 2 | milestones as title-named files with UUID associations |
 | 3 | card images under `attachments/<card uuid>/` |
-| 4 | project-defined statuses (four fixed categories + card marks) |
+| 4 | status model (four fixed categories + card marks) |
 | 5 | structured questions on cards (`metadata.questions`) |
 
 ## Editing files by hand
@@ -137,8 +134,9 @@ Rules:
 - **Free to edit** — document bodies; the standard Markdown sections of card and
   milestone files (`## Description` and the other prose sections).
 - **Careful** — frontmatter values. Keep them valid; `status` must be one of the
-  project's statuses (an unknown value is flagged by the UI, not silently
-  applied). A hand edit bumps the revision, by design.
+  seven canonical statuses (or a recognized legacy alias; an unknown value is
+  flagged by the UI, not silently applied). A hand edit bumps the revision, by
+  design.
 - **Tool state, don't edit** — the `TASKFOLD` sentinel blocks, the
   `documents/*.json` registry entries, `.runtime/` and `.locks/`. Change these
   through the CLI or a host.

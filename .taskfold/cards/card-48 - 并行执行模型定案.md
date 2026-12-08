@@ -1,7 +1,7 @@
 ---
 id: CARD-48
 title: 并行执行模型定案
-status: triage
+status: needs-triage
 assignee: []
 created_date: '2026-09-28 09:51'
 updated_date: '2026-10-08 10:16'

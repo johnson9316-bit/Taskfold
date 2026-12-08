@@ -11,7 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { TaskfoldCard, TaskfoldProof, TaskfoldStatusDefinition } from "@taskfold/core/contract/index.js";
+import type { TaskfoldCard, TaskfoldProof } from "@taskfold/core/contract/index.js";
 import {
   createTaskfoldDeliveryCache,
   defaultTaskfoldGitRunner,
@@ -547,17 +547,16 @@ describe("deliveryTargetCards：要核对哪些卡", () => {
     expect(deliveryTargetCards(cards, registry).map((card) => card.displayId)).toEqual(["card-1", "card-2"]);
   });
 
-  it("按类别与 role 判断、不看状态名：自定义完成类状态与 review role 状态都算", () => {
-    const statuses: TaskfoldStatusDefinition[] = [
-      { id: "todo", category: "unstarted", default: true },
-      { id: "doing", category: "started" },
-      { id: "qa", category: "started", role: "review" },
-      { id: "shipped", category: "completed" },
-      { id: "dropped", category: "cancelled" },
+  it("包含 claimed+code_complete 与 resolved（及历史别名 review/done），排除其它未完成或取消状态", () => {
+    const registry = resolveStatusRegistry(undefined);
+    const cards = [
+      makeCard(1, { status: "ready-for-agent" }),
+      makeCard(2, { status: "claimed" }),
+      makeCard(3, { status: "claimed", delivery: { implementationState: "code_complete", updatedAt: 1000 } }),
+      makeCard(4, { status: "resolved" }),
+      makeCard(5, { status: "wontfix" }),
     ];
-    const registry = resolveStatusRegistry(statuses);
-    const cards = ["todo", "doing", "qa", "shipped", "dropped"].map((status, index) => makeCard(index + 1, { status }));
-    expect(deliveryTargetCards(cards, registry).map((card) => card.status)).toEqual(["qa", "shipped"]);
+    expect(deliveryTargetCards(cards, registry).map((card) => card.displayId)).toEqual(["card-3", "card-4"]);
   });
 });
 

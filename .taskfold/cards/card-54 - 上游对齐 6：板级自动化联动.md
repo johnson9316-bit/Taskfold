@@ -1,7 +1,7 @@
 ---
 id: CARD-54
 title: 上游对齐 6：板级自动化联动
-status: cancelled
+status: wontfix
 assignee: []
 created_date: '2026-10-08 09:34'
 updated_date: '2026-10-22 03:28'

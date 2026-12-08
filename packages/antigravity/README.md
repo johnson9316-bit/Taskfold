@@ -14,3 +14,13 @@ npm run typecheck:antigravity
 npm run build:antigravity
 npm run install:antigravity
 ```
+
+## Shared CLI MCP Server (`taskfold mcp`)
+
+`@taskfold/cli` embeds `createTaskfoldMcpServer` directly so Claude Code, Codex, VS Code, Antigravity, and DeepSeek Harness (`dsh`) can all share the same stdio MCP server and `app.html` MCP App UI:
+
+```bash
+npm run build
+node packages/cli/dist/taskfold.js mcp install --client all --scope project
+node packages/cli/dist/taskfold.js mcp serve
+```

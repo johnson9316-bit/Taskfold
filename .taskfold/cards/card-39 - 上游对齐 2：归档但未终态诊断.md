@@ -1,7 +1,7 @@
 ---
 id: CARD-39
 title: 归档但未终态诊断
-status: done
+status: resolved
 assignee: []
 created_date: '2026-09-28 09:51'
 updated_date: '2026-10-08 10:16'

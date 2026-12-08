@@ -1,15 +1,24 @@
-// AI 指引与 Claude Code hook 命令：instructions、hooks（install/uninstall/status）、hook（隐藏回调）、guidelines。
+// AI 指引与 Claude Code / Codex hook 命令：instructions、hooks（install/uninstall/status）、hook（隐藏回调）、guidelines。
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import type { Command } from "commander";
+import { InvalidArgumentError, type Command } from "commander";
 import { buildTaskfoldBrief } from "@taskfold/core/board-brief.js";
 import { renderBriefLines } from "../brief.js";
 import { readCardDisplayIds } from "../cards.js";
 import { TaskfoldCliError, TaskfoldCliExit } from "../errors.js";
-import { DEFAULT_GUIDELINE_FILES, renderInstructions, writeGuidelines } from "../guidelines.js";
+import {
+  DEFAULT_GUIDELINE_FILES,
+  GUIDELINE_TARGETS,
+  renderInstructions,
+  resolveGuidelineTargetFiles,
+  writeGuidelines,
+  type GuidelineTarget,
+} from "../guidelines.js";
 import {
   checkTaskfoldWrite,
+  extractPreToolUsePaths,
+  HOOK_TARGETS,
   installedTaskfoldHooks,
   mergeTaskfoldHooks,
   readSessionRecord,
@@ -19,6 +28,7 @@ import {
   TASKFOLD_HOOK_EVENTS,
   taskfoldHookCommands,
   taskfoldOnPath,
+  type HookTarget,
 } from "../hooks.js";
 import type { CliOutput } from "../output.js";
 import { findTaskfoldDataDir, gitTopLevel, openTaskfoldProject, resolveTaskfoldWorkspaceDirs } from "../project.js";
@@ -40,17 +50,43 @@ export function registerHooksCommands(program: Command, run: RunCliOptions, out:
       run.stdout.write(text);
     });
 
-  // Claude Code hook（card-86）：`hooks` 装 / 卸 / 查，`hook <事件>` 是 Claude Code 回调的入口。
+  // Claude Code / Codex hook（card-86）：`hooks` 装 / 卸 / 查，`hook <事件>` 是宿主回调的入口。
 
-  const claudeSettingsPath = (): string => {
+  type HookTargetOption = HookTarget | "all";
+  type GuidelineTargetOption = GuidelineTarget | "all";
+
+  const HOOK_TARGET_OPTIONS = [...HOOK_TARGETS, "all"] as const;
+  const GUIDELINE_TARGET_OPTIONS = [...GUIDELINE_TARGETS, "all"] as const;
+
+  const parseHookTarget = (value: string): HookTargetOption => {
+    if (!(HOOK_TARGET_OPTIONS as readonly string[]).includes(value)) {
+      throw new InvalidArgumentError(`target must be one of: ${HOOK_TARGET_OPTIONS.join(", ")}.`);
+    }
+    return value as HookTargetOption;
+  };
+
+  const parseGuidelineTarget = (value: string): GuidelineTargetOption => {
+    if (!(GUIDELINE_TARGET_OPTIONS as readonly string[]).includes(value)) {
+      throw new InvalidArgumentError(`target must be one of: ${GUIDELINE_TARGET_OPTIONS.join(", ")}.`);
+    }
+    return value as GuidelineTargetOption;
+  };
+
+  const resolveHookTargets = (target: HookTargetOption): HookTarget[] =>
+    target === "all" ? [...HOOK_TARGETS] : [target];
+
+  const hookSettingsPath = (target: HookTarget): string => {
     const dataDir = findTaskfoldDataDir(run.cwd);
     if (!dataDir) {
       throw new TaskfoldCliError("NOT_INITIALIZED", "no .taskfold/ in this repository; run `taskfold init` first.");
     }
-    return path.join(path.dirname(dataDir), ".claude", "settings.local.json");
+    const repoRoot = path.dirname(dataDir);
+    return target === "claude"
+      ? path.join(repoRoot, ".claude", "settings.local.json")
+      : path.join(repoRoot, ".codex", "hooks.json");
   };
 
-  const readClaudeSettings = (file: string): Record<string, unknown> => {
+  const readHookSettings = (file: string): Record<string, unknown> => {
     if (!fs.existsSync(file)) {
       return {};
     }
@@ -65,7 +101,7 @@ export function registerHooksCommands(program: Command, run: RunCliOptions, out:
     throw new TaskfoldCliError("REJECTED", `${file} is not a JSON object; fix it by hand first (nothing was changed).`, { path: file });
   };
 
-  const writeClaudeSettings = (file: string, settings: Record<string, unknown>): void => {
+  const writeHookSettings = (file: string, settings: Record<string, unknown>): void => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const temp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`);
@@ -73,8 +109,9 @@ export function registerHooksCommands(program: Command, run: RunCliOptions, out:
   };
 
   const hooksReport = (file: string, action: string) => {
-    const installed = installedTaskfoldHooks(readClaudeSettings(file));
-    const ignored = spawnSync("git", ["check-ignore", "-q", file], { cwd: path.dirname(file), stdio: "ignore" }).status === 0;
+    const installed = installedTaskfoldHooks(readHookSettings(file));
+    const gitCwd = fs.existsSync(path.dirname(file)) ? path.dirname(file) : path.dirname(path.dirname(file));
+    const ignored = spawnSync("git", ["check-ignore", "-q", file], { cwd: gitCwd, stdio: "ignore" }).status === 0;
     return {
       path: file,
       action,
@@ -83,95 +120,140 @@ export function registerHooksCommands(program: Command, run: RunCliOptions, out:
     };
   };
 
-  const printHooksReport = (report: ReturnType<typeof hooksReport>, options: JsonFlag) => {
+  const printHooksReports = (
+    targets: readonly HookTarget[],
+    reports: Array<ReturnType<typeof hooksReport>>,
+    targetOption: HookTargetOption,
+    options: JsonFlag,
+  ) => {
     if (options.json) {
-      out.json("hooks", report);
+      if (targetOption === "all") {
+        out.json("hooks", { target: "all", targets: reports });
+      } else {
+        out.json("hooks", reports[0]!);
+      }
       return;
     }
-    out.line(
-      report.action === "removed"
-        ? `removed   Taskfold hooks from ${report.path}`
-        : `${report.action.padEnd(9)} ${report.path}`,
-    );
-    for (const event of TASKFOLD_HOOK_EVENTS) {
-      out.line(`  ${event.padEnd(14)} ${report.hooks[event] ? "installed" : "-"}`);
-    }
-    if (!report.gitIgnored && Object.values(report.hooks).some(Boolean)) {
-      out.line("Note: this file holds machine-specific paths; add .claude/settings.local.json to .gitignore.");
+    for (let index = 0; index < targets.length; index += 1) {
+      const target = targets[index]!;
+      const report = reports[index]!;
+      out.line(
+        report.action === "removed"
+          ? `removed   Taskfold hooks from ${report.path}`
+          : `${report.action.padEnd(9)} ${report.path}`,
+      );
+      for (const event of TASKFOLD_HOOK_EVENTS) {
+        out.line(`  ${event.padEnd(14)} ${report.hooks[event] ? "installed" : "-"}`);
+      }
+      if (!report.gitIgnored && Object.values(report.hooks).some(Boolean)) {
+        const relPath = target === "claude" ? ".claude/settings.local.json" : ".codex/hooks.json";
+        out.line(`Note: this file holds machine-specific paths; add ${relPath} to .gitignore.`);
+      }
     }
   };
 
   const hooksCommand = program
     .command("hooks")
     .description(
-      "install Claude Code hooks that keep agents on the CLI: block direct edits of .taskfold/ files, " +
+      "install Claude Code / Codex hooks that keep agents on the CLI: block direct edits of .taskfold/ files, " +
         "print `taskfold brief` at session start, remind once to record progress",
     );
 
   hooksCommand
     .command("install")
-    .description("add (or refresh) the Taskfold hooks in the main checkout's .claude/settings.local.json")
+    .description("add (or refresh) the Taskfold hooks in .claude/settings.local.json and/or .codex/hooks.json")
     .option("--agent <id>", "agent id passed to the session-start brief (adds 'Assigned to you')")
+    .option("--target <target>", "hook target: claude, codex, or all", parseHookTarget, "claude")
     .option("--json", "print one JSON object (kind: hooks)")
     .addHelpText(
       "after",
       helpText({
-        reads: "<repo>/.claude/settings.local.json",
+        reads: "<repo>/.claude/settings.local.json and/or <repo>/.codex/hooks.json",
         writes:
-          "<repo>/.claude/settings.local.json: merges three hook entries (PreToolUse, SessionStart, Stop) that run\n" +
+          "selected hook file(s): merges three hook entries (PreToolUse, SessionStart, Stop) that run\n" +
           "          this CLI by absolute path; other settings and hooks are kept. Rerunning updates them in place.",
-        examples: ["taskfold hooks install", "taskfold hooks install --agent claude --json"],
+        examples: [
+          "taskfold hooks install",
+          "taskfold hooks install --target codex --json",
+          "taskfold hooks install --target all --agent claude --json",
+        ],
       }),
     )
-    .action((options: JsonFlag & { agent?: string }) => {
+    .action((options: JsonFlag & { agent?: string; target: HookTargetOption }) => {
       if (!run.entryScript) {
         throw new TaskfoldCliError("REJECTED", "hooks install must run from the taskfold executable (no script path known).");
       }
-      const file = claudeSettingsPath();
-      const settings = readClaudeSettings(file);
+      const targets = resolveHookTargets(options.target);
       const commands = taskfoldHookCommands({ node: process.execPath, script: fs.realpathSync(run.entryScript) }, { agent: options.agent });
-      const merged = mergeTaskfoldHooks(settings, commands);
-      const existed = fs.existsSync(file);
-      if (merged.changed) {
-        writeClaudeSettings(file, merged.settings);
-      }
-      printHooksReport(hooksReport(file, merged.changed ? (existed ? "updated" : "created") : "unchanged"), options);
+      const prepared = targets.map((target) => {
+        const file = hookSettingsPath(target);
+        const settings = readHookSettings(file);
+        const merged = mergeTaskfoldHooks(settings, commands, target);
+        const existed = fs.existsSync(file);
+        return { file, merged, existed };
+      });
+      const reports = prepared.map(({ file, merged, existed }) => {
+        if (merged.changed) {
+          writeHookSettings(file, merged.settings);
+        }
+        return hooksReport(file, merged.changed ? (existed ? "updated" : "created") : "unchanged");
+      });
+      printHooksReports(targets, reports, options.target, options);
     });
 
   hooksCommand
     .command("uninstall")
-    .description("remove the Taskfold hooks from .claude/settings.local.json (other hooks and settings are kept)")
+    .description("remove the Taskfold hooks from .claude/settings.local.json and/or .codex/hooks.json (other hooks are kept)")
+    .option("--target <target>", "hook target: claude, codex, or all", parseHookTarget, "claude")
     .option("--json", "print one JSON object (kind: hooks)")
     .addHelpText(
       "after",
       helpText({
-        reads: "<repo>/.claude/settings.local.json",
-        writes: "<repo>/.claude/settings.local.json, only if it has Taskfold hooks",
-        examples: ["taskfold hooks uninstall", "taskfold hooks uninstall --json"],
+        reads: "<repo>/.claude/settings.local.json and/or <repo>/.codex/hooks.json",
+        writes: "selected hook file(s), only if they have Taskfold hooks",
+        examples: [
+          "taskfold hooks uninstall",
+          "taskfold hooks uninstall --target codex --json",
+          "taskfold hooks uninstall --target all --json",
+        ],
       }),
     )
-    .action((options: JsonFlag) => {
-      const file = claudeSettingsPath();
-      const removed = removeTaskfoldHooks(readClaudeSettings(file));
-      if (removed.changed) {
-        writeClaudeSettings(file, removed.settings);
-      }
-      printHooksReport(hooksReport(file, removed.changed ? "removed" : "unchanged"), options);
+    .action((options: JsonFlag & { target: HookTargetOption }) => {
+      const targets = resolveHookTargets(options.target);
+      const prepared = targets.map((target) => {
+        const file = hookSettingsPath(target);
+        const removed = removeTaskfoldHooks(readHookSettings(file));
+        return { file, removed };
+      });
+      const reports = prepared.map(({ file, removed }) => {
+        if (removed.changed) {
+          writeHookSettings(file, removed.settings);
+        }
+        return hooksReport(file, removed.changed ? "removed" : "unchanged");
+      });
+      printHooksReports(targets, reports, options.target, options);
     });
 
   hooksCommand
     .command("status")
-    .description("show which Taskfold hooks are installed in .claude/settings.local.json")
+    .description("show which Taskfold hooks are installed in .claude/settings.local.json and/or .codex/hooks.json")
+    .option("--target <target>", "hook target: claude, codex, or all", parseHookTarget, "claude")
     .option("--json", "print one JSON object (kind: hooks)")
     .addHelpText(
       "after",
       helpText({
-        reads: "<repo>/.claude/settings.local.json",
-        examples: ["taskfold hooks status", "taskfold hooks status --json"],
+        reads: "<repo>/.claude/settings.local.json and/or <repo>/.codex/hooks.json",
+        examples: [
+          "taskfold hooks status",
+          "taskfold hooks status --target codex --json",
+          "taskfold hooks status --target all --json",
+        ],
       }),
     )
-    .action((options: JsonFlag) => {
-      printHooksReport(hooksReport(claudeSettingsPath(), "status"), options);
+    .action((options: JsonFlag & { target: HookTargetOption }) => {
+      const targets = resolveHookTargets(options.target);
+      const reports = targets.map((target) => hooksReport(hookSettingsPath(target), "status"));
+      printHooksReports(targets, reports, options.target, options);
     });
 
   // Claude Code 回调入口：stdin 是事件 JSON。自己出错一律放行（退出 1，非阻塞），参数也宽松接收，
@@ -215,17 +297,14 @@ export function registerHooksCommands(program: Command, run: RunCliOptions, out:
       .allowExcessArguments()
       .addHelpText("after", helpText({ reads: "the hook event JSON on stdin", examples: [`taskfold hook ${name} < event.json`] }));
 
-  hookSubcommand("pre-tool-use", "block Edit / Write / MultiEdit / NotebookEdit on Taskfold-managed files (exit 2)").action(async () => {
+  hookSubcommand("pre-tool-use", "block apply_patch / Edit / Write / MultiEdit / NotebookEdit on Taskfold-managed files (exit 2)").action(async () => {
     await runHook(async (input, cwd) => {
-      const toolInput = input.tool_input && typeof input.tool_input === "object" ? (input.tool_input as Record<string, unknown>) : {};
-      const target = typeof toolInput.file_path === "string" ? toolInput.file_path : toolInput.notebook_path;
-      if (typeof target !== "string" || !target) {
-        return;
-      }
-      const verdict = checkTaskfoldWrite(target, cwd);
-      if (verdict.block) {
-        run.stderr.write(`${verdict.reason}${cliNote()}\n`);
-        throw new TaskfoldCliExit(2);
+      for (const target of extractPreToolUsePaths(input)) {
+        const verdict = checkTaskfoldWrite(target, cwd);
+        if (verdict.block) {
+          run.stderr.write(`${verdict.reason}${cliNote()}\n`);
+          throw new TaskfoldCliExit(2);
+        }
       }
     });
   });
@@ -286,9 +365,10 @@ export function registerHooksCommands(program: Command, run: RunCliOptions, out:
     .command("guidelines")
     .argument("[files...]", `files to update (default: ${DEFAULT_GUIDELINE_FILES.join(" and ")} at the repository root)`)
     .description(
-      "insert or update the short, versioned Taskfold block in AGENTS.md / CLAUDE.md; rerunning " +
-        "replaces the block in place instead of appending another one",
+      "insert or update the short, versioned Taskfold block in AGENTS.md / CLAUDE.md / .github/copilot-instructions.md; " +
+        "rerunning replaces the block in place instead of appending another one",
     )
+    .option("--target <target>", "target client: claude, codex, vscode, antigravity, dsh, or all", parseGuidelineTarget)
     .option("--json", "print one JSON object (kind: guidelines)")
     .addHelpText(
       "after",
@@ -298,13 +378,24 @@ export function registerHooksCommands(program: Command, run: RunCliOptions, out:
           "each target file: the text between <!-- TASKFOLD GUIDELINES START vX --> and\n" +
           "          <!-- TASKFOLD GUIDELINES END -->, appended if absent; a missing file is created.\n" +
           "          Nothing else in the file changes. Does not need .taskfold/.",
-        examples: ["taskfold guidelines", "taskfold guidelines CLAUDE.md --json", "taskfold guidelines docs/AGENTS.md"],
+        examples: [
+          "taskfold guidelines",
+          "taskfold guidelines --target vscode --json",
+          "taskfold guidelines --target all --json",
+          "taskfold guidelines docs/AGENTS.md",
+        ],
       }),
     )
-    .action((files: string[], options: JsonFlag) => {
+    .action((files: string[], options: JsonFlag & { target?: GuidelineTargetOption }) => {
+      if (files.length > 0 && options.target !== undefined) {
+        throw new TaskfoldCliError("INVALID_ARGUMENT", "positional [files...] and --target cannot be used together.");
+      }
+      const repoRoot = gitTopLevel(run.cwd) ?? path.resolve(run.cwd);
       const targets = files.length
         ? files.map((file) => path.resolve(run.cwd, file))
-        : DEFAULT_GUIDELINE_FILES.map((file) => path.join(gitTopLevel(run.cwd) ?? path.resolve(run.cwd), file));
+        : options.target !== undefined
+          ? resolveGuidelineTargetFiles(repoRoot, options.target)
+          : DEFAULT_GUIDELINE_FILES.map((file) => path.join(repoRoot, file));
       const results = writeGuidelines(targets);
       if (options.json) {
         out.json("guidelines", { version: TASKFOLD_CLI_VERSION, files: results });
@@ -313,6 +404,8 @@ export function registerHooksCommands(program: Command, run: RunCliOptions, out:
       for (const result of results) {
         out.line(`${result.action.padEnd(9)} ${result.path}`);
       }
-      out.line("Using Claude Code? `taskfold hooks install` makes agents stick to the CLI (see `taskfold hooks --help`).");
+      out.line(
+        "Using Claude Code or Codex? `taskfold hooks install --target claude|codex|all` makes agents stick to the CLI (see `taskfold hooks --help`).",
+      );
     });
 }

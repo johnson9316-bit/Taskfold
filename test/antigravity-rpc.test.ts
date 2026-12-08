@@ -17,7 +17,7 @@ afterAll(() => {
 const TINY_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
-const FRONTEND_56_METHODS = [
+const FRONTEND_53_METHODS = [
   // 项目与视图（9）
   "taskfold.projects.list",
   "taskfold.projects.get",
@@ -28,10 +28,6 @@ const FRONTEND_56_METHODS = [
   "taskfold.projects.archive",
   "taskfold.projects.restore",
   "taskfold.projects.delivery.verify",
-  // 状态（3）
-  "taskfold.statuses.save",
-  "taskfold.statuses.delete",
-  "taskfold.statuses.migrate",
   // 里程碑（6）
   "taskfold.projects.milestones.create",
   "taskfold.projects.milestones.update",
@@ -135,16 +131,16 @@ async function expectOk<T = Record<string, unknown>>(
 }
 
 describe("AntigravityRpcRouter", () => {
-  it("exposes and successfully executes all 56 taskfold.* methods, 2 readonly helpers, and 5 taskfold.antigravity.* methods", async () => {
+  it("exposes and successfully executes all 53 taskfold.* methods, 2 readonly helpers, and 5 taskfold.antigravity.* methods", async () => {
     const repo = makeGitRepoWithInitialCommit("alpha");
     const targetRepo = makeGitRepoWithInitialCommit("beta");
     const pluginDataDir = makeTempDir("taskfold-rpc-data-");
     const registry = createAntigravityProjectRegistry({ dataDir: pluginDataDir });
     const router = createAntigravityRpcRouter(registry);
 
-    expect(FRONTEND_56_METHODS).toHaveLength(56);
+    expect(FRONTEND_53_METHODS).toHaveLength(53);
     expect(ANTIGRAVITY_5_METHODS).toHaveLength(5);
-    for (const method of [...FRONTEND_56_METHODS, ...ANTIGRAVITY_5_METHODS, ...EXTRA_READONLY_METHODS]) {
+    for (const method of [...FRONTEND_53_METHODS, ...ANTIGRAVITY_5_METHODS, ...EXTRA_READONLY_METHODS]) {
       expect(router.methods).toContain(method);
     }
 
@@ -200,19 +196,8 @@ describe("AntigravityRpcRouter", () => {
     });
     expect(verifyRes.report.repoRoot).toBe(repo);
 
-    // 2. 状态（4）
+    // 2. 状态（仅保留只读查询）
     await callOk("taskfold.statuses.list", { boardId: "alpha" });
-    await callOk("taskfold.statuses.save", {
-      boardId: "alpha",
-      statuses: [
-        { id: "todo", category: "unstarted", default: true },
-        { id: "doing", name: "Doing", category: "started" },
-        { id: "review", category: "started" },
-        { id: "done", category: "completed" },
-      ],
-    });
-    await callOk("taskfold.statuses.migrate", { boardId: "alpha", dryRun: true });
-    await callOk("taskfold.statuses.delete", { boardId: "alpha", id: "doing" });
 
     // 3. 里程碑（7）
     const { milestone: m1 } = await callOk<{ milestone: { id: string } }>(
@@ -475,8 +460,8 @@ describe("AntigravityRpcRouter", () => {
     await callOk("taskfold.cards.archive", { id: c2.id, archived: true });
     await callOk("taskfold.cards.delete", { id: c2.id });
 
-    // 确认所有 56 + 2 + 5 = 63 个方法全部真实调用成功
-    for (const method of [...FRONTEND_56_METHODS, ...ANTIGRAVITY_5_METHODS, ...EXTRA_READONLY_METHODS]) {
+    // 确认所有 53 + 2 + 5 = 60 个方法全部真实调用成功
+    for (const method of [...FRONTEND_53_METHODS, ...ANTIGRAVITY_5_METHODS, ...EXTRA_READONLY_METHODS]) {
       expect(invoked.has(method), `Missing invocation for ${method}`).toBe(true);
     }
 
@@ -631,7 +616,7 @@ describe("AntigravityRpcRouter", () => {
     const project = await registry.byKey("disp");
     const storedAfter = await project.store.get(card.id);
     expect(storedAfter?.metadata?.claim).toBeUndefined();
-    expect(storedAfter?.status).toBe("todo");
+    expect(storedAfter?.status).toBe("ready-for-agent");
     expect(storedAfter?.revision).toBe(card.revision);
 
     // 额外验证 standalone 项目的 dispatch.prepare 不附带 workspacePath 且说明为独立项目

@@ -44,6 +44,7 @@ import {
 import {
   TASKFOLD_STATUS_ID_PATTERN,
   UNCONFIGURED_STATUS_REGISTRY,
+  resolveCanonicalTaskfoldStatus,
   type TaskfoldStatusRegistry,
 } from "./status-registry.js";
 import {
@@ -69,6 +70,7 @@ export {
   TASKFOLD_DEFAULT_BOARD_VIEW_ID,
   activeTaskfoldBoardView,
   defaultTaskfoldBoardView,
+  deriveUniqueTaskfoldBoardId,
   nextTaskfoldBoardViewId,
   normalizeBoardId,
   normalizeBoardIdRequired,
@@ -81,6 +83,7 @@ export {
   normalizePosition,
   normalizeStringList,
   normalizeTimestamp,
+  toTaskfoldBoardIdSlug,
 } from "./normalizers-board.js";
 
 export {
@@ -136,8 +139,13 @@ export function normalizeStatus(
   if (typeof value !== "string" || !value.trim()) {
     return fallback;
   }
-  if (registry.has(value)) {
-    return value;
+  const trimmed = value.trim();
+  if (registry.has(trimmed)) {
+    return trimmed;
+  }
+  const canonical = resolveCanonicalTaskfoldStatus(trimmed);
+  if (canonical && registry.has(canonical)) {
+    return canonical;
   }
   throw new Error(`status must be one of: ${registry.ids.join(", ")}.`);
 }
