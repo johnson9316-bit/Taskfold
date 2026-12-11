@@ -352,10 +352,22 @@ export const workflow = {
         contextRule:
           "📌 本步在当前对话直接完成，由 Agent 探索仓库现状并与你逐项确认配置。",
         stages: {
-          stage0: { group: "0. 初始化（当前必做）" },
-          stage1: { group: "1. 之后按需要选 1 个入口" },
-          stage2: { group: "2. 产出 Spec 与拆票" },
-          stage3: { group: "3. Taskfold 执行与收尾" },
+          stage0: {
+            group: "0. 初始化（当前必做）",
+            sessionScope: "同一会话",
+          },
+          stage1: {
+            group: "1. 之后按需要选 1 个入口",
+            sessionScope: "入口选择",
+          },
+          stage2: {
+            group: "2. 产出 Spec 与拆票",
+            sessionScope: "Main Flow 同会话",
+          },
+          stage3: {
+            group: "3. Taskfold 执行与收尾",
+            sessionScope: "每票新会话",
+          },
         },
       },
       clear_goal: {
@@ -363,22 +375,28 @@ export const workflow = {
         title: "目标明确清晰",
         shortDesc: "常规新需求，说得清要做什么，需要对齐边界与文档",
         flowTitle:
-          "Main Flow：/grill-with-docs → /to-spec → /to-tickets → 开发与闭环",
+          "Main Flow：同一会话规划，按票新会话开发",
         flowDesc:
-          "先用 /grill-with-docs 对齐细节并沉淀 GLOSSARY.md/ADR，小改动可直通 /implement；跨会话大改动走完整拆分进 Taskfold。",
+          "用 /grill-with-docs 对齐细节并沉淀 GLOSSARY.md/ADR，随后在同一会话完成 Spec 与拆票；小改动可跳过拆票，直通 /implement。",
         contextRule:
-          "✂ 上下文边界：/grill-with-docs → /to-spec → /to-tickets 保持同一对话不清空；从看板领每张票时开新对话 (/clear)。",
+          "✂ /grill-with-docs → /to-spec → /to-tickets 必须保持同一对话，不清空、不 compact；从看板领票进入开发时才开新会话。",
         stages: {
           stage0: {
-            group: "1. 对齐需求与文档",
-            sideLabel: "拿不准手感？",
+            group: "1. 同一会话内完成规划与拆票",
+            sessionScope: "同一会话 · 禁止 clear/compact",
+            breaks: {
+              break0: "目标明确",
+            },
+            sideLabel: "可选旁路：经 /handoff 开新会话并带回结论",
           },
           stage1: {
-            group: "2. Spec & Tickets（小改动可跳过）",
-            milestone: "目标明确",
+            group: "2. Taskfold 看板与开发",
+            sessionScope: "新执行会话 · 按票或整份 Spec",
           },
-          stage2: { group: "3. Taskfold 看板 & 开发" },
-          stage3: { group: "4. 审查与复盘" },
+          stage2: {
+            group: "3. 审查与复盘",
+            sessionScope: "交付收尾会话",
+          },
         },
       },
       foggy_goal: {
@@ -392,14 +410,27 @@ export const workflow = {
         contextRule:
           "✂ 上下文边界：每张 decision ticket 可独立开窗解决；map 清晰并做完 /to-tickets 拆票后，再按 Frontier 并行或单卡实施。",
         stages: {
-          stage0: { group: "1. 绘制探索地图" },
-          stage1: { group: "探索工具（按需调用）" },
+          stage0: {
+            group: "1. 绘制探索地图",
+            sessionScope: "跨多会话",
+          },
+          stage1: {
+            group: "探索工具（按需调用）",
+            sessionScope: "按 decision ticket / 子代理",
+          },
           stage2: {
-            group: "2. 目标明确 → Spec & 拆票",
+            group: "2. 同一会话：目标明确 → Spec → 拆票",
+            sessionScope: "同一会话 · 禁止 clear/compact",
             milestone: "目标明确",
           },
-          stage3: { group: "3. Taskfold 看板 & 执行" },
-          stage4: { group: "4. 审查与复盘" },
+          stage3: {
+            group: "3. Taskfold 看板与执行",
+            sessionScope: "新执行会话 · 按票或整份 Spec",
+          },
+          stage4: {
+            group: "4. 审查与复盘",
+            sessionScope: "交付收尾会话",
+          },
         },
       },
       bug_triage: {
@@ -413,9 +444,18 @@ export const workflow = {
         contextRule:
           "📌 自己通过 /to-tickets 拆出来的票不要再跑 /triage；修完大 Bug 建议立刻在同一会话跑 /retro 补防呆检查。",
         stages: {
-          stage0: { group: "1. 诊断或分诊" },
-          stage1: { group: "2. 进看板领单实施" },
-          stage2: { group: "3. 审查与补防呆检查" },
+          stage0: {
+            group: "1. 诊断或分诊",
+            sessionScope: "当前会话",
+          },
+          stage1: {
+            group: "2. 进看板领单实施",
+            sessionScope: "每票新会话",
+          },
+          stage2: {
+            group: "3. 审查与补防呆检查",
+            sessionScope: "交付收尾会话",
+          },
         },
       },
     },

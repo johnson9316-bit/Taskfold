@@ -379,10 +379,22 @@ export const workflow = {
         contextRule:
           "📌 Complete this step in the current conversation: the agent inspects your repo and confirms tracker, labels, and domain doc layout.",
         stages: {
-          stage0: { group: "0. Setup (Required once)" },
-          stage1: { group: "1. Then pick 1 entry" },
-          stage2: { group: "2. Spec & Tickets" },
-          stage3: { group: "3. Taskfold Execution & Close" },
+          stage0: {
+            group: "0. Setup (Required once)",
+            sessionScope: "Same session",
+          },
+          stage1: {
+            group: "1. Then pick 1 entry",
+            sessionScope: "Entry selection",
+          },
+          stage2: {
+            group: "2. Spec & Tickets",
+            sessionScope: "Main Flow same session",
+          },
+          stage3: {
+            group: "3. Taskfold Execution & Close",
+            sessionScope: "New session per ticket",
+          },
         },
       },
       clear_goal: {
@@ -391,22 +403,28 @@ export const workflow = {
         shortDesc:
           "Well-scoped feature idea ready for interview, spec, and tickets",
         flowTitle:
-          "Main Flow: /grill-with-docs → /to-spec → /to-tickets → Build & Retro",
+          "Main Flow: one planning session, fresh execution sessions per ticket",
         flowDesc:
-          "Align details and docs via /grill-with-docs (or prototype a question), synthesize a spec and tracer-bullet tickets, then work the Taskfold Frontier.",
+          "Align details and docs via /grill-with-docs, then synthesize the spec and tracer-bullet tickets in the same session; small edits can skip tickets and go straight to /implement.",
         contextRule:
-          "✂ Context hygiene: keep /grill-with-docs → /to-spec → /to-tickets in one unbroken session; /clear or use a fresh chat per ticket.",
+          "✂ Keep /grill-with-docs → /to-spec → /to-tickets in one unbroken session with no clear or compact; start a fresh session only when picking up a board ticket to build.",
         stages: {
           stage0: {
-            group: "1. Align Idea & Docs",
-            sideLabel: "Need to test feel?",
+            group: "1. Plan and split tickets in one session",
+            sessionScope: "Same session · no clear/compact",
+            breaks: {
+              break0: "Clear goal",
+            },
+            sideLabel: "Optional detour: /handoff out, then bring the answer back",
           },
           stage1: {
-            group: "2. Spec & Tickets (skip for small edits)",
-            milestone: "Clear goal",
+            group: "2. Taskfold Board & Build",
+            sessionScope: "New execution session · per ticket or full spec",
           },
-          stage2: { group: "3. Taskfold Board & Build" },
-          stage3: { group: "4. Review & Retro" },
+          stage2: {
+            group: "3. Review & Retro",
+            sessionScope: "Delivery close-out session",
+          },
         },
       },
       foggy_goal: {
@@ -420,14 +438,27 @@ export const workflow = {
         contextRule:
           "✂ Context boundary: resolve each decision ticket in its own window; once the map clears, merge at /to-spec and /to-tickets before Frontier dispatch.",
         stages: {
-          stage0: { group: "1. Chart Shared Map" },
-          stage1: { group: "Exploration Tools (as needed)" },
+          stage0: {
+            group: "1. Chart Shared Map",
+            sessionScope: "Multi-session",
+          },
+          stage1: {
+            group: "Exploration Tools (as needed)",
+            sessionScope: "Per decision ticket / subagent",
+          },
           stage2: {
-            group: "2. Clear Goal → Spec & Tickets",
+            group: "2. Same session: Clear Goal → Spec → Tickets",
+            sessionScope: "Same session · no clear/compact",
             milestone: "Clear goal",
           },
-          stage3: { group: "3. Taskfold Board & Execute" },
-          stage4: { group: "4. Review & Retro" },
+          stage3: {
+            group: "3. Taskfold Board & Execute",
+            sessionScope: "New execution session · per ticket or full spec",
+          },
+          stage4: {
+            group: "4. Review & Retro",
+            sessionScope: "Delivery close-out session",
+          },
         },
       },
       bug_triage: {
@@ -441,9 +472,18 @@ export const workflow = {
         contextRule:
           "📌 Do NOT triage tickets produced by /to-tickets; after fixing a hard bug, run /retro in the same session to lock in preventive checks.",
         stages: {
-          stage0: { group: "1. Diagnose or Triage" },
-          stage1: { group: "2. Pick & Implement on Board" },
-          stage2: { group: "3. Review & Retro" },
+          stage0: {
+            group: "1. Diagnose or Triage",
+            sessionScope: "Current session",
+          },
+          stage1: {
+            group: "2. Pick & Implement on Board",
+            sessionScope: "New session per ticket",
+          },
+          stage2: {
+            group: "3. Review & Retro",
+            sessionScope: "Delivery close-out session",
+          },
         },
       },
     },

@@ -216,7 +216,12 @@ function renderFlowStage(
   const stageClass = `taskfold-workflow__stage ${stage.highlightBox ? "tf-is-highlighted" : ""} ${muted ? "tf-is-muted" : ""}`;
   return html`
     <div class=${stageClass}>
-      <div class="taskfold-workflow__stage-title">${pickLocalizedText(stage.group, locale)}</div>
+      <div class="taskfold-workflow__stage-title-row">
+        <div class="taskfold-workflow__stage-title">${pickLocalizedText(stage.group, locale)}</div>
+        <span class="taskfold-workflow__session-scope">
+          ${pickLocalizedText(stage.sessionScope, locale)}
+        </span>
+      </div>
       ${stage.stack
         ? html`
             <div class="taskfold-workflow__stage-stack">
@@ -241,6 +246,14 @@ function renderFlowStage(
                   ${renderNodePill(controller, nodeId, selectedNodeId, nodeStates, nodeBadges, muted, {
                     mainline: !muted,
                   })}
+                  ${(stage.breaks ?? [])
+                    .filter((itemBreak) => itemBreak.afterNode === nodeId)
+                    .map(
+                      (itemBreak) => html`
+                        <span class="taskfold-workflow__pill-arrow" aria-hidden="true">&rarr;</span>
+                        <span class="taskfold-workflow__milestone-chip">${pickLocalizedText(itemBreak.label, locale)}</span>
+                      `,
+                    )}
                 `,
               )}
             </div>

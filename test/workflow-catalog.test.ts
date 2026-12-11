@@ -230,6 +230,11 @@ describe("workflow-catalog structure", () => {
         expect(enGroup.length).toBeGreaterThan(0);
         expect(zhGroup.startsWith("taskfoldProject.")).toBe(false);
         expect(enGroup.startsWith("taskfoldProject.")).toBe(false);
+        const zhScope = pickLocalizedText(stage.sessionScope, "zh-CN");
+        const enScope = pickLocalizedText(stage.sessionScope, "en");
+        expect(zhScope.length).toBeGreaterThan(0);
+        expect(enScope.length).toBeGreaterThan(0);
+        expect(zhScope).not.toBe(enScope);
         if (stage.milestone) {
           const zhMilestone = pickLocalizedText(stage.milestone, "zh-CN");
           const enMilestone = pickLocalizedText(stage.milestone, "en");
@@ -257,6 +262,14 @@ describe("workflow-catalog structure", () => {
         if (stage.side) {
           expect(isWorkflowNodeId(stage.side.node)).toBe(true);
         }
+        for (const itemBreak of stage.breaks ?? []) {
+          expect(stage.items).toContain(itemBreak.afterNode);
+          const zhBreak = pickLocalizedText(itemBreak.label, "zh-CN");
+          const enBreak = pickLocalizedText(itemBreak.label, "en");
+          expect(zhBreak.length).toBeGreaterThan(0);
+          expect(enBreak.length).toBeGreaterThan(0);
+          expect(zhBreak).not.toBe(enBreak);
+        }
       }
     }
 
@@ -271,9 +284,18 @@ describe("workflow-catalog structure", () => {
       true,
       true,
     ]);
+    expect(WORKFLOW_ROUTES.clear_goal.stages).toHaveLength(3);
+    expect(WORKFLOW_ROUTES.clear_goal.stages[0]?.items).toEqual([
+      "grill-with-docs",
+      "to-spec",
+      "to-tickets",
+    ]);
+    expect(WORKFLOW_ROUTES.clear_goal.stages[0]?.breaks?.map((itemBreak) => itemBreak.afterNode)).toEqual([
+      "grill-with-docs",
+    ]);
     expect(WORKFLOW_ROUTES.clear_goal.stages[0]?.side?.node).toBe("prototype");
-    expect(WORKFLOW_ROUTES.clear_goal.stages[2]?.highlightBox).toBe(true);
-    expect(WORKFLOW_ROUTES.clear_goal.stages[2]?.alt).toBe("implement-spec");
+    expect(WORKFLOW_ROUTES.clear_goal.stages[1]?.highlightBox).toBe(true);
+    expect(WORKFLOW_ROUTES.clear_goal.stages[1]?.alt).toBe("implement-spec");
     expect(WORKFLOW_ROUTES.foggy_goal.stages[1]?.stack).toEqual([
       "prototype",
       "research",

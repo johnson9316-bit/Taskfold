@@ -103,11 +103,18 @@ export type WorkflowNodeCheck = {
   readonly text: string;
 };
 
+export type WorkflowRouteStageBreak = {
+  readonly afterNode: WorkflowNodeId;
+  readonly label: WorkflowLocalizedText;
+};
+
 export type WorkflowRouteStage = {
   readonly group: WorkflowLocalizedText;
+  readonly sessionScope: WorkflowLocalizedText;
   readonly items?: readonly WorkflowNodeId[];
   readonly stack?: readonly WorkflowNodeId[];
   readonly alt?: WorkflowNodeId;
+  readonly breaks?: readonly WorkflowRouteStageBreak[];
   readonly side?: {
     readonly label: WorkflowLocalizedText;
     readonly node: WorkflowNodeId;
@@ -409,6 +416,7 @@ type WorkflowRouteStageSpec = {
   readonly items?: readonly WorkflowNodeId[];
   readonly stack?: readonly WorkflowNodeId[];
   readonly alt?: WorkflowNodeId;
+  readonly breaks?: readonly WorkflowNodeId[];
   readonly sideNode?: WorkflowNodeId;
   readonly hasMilestone?: boolean;
   readonly muted?: boolean;
@@ -434,9 +442,18 @@ function defineWorkflowRoute(
       const stagePrefix = `${prefix}.stages.stage${index}`;
       return {
         group: `${stagePrefix}.group`,
+        sessionScope: `${stagePrefix}.sessionScope`,
         ...(stage.items ? { items: stage.items } : {}),
         ...(stage.stack ? { stack: stage.stack } : {}),
         ...(stage.alt ? { alt: stage.alt } : {}),
+        ...(stage.breaks
+          ? {
+              breaks: stage.breaks.map((afterNode, breakIndex) => ({
+                afterNode,
+                label: `${stagePrefix}.breaks.break${breakIndex}`,
+              })),
+            }
+          : {}),
         ...(stage.sideNode
           ? { side: { label: `${stagePrefix}.sideLabel`, node: stage.sideNode } }
           : {}),
@@ -456,8 +473,11 @@ export const WORKFLOW_ROUTES: Readonly<Record<WorkflowRouteId, WorkflowRouteDefi
     { items: ["board", "implement", "retro"], muted: true },
   ]),
   clear_goal: defineWorkflowRoute("clear_goal", "grill-with-docs", [
-    { items: ["grill-with-docs"], sideNode: "prototype" },
-    { items: ["to-spec", "to-tickets"], hasMilestone: true },
+    {
+      items: ["grill-with-docs", "to-spec", "to-tickets"],
+      breaks: ["grill-with-docs"],
+      sideNode: "prototype",
+    },
     { items: ["board", "implement"], alt: "implement-spec", highlightBox: true },
     { items: ["code-review", "pr", "retro"] },
   ]),

@@ -57,3 +57,17 @@ npm run pack:check                 # 复刻 ClawHub 打包并核对发布包文�
 ## 设计文档
 
 代码注释里的 `需求/NN-…` 指 `.taskfold/documents/需求/NN-….md`，入口 `需求/README.md`。动手前按需读：存储 / 锁 / 格式版本 → `16`、`18`；状态与阶段 → `22`；执行生命周期与并发补偿 → `15.7`、`15.8`；Control UI 注入 → `15.9`。
+
+## Agent skills
+
+### Issue tracker
+
+issue 和 spec 以 Markdown 保存在仓库的 `.scratch/<feature>/` 下。参见 `docs/agents/issue-tracker.md`。
+
+### Triage labels
+
+使用 `needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix` 五个默认标签。参见 `docs/agents/triage-labels.md`。
+
+### Domain docs
+
+采用 single-context：根目录使用 `GLOSSARY.md`，ADR 位于 `docs/adr/`。参见 `docs/agents/domain.md`。

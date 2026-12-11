@@ -990,6 +990,44 @@ describe("workflow-view UI rendering and interactions", () => {
     expect(root.querySelectorAll("[style]")).toHaveLength(0);
   });
 
+  it("keeps the Main Flow planning chain in one explicitly same-session frame", () => {
+    const controller = makeController({
+      project: makeProjectView("alpha"),
+      screen: "workflow",
+      workflowEnv: makeEnv(),
+      workflowRoute: "clear_goal",
+      workflowSelectedNode: "grill-with-docs",
+    });
+    const root = document.createElement("div");
+    render(renderWorkflow(controller), root);
+
+    const stages = [...root.querySelectorAll<HTMLElement>(".taskfold-workflow__flow-track .taskfold-workflow__stage")];
+    const planningStages = stages.filter((stage) =>
+      ["grill-with-docs", "to-spec", "to-tickets"].every((nodeId) =>
+        stage.querySelector(`[data-workflow-node="${nodeId}"]`),
+      ),
+    );
+
+    expect(planningStages).toHaveLength(1);
+    const planningStage = planningStages[0]!;
+    expect(
+      [...planningStage.querySelectorAll<HTMLElement>(".taskfold-workflow__stage-row [data-workflow-node]")].map(
+        (pill) => pill.dataset.workflowNode,
+      ),
+    ).toEqual(["grill-with-docs", "to-spec", "to-tickets"]);
+    expect(planningStage.querySelector(".taskfold-workflow__session-scope")?.textContent).toContain(
+      "Same session",
+    );
+    expect(planningStage.querySelector(".taskfold-workflow__stage-sub")?.textContent).toContain(
+      "/handoff",
+    );
+
+    const executionStage = stages.find((stage) => stage.querySelector('[data-workflow-node="board"]'));
+    expect(executionStage?.querySelector(".taskfold-workflow__session-scope")?.textContent).toContain(
+      "New execution session",
+    );
+  });
+
   it("omits Live Board Pulse while rendering live pill badges, active states, and inspector checks from loaded project state", async () => {
     const makeCard = (id: string, status: string, extra: Partial<TaskfoldCard> = {}): TaskfoldCard => ({
       id,
