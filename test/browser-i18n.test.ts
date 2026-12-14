@@ -23,12 +23,14 @@ import { board as enBoard } from "../packages/ui/src/i18n/locales/en/board.ts";
 import { cardDetail as enCardDetail } from "../packages/ui/src/i18n/locales/en/card-detail.ts";
 import { documents as enDocuments } from "../packages/ui/src/i18n/locales/en/documents.ts";
 import { shell as enShell } from "../packages/ui/src/i18n/locales/en/shell.ts";
+import { pstack as enPstack } from "../packages/ui/src/i18n/locales/en/pstack.ts";
 import { workflow as enWorkflow } from "../packages/ui/src/i18n/locales/en/workflow.ts";
 import { zh_CN } from "../packages/ui/src/i18n/locales/zh-CN.ts";
 import { board as zhBoard } from "../packages/ui/src/i18n/locales/zh-CN/board.ts";
 import { cardDetail as zhCardDetail } from "../packages/ui/src/i18n/locales/zh-CN/card-detail.ts";
 import { documents as zhDocuments } from "../packages/ui/src/i18n/locales/zh-CN/documents.ts";
 import { shell as zhShell } from "../packages/ui/src/i18n/locales/zh-CN/shell.ts";
+import { pstack as zhPstack } from "../packages/ui/src/i18n/locales/zh-CN/pstack.ts";
 import { workflow as zhWorkflow } from "../packages/ui/src/i18n/locales/zh-CN/workflow.ts";
 import { createOpenClawLocalePreference } from "../packages/ui/src/openclaw-host.ts";
 
@@ -283,8 +285,8 @@ describe("Taskfold locale bundles", () => {
   });
 
   it("keeps domain sub-modules disjoint without key collisions", () => {
-    const enParts = [enShell, enBoard, enCardDetail, enDocuments, enWorkflow];
-    const zhParts = [zhShell, zhBoard, zhCardDetail, zhDocuments, zhWorkflow];
+    const enParts = [enShell, enBoard, enCardDetail, enDocuments, enWorkflow, enPstack];
+    const zhParts = [zhShell, zhBoard, zhCardDetail, zhDocuments, zhWorkflow, zhPstack];
     const enKeys = enParts.flatMap((part) => Object.keys(part));
     const zhKeys = zhParts.flatMap((part) => Object.keys(part));
 

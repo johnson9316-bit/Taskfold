@@ -1,0 +1,15 @@
+{
+  "id": "3d72d59e-1681-4762-bbe6-4cb23576ce07",
+  "boardId": "flowboard",
+  "key": "ai.docs.agents.triage-labels",
+  "section": "project",
+  "source": "ai_system",
+  "type": "path",
+  "title": "triage-labels",
+  "summary": "AI instruction file.",
+  "target": "./docs/agents/triage-labels.md",
+  "position": 24000,
+  "system": true,
+  "createdAt": 1797238551993,
+  "updatedAt": 1797238551993
+}

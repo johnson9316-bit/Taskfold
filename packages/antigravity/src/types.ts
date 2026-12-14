@@ -10,6 +10,7 @@ export type TaskfoldScreen =
   | "board"
   | "graph"
   | "workflow"
+  | "pstack"
   | "settings"
   | "documents"
   | "trash";

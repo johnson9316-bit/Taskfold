@@ -30,6 +30,7 @@ export const shell = {
   list: "List",
   graph: "Graph",
   workflow: "Matt Guide",
+  pstack: "pstack Guide",
   settings: "Settings",
   documents: "Documents",
   language: "Language",

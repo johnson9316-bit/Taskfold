@@ -54,8 +54,9 @@ export type WorkflowNodeAction = {
   readonly skill?: string;
 };
 
-export type WorkflowNodeDefinition = {
-  readonly id: WorkflowNodeId;
+/** 向导节点定义；`N` 默认为 Matt 向导的节点 id，其它向导（如 pstack）传入自己的 id 联合。 */
+export type WorkflowNodeDefinition<N extends string = WorkflowNodeId> = {
+  readonly id: N;
   readonly cmd: string;
   readonly skillName: string;
   readonly tagline: WorkflowLocalizedText;
@@ -76,8 +77,8 @@ export type WorkflowLocalizedAction = {
   readonly skill?: string;
 };
 
-export type WorkflowLocalizedNode = {
-  readonly id: WorkflowNodeId;
+export type WorkflowLocalizedNode<N extends string = WorkflowNodeId> = {
+  readonly id: N;
   readonly cmd: string;
   readonly skillName: string;
   readonly tagline: string;
@@ -97,36 +98,39 @@ export type WorkflowNodeCheck = {
   readonly text: string;
 };
 
-export type WorkflowRouteStageBreak = {
-  readonly afterNode: WorkflowNodeId;
+export type WorkflowRouteStageBreak<N extends string = WorkflowNodeId> = {
+  readonly afterNode: N;
   readonly label: WorkflowLocalizedText;
 };
 
-export type WorkflowRouteStage = {
+export type WorkflowRouteStage<N extends string = WorkflowNodeId> = {
   readonly group: WorkflowLocalizedText;
   readonly sessionScope: WorkflowLocalizedText;
-  readonly items?: readonly WorkflowNodeId[];
-  readonly stack?: readonly WorkflowNodeId[];
-  readonly alt?: WorkflowNodeId;
-  readonly breaks?: readonly WorkflowRouteStageBreak[];
+  readonly items?: readonly N[];
+  readonly stack?: readonly N[];
+  readonly alt?: N;
+  readonly breaks?: readonly WorkflowRouteStageBreak<N>[];
   readonly side?: {
     readonly label: WorkflowLocalizedText;
-    readonly node: WorkflowNodeId;
+    readonly node: N;
   };
   readonly milestone?: WorkflowLocalizedText;
   readonly muted?: boolean;
 };
 
-export type WorkflowRouteDefinition = {
-  readonly id: WorkflowRouteId;
-  readonly firstNode: WorkflowNodeId;
+export type WorkflowRouteDefinition<
+  R extends string = WorkflowRouteId,
+  N extends string = WorkflowNodeId,
+> = {
+  readonly id: R;
+  readonly firstNode: N;
   readonly badge: WorkflowLocalizedText;
   readonly title: WorkflowLocalizedText;
   readonly shortDesc: WorkflowLocalizedText;
   readonly flowTitle: WorkflowLocalizedText;
   readonly flowDesc: WorkflowLocalizedText;
   readonly contextRule: WorkflowLocalizedText;
-  readonly stages: readonly WorkflowRouteStage[];
+  readonly stages: readonly WorkflowRouteStage<N>[];
 };
 
 export type WorkflowGlobalSkillCheck = {
@@ -353,22 +357,27 @@ export const WORKFLOW_NODES: Readonly<Record<WorkflowNodeId, WorkflowNodeDefinit
   }),
 };
 
-type WorkflowRouteStageSpec = {
-  readonly items?: readonly WorkflowNodeId[];
-  readonly stack?: readonly WorkflowNodeId[];
-  readonly alt?: WorkflowNodeId;
-  readonly breaks?: readonly WorkflowNodeId[];
-  readonly sideNode?: WorkflowNodeId;
+export type WorkflowRouteStageSpec<N extends string = WorkflowNodeId> = {
+  readonly items?: readonly N[];
+  readonly stack?: readonly N[];
+  readonly alt?: N;
+  readonly breaks?: readonly N[];
+  readonly sideNode?: N;
   readonly hasMilestone?: boolean;
   readonly muted?: boolean;
 };
 
-function defineWorkflowRoute(
-  id: WorkflowRouteId,
-  firstNode: WorkflowNodeId,
-  stages: readonly WorkflowRouteStageSpec[],
-): WorkflowRouteDefinition {
-  const prefix = `${CATALOG_PREFIX}.routes.${id}`;
+/**
+ * 按 `<catalogPrefix>.routes.<id>.*` 约定把阶段规格展开为带 i18n 键的路由定义；
+ * Matt 与 pstack 等向导共用，键结构保持一致。
+ */
+export function buildWorkflowRoute<R extends string, N extends string>(
+  catalogPrefix: string,
+  id: R,
+  firstNode: N,
+  stages: readonly WorkflowRouteStageSpec<N>[],
+): WorkflowRouteDefinition<R, N> {
+  const prefix = `${catalogPrefix}.routes.${id}`;
   return {
     id,
     firstNode,
@@ -402,6 +411,14 @@ function defineWorkflowRoute(
       };
     }),
   };
+}
+
+function defineWorkflowRoute(
+  id: WorkflowRouteId,
+  firstNode: WorkflowNodeId,
+  stages: readonly WorkflowRouteStageSpec[],
+): WorkflowRouteDefinition {
+  return buildWorkflowRoute(CATALOG_PREFIX, id, firstNode, stages);
 }
 
 export const WORKFLOW_ROUTES: Readonly<Record<WorkflowRouteId, WorkflowRouteDefinition>> = {
@@ -535,7 +552,14 @@ export function getWorkflowNodeCopy(
   nodeId: WorkflowNodeId,
   locale: WorkflowLocale,
 ): WorkflowLocalizedNode {
-  const node = WORKFLOW_NODES[nodeId];
+  return localizeWorkflowNode(WORKFLOW_NODES[nodeId], locale);
+}
+
+/** 把任意向导的节点定义解析为指定语言的展平视图模型。 */
+export function localizeWorkflowNode<N extends string>(
+  node: WorkflowNodeDefinition<N>,
+  locale: WorkflowLocale,
+): WorkflowLocalizedNode<N> {
   return {
     id: node.id,
     cmd: node.cmd,

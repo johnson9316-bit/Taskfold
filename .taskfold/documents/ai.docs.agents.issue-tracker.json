@@ -1,0 +1,15 @@
+{
+  "id": "49b3a58e-2766-475b-80a9-abcf3aa2ff9d",
+  "boardId": "flowboard",
+  "key": "ai.docs.agents.issue-tracker",
+  "section": "project",
+  "source": "ai_system",
+  "type": "path",
+  "title": "issue-tracker",
+  "summary": "AI instruction file.",
+  "target": "./docs/agents/issue-tracker.md",
+  "position": 23000,
+  "system": true,
+  "createdAt": 1797238551993,
+  "updatedAt": 1797238551993
+}

@@ -23,6 +23,7 @@ import type {
 } from "../../host.ts";
 import type { TaskfoldLocale } from "../../i18n/index.ts";
 import type { GraphFilter, GraphRelation } from "./graph-model.ts";
+import type { PstackRouteId } from "./pstack-catalog.ts";
 
 export type TaskfoldWorkflowRouteId =
   | "init"
@@ -150,6 +151,9 @@ export type TaskfoldProjectUiState = {
   workflowRoute: TaskfoldWorkflowRouteId;
   workflowRouteAutoPicked: boolean;
   workflowSelectedNode: string;
+  /** pstack 教程向导的当前情景与选中节点（无环境自检，不需要 autoPicked）。 */
+  pstackRoute: PstackRouteId;
+  pstackSelectedNode: string;
   modal: TaskfoldProjectModal | null;
   draggedCardId: string | null;
   /** 拖拽经过、需要高亮的列。 */
@@ -234,6 +238,8 @@ export type TaskfoldProjectUiState = {
   detailSectionUi: TaskfoldDetailSectionUiState;
   /** 流程向导页的折叠区块与窄屏检查器状态。 */
   workflowPanelUi: TaskfoldWorkflowPanelUiState;
+  /** pstack 向导页的折叠区块与窄屏检查器状态。 */
+  pstackPanelUi: TaskfoldWorkflowPanelUiState;
   /** 连续快速内联操作尚未落盘前暂存的字段显示值，避免重渲染把选中的下拉框回弹。 */
   pendingCardFields: Record<string, TaskfoldPendingCardFieldPatch>;
 };
@@ -391,6 +397,8 @@ export type TaskfoldProjectViewController = {
   refreshWorkflowEnv?: () => void;
   selectWorkflowRoute?: (route: TaskfoldWorkflowRouteId) => void;
   selectWorkflowNode?: (nodeId: string) => void;
+  selectPstackRoute?: (route: PstackRouteId) => void;
+  selectPstackNode?: (nodeId: string) => void;
   dispatchSkillToAgent?: (
     skill: string,
     prompt?: string,
@@ -436,6 +444,8 @@ export function createTaskfoldProjectUiState(): TaskfoldProjectUiState {
     workflowRoute: "init",
     workflowRouteAutoPicked: false,
     workflowSelectedNode: "setup",
+    pstackRoute: "any_task",
+    pstackSelectedNode: "poteto-mode",
     modal: null,
     draggedCardId: null,
     dragOverColumnId: null,
@@ -480,6 +490,7 @@ export function createTaskfoldProjectUiState(): TaskfoldProjectUiState {
     agentActionError: null,
     detailSectionUi: createTaskfoldDetailSectionUiState(),
     workflowPanelUi: createTaskfoldWorkflowPanelUiState(),
+    pstackPanelUi: createTaskfoldWorkflowPanelUiState(),
     pendingCardFields: {},
   };
 }
@@ -506,6 +517,7 @@ export function resetCardDetailUiState(state: TaskfoldProjectUiState): void {
 /** 重置流程向导面板折叠与检查器抽屉状态。 */
 export function resetWorkflowPanelUiState(state: TaskfoldProjectUiState): void {
   state.workflowPanelUi = createTaskfoldWorkflowPanelUiState();
+  state.pstackPanelUi = createTaskfoldWorkflowPanelUiState();
 }
 
 /** 切换或离开项目时重置所有项目作用域的会话态，防止上一项目的状态泄漏到新项目。 */

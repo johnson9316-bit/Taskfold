@@ -17,6 +17,7 @@ import {
 } from "../packages/ui/src/pages/projects/project-view-types.ts";
 import { getWorkflowNodeCopy } from "../packages/ui/src/pages/projects/workflow-catalog.ts";
 import {
+  renderPstack,
   renderWorkflow,
   renderWorkflowOverviewBanner,
 } from "../packages/ui/src/pages/projects/workflow-view.ts";
@@ -1321,5 +1322,224 @@ describe("workflow-view UI rendering and interactions", () => {
     const stages = root.querySelectorAll(".taskfold-workflow__flow-track .taskfold-workflow__stage");
     const arrows = root.querySelectorAll(".taskfold-workflow__flow-track .taskfold-workflow__stage-arrow");
     expect(arrows).toHaveLength(Math.max(0, stages.length - 1));
+  });
+});
+
+describe("pstack tutorial guide rendering and interactions", () => {
+  function makePstackController(
+    overrides: Parameters<typeof makeController>[0] & {
+      route?: TaskfoldProjectViewController["state"]["pstackRoute"];
+      node?: string;
+    } = {},
+  ) {
+    const controller = makeController({ screen: "pstack", ...overrides });
+    controller.state.pstackRoute = overrides.route ?? "any_task";
+    controller.state.pstackSelectedNode = overrides.node ?? "poteto-mode";
+    return controller;
+  }
+
+  it("renders without a project: back navigation, both guide tabs, intro, no env check, no status or repo checks", () => {
+    const controller = makePstackController({ project: null, projects: [] });
+    const root = document.createElement("div");
+
+    render(renderTaskfoldProjects(controller), root);
+
+    expect(root.querySelector(".taskfold-project__blank")).toBeNull();
+    const guide = root.querySelector(".taskfold-workflow")!;
+    expect(guide.getAttribute("data-guide")).toBe("pstack");
+    expect(guide.getAttribute("aria-label")).toBe("pstack Guide");
+
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>(".taskfold-project__tabs button")];
+    expect(tabs.map((btn) => btn.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+      expect.stringContaining("Overview"),
+      "Matt Guide",
+      "pstack Guide",
+    ]);
+    expect(root.querySelector(".taskfold-project__tabs button.tf-is-active")?.textContent?.trim()).toBe(
+      "pstack Guide",
+    );
+    tabs[1]!.click();
+    expect(controller.setScreen).toHaveBeenCalledWith("workflow");
+
+    expect(root.querySelector("[data-workflow-intro]")?.textContent).toContain(
+      "npx skills add backnotprop/pstack",
+    );
+    // 教程型向导：没有环境自检、节点状态徽标与仓库检查
+    expect(root.querySelector('[data-workflow-toggle="env"]')).toBeNull();
+    expect(root.querySelector(".taskfold-workflow__env-card")).toBeNull();
+    expect(root.querySelector(".taskfold-workflow__status-badge")).toBeNull();
+    expect(root.querySelector(".taskfold-workflow__inspector-checks")).toBeNull();
+    expect(root.querySelector(".taskfold-workflow__inspector-caption")).toBeNull();
+    expect(root.querySelectorAll("[style]")).toHaveLength(0);
+
+    expect(root.querySelector(".taskfold-workflow__inspector-cmd")?.textContent).toBe("/poteto-mode");
+    expect(root.querySelector(".taskfold-workflow__inspector-phase")?.textContent).toBe("Entry");
+  });
+
+  it("places pstack tab right after the Matt tab and renders all 9 scenario routes", () => {
+    const controller = makePstackController({ project: makeProjectView("alpha") });
+    const root = document.createElement("div");
+
+    render(renderTaskfoldProjects(controller), root);
+
+    const labels = [...root.querySelectorAll<HTMLButtonElement>(".taskfold-project__tabs button")].map(
+      (btn) => btn.textContent?.trim(),
+    );
+    expect(labels[labels.indexOf("Matt Guide") + 1]).toBe("pstack Guide");
+    expect(root.querySelector(".taskfold-project__tabs button.tf-is-active")?.textContent?.trim()).toBe(
+      "pstack Guide",
+    );
+
+    const routeCards = [...root.querySelectorAll<HTMLButtonElement>(".taskfold-workflow__route-card")];
+    expect(routeCards.map((card) => card.dataset.workflowRoute)).toEqual([
+      "setup",
+      "any_task",
+      "bug_fix",
+      "feature",
+      "refactor",
+      "perf",
+      "investigate",
+      "ship",
+      "overnight",
+    ]);
+    expect(routeCards.find((card) => card.classList.contains("tf-is-active"))?.dataset.workflowRoute).toBe(
+      "any_task",
+    );
+  });
+
+  it("switches route and node through the pstack state without touching Matt state", () => {
+    const controller = makePstackController({ project: makeProjectView("alpha") });
+    const root = document.createElement("div");
+    render(renderPstack(controller), root);
+
+    root.querySelector<HTMLButtonElement>('[data-workflow-route="bug_fix"]')!.click();
+    expect(controller.state.pstackRoute).toBe("bug_fix");
+    expect(controller.state.pstackSelectedNode).toBe("bug-fix");
+
+    render(renderPstack(controller), root);
+    expect(root.querySelector(".taskfold-workflow__inspector-cmd")?.textContent).toBe("bug-fix");
+    expect(root.querySelector(".taskfold-workflow__inspector-phase")?.textContent).toBe(
+      "Playbook · via /poteto-mode",
+    );
+    expect(root.querySelector(".taskfold-workflow__inspector-meta-code")?.textContent).toBe(
+      "skills/poteto-mode/playbooks/bug-fix.md",
+    );
+
+    root.querySelector<HTMLButtonElement>('.taskfold-workflow__pill[data-workflow-node="tdd"]')!.click();
+    expect(controller.state.pstackSelectedNode).toBe("tdd");
+    expect(controller.state.workflowRoute).toBe("init");
+    expect(controller.state.workflowSelectedNode).toBe("setup");
+    expect(controller.state.pstackPanelUi.narrowInspectorOpen).toBe(true);
+    expect(controller.state.workflowPanelUi.narrowInspectorOpen).toBe(false);
+  });
+
+  it("dispatches /poteto-mode for playbooks and the skill itself for skills when a bridge is connected", () => {
+    const controller = makePstackController({
+      project: makeProjectView("alpha"),
+      route: "bug_fix",
+      node: "bug-fix",
+    });
+    const root = document.createElement("div");
+    render(renderPstack(controller), root);
+
+    const prompt = root.querySelector(".taskfold-workflow__inspector-prompt")!.textContent!;
+    expect(prompt.startsWith("/poteto-mode")).toBe(true);
+    expect(root.querySelectorAll("button.tf-btn--primary")).toHaveLength(1);
+    expect(
+      root.querySelector('button.tf-btn--primary')!.getAttribute("data-workflow-action"),
+    ).toBe("copy-prompt");
+
+    root.querySelector<HTMLButtonElement>('[data-workflow-action="dispatch-primary"]')!.click();
+    expect(controller.dispatchSkillToAgent).toHaveBeenLastCalledWith("/poteto-mode", prompt, "current");
+    root.querySelector<HTMLButtonElement>('[data-workflow-action="secondary"]')!.click();
+    expect(controller.dispatchSkillToAgent).toHaveBeenLastCalledWith("/poteto-mode", prompt, "new");
+
+    controller.state.pstackSelectedNode = "architect";
+    render(renderPstack(controller), root);
+    const skillPrompt = root.querySelector(".taskfold-workflow__inspector-prompt")!.textContent!;
+    root.querySelector<HTMLButtonElement>('[data-workflow-action="dispatch-primary"]')!.click();
+    expect(controller.dispatchSkillToAgent).toHaveBeenLastCalledWith("/architect", skillPrompt, "current");
+
+    controller.connected = false;
+    render(renderPstack(controller), root);
+    expect(
+      root.querySelector<HTMLButtonElement>('[data-workflow-action="dispatch-primary"]')!.disabled,
+    ).toBe(true);
+    // 复制不依赖连接
+    expect(
+      root.querySelector<HTMLButtonElement>('[data-workflow-action="copy-prompt"]')!.disabled,
+    ).toBe(false);
+  });
+
+  it("is a pure copy-prompt tutorial on hosts without an agent bridge", async () => {
+    const controller = makePstackController({
+      project: makeProjectView("alpha"),
+      route: "perf",
+      node: "perf-issue",
+    });
+    controller.agentBridgeCapabilities = undefined;
+    const root = document.createElement("div");
+    render(renderPstack(controller), root);
+
+    expect(root.querySelector('[data-workflow-action="dispatch-primary"]')).toBeNull();
+    expect(root.querySelector('[data-workflow-action="secondary"]')).toBeNull();
+    const copyBtn = root.querySelector<HTMLButtonElement>('[data-workflow-action="copy-prompt"]')!;
+    expect(copyBtn.disabled).toBe(false);
+
+    const writeTextMock = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+    copyBtn.click();
+    await vi.waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledWith(
+        root.querySelector(".taskfold-workflow__inspector-prompt")!.textContent,
+      );
+    });
+    expect(controller.dispatchSkillToAgent).not.toHaveBeenCalled();
+  });
+
+  it("renders the folded supporting skills and opens one in the inspector", () => {
+    const controller = makePstackController({ project: makeProjectView("alpha") });
+    const root = document.createElement("div");
+    render(renderPstack(controller), root);
+
+    const toggle = root.querySelector<HTMLButtonElement>('[data-workflow-toggle="supporting"]')!;
+    expect(toggle.textContent).toContain("(4)");
+    toggle.click();
+    expect(controller.state.pstackPanelUi.supportingExpanded).toBe(true);
+
+    controller.state.pstackPanelUi.supportingExpanded = true;
+    render(renderPstack(controller), root);
+    const cards = [...root.querySelectorAll<HTMLButtonElement>(".taskfold-workflow__supporting-card")];
+    expect(cards.map((card) => card.dataset.workflowNode)).toEqual([
+      "poteto-help",
+      "figure-it-out",
+      "prototype",
+      "bro",
+    ]);
+    cards[0]!.click();
+    expect(controller.state.pstackSelectedNode).toBe("poteto-help");
+  });
+
+  it("renders Chinese copy for the zh-CN locale and falls back to defaults for unknown state", async () => {
+    await i18n.setLocale("zh-CN", { persist: false });
+    const controller = makePstackController({
+      project: makeProjectView("alpha"),
+      locale: "zh-CN",
+      route: "any_task",
+      node: "poteto-mode",
+    });
+    // 非法的持久化值回落到默认情景与该情景首个节点
+    controller.state.pstackRoute = "nonexistent" as never;
+    controller.state.pstackSelectedNode = "nonexistent";
+    const root = document.createElement("div");
+    render(renderPstack(controller), root);
+
+    expect(root.querySelector(".taskfold-workflow__inspector-cmd")?.textContent).toBe("/poteto-mode");
+    expect(root.querySelector(".taskfold-workflow__inspector-tagline")?.textContent).toContain("主入口");
+    expect(root.querySelector(".taskfold-workflow__inspector-phase")?.textContent).toBe("入口");
+    expect(root.querySelector("[data-workflow-intro]")?.textContent).toContain("不需要安装");
   });
 });

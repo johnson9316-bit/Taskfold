@@ -1,0 +1,15 @@
+{
+  "id": "9cdd5ce0-0e0f-4371-a370-1a0d1f8e848b",
+  "boardId": "flowboard",
+  "key": "ai.docs.agents.domain",
+  "section": "project",
+  "source": "ai_system",
+  "type": "path",
+  "title": "domain",
+  "summary": "AI instruction file.",
+  "target": "./docs/agents/domain.md",
+  "position": 22000,
+  "system": true,
+  "createdAt": 1797238551993,
+  "updatedAt": 1797238551993
+}

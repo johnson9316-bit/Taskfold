@@ -453,7 +453,7 @@ describe("Board card 3-tier anatomy, milestone progress, and simplified top nav"
     expect(root.querySelector(".taskfold-project__milestone-progress")).toBeNull();
   });
 
-  it("renders 4 primary project tabs + More dropdown and compact topbar language menu", () => {
+  it("renders 5 primary project tabs + More dropdown and compact topbar language menu", () => {
     const { project, documents } = makeScratchProject();
     const controller = makeController(project, documents);
     const root = document.createElement("div");
@@ -463,7 +463,13 @@ describe("Board card 3-tier anatomy, milestone progress, and simplified top nav"
     const primaryTabs = [
       ...root.querySelectorAll<HTMLButtonElement>(".taskfold-project__tabs > button"),
     ].map((btn) => btn.textContent?.trim());
-    expect(primaryTabs).toEqual(["Board", "Graph", "Matt Guide", "Documents"]);
+    expect(primaryTabs).toEqual([
+      "Board",
+      "Graph",
+      "Matt Guide",
+      "pstack Guide",
+      "Documents",
+    ]);
 
     const moreTrigger = root.querySelector<HTMLButtonElement>(
       ".taskfold-project__tabs-more-trigger",

@@ -21,7 +21,8 @@ import {
 } from "./settings-view.ts";
 import { renderModal } from "./project-modals.ts";
 import { boardName } from "./project-view-helpers.ts";
-import { renderWorkflow } from "./workflow-view.ts";
+import { isTaskfoldGuideScreen } from "../../host.ts";
+import { renderPstack, renderWorkflow } from "./workflow-view.ts";
 import type {
   TaskfoldProjectUiState,
   TaskfoldProjectViewController,
@@ -49,6 +50,7 @@ const PRIMARY_PROJECT_TABS: ReadonlyArray<readonly [TaskfoldProjectUiState["scre
   ["board", "taskfoldProject.board"],
   ["graph", "taskfoldProject.graph"],
   ["workflow", "taskfoldProject.workflow"],
+  ["pstack", "taskfoldProject.pstack"],
 ];
 
 function renderProjectTabs(controller: TaskfoldProjectViewController): TemplateResult {
@@ -206,6 +208,8 @@ export function renderTaskfoldProjects(controller: TaskfoldProjectViewController
       ? renderOverview(controller)
       : state.screen === "workflow"
         ? renderWorkflow(controller)
+        : state.screen === "pstack"
+        ? renderPstack(controller)
         : !state.project
           ? html`<section class="taskfold-project__blank"><p>${t("taskfoldProject.emptyProject")}</p></section>`
           : state.screen === "board"
@@ -247,7 +251,7 @@ export function renderTaskfoldProjects(controller: TaskfoldProjectViewController
               `}
           ${activeProject
             ? renderProjectTabs(controller)
-            : !state.project && state.screen === "workflow"
+            : !state.project && isTaskfoldGuideScreen(state.screen)
               ? html`
                   <nav class="taskfold-project__tabs" aria-label=${t("taskfoldProject.title")}>
                     <button
@@ -255,12 +259,16 @@ export function renderTaskfoldProjects(controller: TaskfoldProjectViewController
                       data-workflow-action="back-overview"
                       @click=${() => controller.setScreen("overview")}
                     >&larr; ${t("taskfoldProject.common.back")} · ${t("taskfoldProject.overview")}</button>
-                    <button
-                      class="tf-is-active"
-                      type="button"
-                      aria-current="page"
-                      @click=${() => controller.setScreen("workflow")}
-                    >${t("taskfoldProject.workflow")}</button>
+                    ${(["workflow", "pstack"] as const).map(
+                      (screen) => html`
+                        <button
+                          class=${state.screen === screen ? "tf-is-active" : ""}
+                          type="button"
+                          aria-current=${state.screen === screen ? "page" : nothing}
+                          @click=${() => controller.setScreen(screen)}
+                        >${t(`taskfoldProject.${screen}`)}</button>
+                      `,
+                    )}
                   </nav>
                 `
               : nothing}

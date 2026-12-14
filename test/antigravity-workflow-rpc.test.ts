@@ -283,6 +283,18 @@ describe("Antigravity workflow inspect, skill dispatch & open_board workflow scr
     });
     expect(fs.existsSync(path.join(bareRepo, ".taskfold"))).toBe(false);
 
+    const barePstack = await client.callTool({
+      name: "open_board",
+      arguments: { workspacePath: bareRepo, screen: "pstack" },
+    });
+    expect(barePstack.isError).toBe(false);
+    expect(barePstack.structuredContent).toMatchObject({
+      ok: true,
+      initialScreen: "pstack",
+      workspacePath: bareRepo,
+    });
+    expect(fs.existsSync(path.join(bareRepo, ".taskfold"))).toBe(false);
+
     const initRepo = makeTempDir("tf-ag-mcp-wf-init-");
     initTaskfoldProject(initRepo);
     const initWorkflow = await client.callTool({

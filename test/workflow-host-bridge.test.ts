@@ -209,6 +209,12 @@ describe("antigravity-host workflow bridge", () => {
     host.route!.setProject(undefined);
     expect(host.route?.screen).toBe("workflow");
 
+    // pstack 教程向导同样不依赖已选项目
+    host.route!.setScreen?.("pstack");
+    expect(host.route?.screen).toBe("pstack");
+    host.route!.setProject(undefined);
+    expect(host.route?.screen).toBe("pstack");
+
     unsub();
   });
 

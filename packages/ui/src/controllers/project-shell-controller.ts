@@ -3,13 +3,14 @@ import type {
   TaskfoldProjectView,
 } from "@taskfold/core/contract/index.js";
 import type { TaskfoldDeliveryReport } from "@taskfold/core/delivery-verify.js";
-import type {
-  TaskfoldAgentDispatchOptions,
-  TaskfoldAgentDispatchResult,
-  TaskfoldAgentDispatchTarget,
-  TaskfoldHost,
-  TaskfoldHostCapabilities,
-  TaskfoldScreen,
+import {
+  isTaskfoldGuideScreen,
+  type TaskfoldAgentDispatchOptions,
+  type TaskfoldAgentDispatchResult,
+  type TaskfoldAgentDispatchTarget,
+  type TaskfoldHost,
+  type TaskfoldHostCapabilities,
+  type TaskfoldScreen,
 } from "../host.ts";
 import { i18n, type TaskfoldLocale } from "../i18n/index.ts";
 import { copyTextToClipboard } from "../lib/clipboard.ts";
@@ -20,6 +21,7 @@ import {
   type TaskfoldProjectUiState,
   type TaskfoldWorkflowRouteId,
 } from "../pages/projects/project-view-types.ts";
+import { PSTACK_ROUTES, type PstackRouteId } from "../pages/projects/pstack-catalog.ts";
 import {
   WORKFLOW_ROUTES,
   recommendedNodeForEnv,
@@ -39,6 +41,7 @@ const VALID_TASKFOLD_SCREENS = new Set<TaskfoldScreen>([
   "board",
   "graph",
   "workflow",
+  "pstack",
   "settings",
   "documents",
   "trash",
@@ -204,7 +207,9 @@ export class ProjectShellController {
       if (state.modal?.kind === "card-detail") {
         this.deps.closeModal({ syncRoute: false });
       }
-      const nextScreen: TaskfoldScreen = requestedScreen === "workflow" ? "workflow" : "overview";
+      const nextScreen: TaskfoldScreen = isTaskfoldGuideScreen(requestedScreen)
+        ? requestedScreen
+        : "overview";
       if (!initial) {
         if (state.selectedProjectId !== null) {
           state.selectedProjectId = null;
@@ -303,7 +308,7 @@ export class ProjectShellController {
       return;
     }
     const { state } = this.deps;
-    if (screen !== "overview" && screen !== "workflow" && !state.selectedProjectId) {
+    if (screen !== "overview" && !isTaskfoldGuideScreen(screen) && !state.selectedProjectId) {
       state.screen = "overview";
       if (options.syncRoute !== false) {
         this.syncRoute();
@@ -682,6 +687,18 @@ export class ProjectShellController {
     const { state } = this.deps;
     state.workflowSelectedNode = nodeId;
     state.workflowRouteAutoPicked = true;
+    this.deps.requestUpdate();
+  }
+
+  selectPstackRoute(route: PstackRouteId): void {
+    const { state } = this.deps;
+    state.pstackRoute = route;
+    state.pstackSelectedNode = PSTACK_ROUTES[route].firstNode;
+    this.deps.requestUpdate();
+  }
+
+  selectPstackNode(nodeId: string): void {
+    this.deps.state.pstackSelectedNode = nodeId;
     this.deps.requestUpdate();
   }
 

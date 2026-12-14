@@ -81,7 +81,7 @@ const TASKFOLD_BOARD_SKILL_MD = [
   "```",
   "",
   "- **All parameters are optional**: `{}` opens the overview or restores the last active project.",
-  '- **Valid `screen` values**: `"overview"` | `"board"` | `"graph"` | `"workflow"` | `"settings"` | `"documents"` | `"trash"` (there is no `"list"` screen; list vs. kanban layout is toggled inside the UI).',
+  '- **Valid `screen` values**: `"overview"` | `"board"` | `"graph"` | `"workflow"` | `"pstack"` | `"settings"` | `"documents"` | `"trash"` (there is no `"list"` screen; list vs. kanban layout is toggled inside the UI).',
   "- **Safety boundary**: if `workspacePath` has neither `.taskfold/` nor `.scratch/`, `open_board` never silently creates `.taskfold/` — it opens the overview so the user can initialize explicitly or confirm `taskfold init`.",
   "",
   "### Card Read/Write Tools (`taskfold_*`)",

@@ -5,9 +5,20 @@ import { copyTextToClipboardDetailed } from "../../lib/clipboard.ts";
 import { renderIcon } from "../../lib/icons.ts";
 import {
   createTaskfoldWorkflowPanelUiState,
+  type TaskfoldProjectUiState,
   type TaskfoldProjectViewController,
   type TaskfoldWorkflowPanelUiState,
+  type TaskfoldWorkflowRouteId,
 } from "./project-view-types.ts";
+import {
+  PSTACK_DEFAULT_ROUTE,
+  PSTACK_NODES,
+  PSTACK_ROUTES,
+  PSTACK_ROUTE_ORDER,
+  PSTACK_SUPPORTING_NODE_IDS,
+  isPstackNodeId,
+  isPstackRouteId,
+} from "./pstack-catalog.ts";
 import {
   SUPPORTING_WORKFLOW_NODE_IDS,
   WORKFLOW_NODES,
@@ -19,22 +30,50 @@ import {
   findRouteContainingNode,
   getWorkflowNodeCopy,
   isWorkflowEnvHealthy,
+  isWorkflowNodeId,
   isWorkflowRouteId,
+  localizeWorkflowNode,
   pickLocalizedText,
   resolveWorkflowLocale,
-  resolveWorkflowNodeId,
   routeContainsNode,
   summarizeEnvCheckItems,
   type WorkflowEnvReport,
   type WorkflowLocale,
   type WorkflowLocalizedAction,
+  type WorkflowNodeDefinition,
   type WorkflowNodeId,
   type WorkflowNodeState,
+  type WorkflowRouteDefinition,
   type WorkflowRouteId,
   type WorkflowRouteStage,
 } from "./workflow-catalog.ts";
 
-function getPanelState(controller: TaskfoldProjectViewController): TaskfoldWorkflowPanelUiState {
+/**
+ * 向导描述：把「目录数据 + 选中态读写 + 是否带环境自检」打包，使 Matt 与 pstack 共用同一套渲染。
+ * `hasEnv: false` 的教程型向导不渲染环境自检、节点完成状态与仓库检查。
+ */
+type WizardGuide = {
+  readonly id: "matt" | "pstack";
+  /** 页面 aria 标签使用的 i18n 键。 */
+  readonly labelKey: string;
+  readonly hasEnv: boolean;
+  readonly routeOrder: readonly string[];
+  readonly routes: Readonly<Record<string, WorkflowRouteDefinition<string, string>>>;
+  readonly nodes: Readonly<Record<string, WorkflowNodeDefinition<string>>>;
+  readonly supportingNodeIds: readonly string[];
+  readonly isRouteId: (value: string) => boolean;
+  readonly isNodeId: (value: string) => boolean;
+  readonly defaultRoute: string;
+  readonly skillDescriptionKey: string;
+  readonly promptLabelKey: string;
+  readonly selectedRoute: (state: TaskfoldProjectUiState) => string;
+  readonly selectedNode: (state: TaskfoldProjectUiState) => string;
+  readonly panel: (controller: TaskfoldProjectViewController) => TaskfoldWorkflowPanelUiState;
+  readonly selectRoute: (controller: TaskfoldProjectViewController, routeId: string) => void;
+  readonly selectNode: (controller: TaskfoldProjectViewController, nodeId: string) => void;
+};
+
+function getMattPanelState(controller: TaskfoldProjectViewController): TaskfoldWorkflowPanelUiState {
   if (controller.state.workflowPanelUi) {
     return controller.state.workflowPanelUi;
   }
@@ -45,11 +84,98 @@ function getPanelState(controller: TaskfoldProjectViewController): TaskfoldWorkf
   return fallback;
 }
 
+function getPstackPanelState(controller: TaskfoldProjectViewController): TaskfoldWorkflowPanelUiState {
+  if (controller.state.pstackPanelUi) {
+    return controller.state.pstackPanelUi;
+  }
+  const fallback = createTaskfoldWorkflowPanelUiState();
+  if (Object.isExtensible(controller.state)) {
+    controller.state.pstackPanelUi = fallback;
+  }
+  return fallback;
+}
+
+const MATT_GUIDE: WizardGuide = {
+  id: "matt",
+  labelKey: "taskfoldProject.workflow",
+  hasEnv: true,
+  routeOrder: WORKFLOW_ROUTE_ORDER,
+  routes: WORKFLOW_ROUTES,
+  nodes: WORKFLOW_NODES,
+  supportingNodeIds: SUPPORTING_WORKFLOW_NODE_IDS,
+  isRouteId: isWorkflowRouteId,
+  isNodeId: isWorkflowNodeId,
+  defaultRoute: "init",
+  skillDescriptionKey: "taskfoldProject.workflowView.skillDescription",
+  promptLabelKey: "taskfoldProject.workflowView.promptLabel",
+  selectedRoute: (state) => state.workflowRoute,
+  selectedNode: (state) => state.workflowSelectedNode,
+  panel: getMattPanelState,
+  selectRoute(controller, routeId) {
+    const id = routeId as WorkflowRouteId;
+    if (controller.selectWorkflowRoute) {
+      controller.selectWorkflowRoute(id as TaskfoldWorkflowRouteId);
+      return;
+    }
+    controller.state.workflowRoute = id as TaskfoldWorkflowRouteId;
+    controller.state.workflowRouteAutoPicked = true;
+    controller.state.workflowSelectedNode = WORKFLOW_ROUTES[id].firstNode;
+    controller.requestUpdate();
+  },
+  selectNode(controller, nodeId) {
+    if (controller.selectWorkflowNode) {
+      controller.selectWorkflowNode(nodeId);
+      return;
+    }
+    controller.state.workflowSelectedNode = nodeId;
+    controller.state.workflowRouteAutoPicked = true;
+  },
+};
+
+const PSTACK_GUIDE: WizardGuide = {
+  id: "pstack",
+  labelKey: "taskfoldProject.pstack",
+  hasEnv: false,
+  routeOrder: PSTACK_ROUTE_ORDER,
+  routes: PSTACK_ROUTES,
+  nodes: PSTACK_NODES,
+  supportingNodeIds: PSTACK_SUPPORTING_NODE_IDS,
+  isRouteId: isPstackRouteId,
+  isNodeId: isPstackNodeId,
+  defaultRoute: PSTACK_DEFAULT_ROUTE,
+  skillDescriptionKey: "taskfoldProject.pstackView.skillDescription",
+  promptLabelKey: "taskfoldProject.pstackView.promptLabel",
+  selectedRoute: (state) => state.pstackRoute,
+  selectedNode: (state) => state.pstackSelectedNode,
+  panel: getPstackPanelState,
+  selectRoute(controller, routeId) {
+    const id = routeId as keyof typeof PSTACK_ROUTES;
+    if (controller.selectPstackRoute) {
+      controller.selectPstackRoute(id);
+      return;
+    }
+    controller.state.pstackRoute = id;
+    controller.state.pstackSelectedNode = PSTACK_ROUTES[id].firstNode;
+    controller.requestUpdate();
+  },
+  selectNode(controller, nodeId) {
+    if (controller.selectPstackNode) {
+      controller.selectPstackNode(nodeId);
+      return;
+    }
+    controller.state.pstackSelectedNode = nodeId;
+  },
+};
+
+function resolveGuideNodeId(guide: WizardGuide, value: string, fallback: string): string {
+  return guide.isNodeId(value) ? value : fallback;
+}
+
 function isEnvSectionExpanded(
   controller: TaskfoldProjectViewController,
   env: WorkflowEnvReport | null | undefined,
 ): boolean {
-  const panelState = getPanelState(controller);
+  const panelState = MATT_GUIDE.panel(controller);
   if (panelState.envExpanded !== undefined) {
     return panelState.envExpanded;
   }
@@ -62,50 +188,45 @@ function isEnvSectionExpanded(
   return !isWorkflowEnvHealthy(env);
 }
 
-function isSupportingSectionExpanded(controller: TaskfoldProjectViewController): boolean {
-  return getPanelState(controller).supportingExpanded ?? false;
+function isSupportingSectionExpanded(
+  controller: TaskfoldProjectViewController,
+  guide: WizardGuide,
+): boolean {
+  return guide.panel(controller).supportingExpanded ?? false;
 }
 
-function setNarrowInspectorOpen(controller: TaskfoldProjectViewController, open: boolean): void {
-  getPanelState(controller).narrowInspectorOpen = open;
+function setNarrowInspectorOpen(
+  controller: TaskfoldProjectViewController,
+  guide: WizardGuide,
+  open: boolean,
+): void {
+  guide.panel(controller).narrowInspectorOpen = open;
 }
 
 function toggleEnvSection(
   controller: TaskfoldProjectViewController,
   currentExpanded: boolean,
 ): void {
-  getPanelState(controller).envExpanded = !currentExpanded;
+  MATT_GUIDE.panel(controller).envExpanded = !currentExpanded;
   controller.requestUpdate();
 }
 
 function toggleSupportingSection(
   controller: TaskfoldProjectViewController,
+  guide: WizardGuide,
   currentExpanded: boolean,
 ): void {
-  getPanelState(controller).supportingExpanded = !currentExpanded;
+  guide.panel(controller).supportingExpanded = !currentExpanded;
   controller.requestUpdate();
 }
 
-function pickRoute(controller: TaskfoldProjectViewController, routeId: WorkflowRouteId): void {
-  if (controller.selectWorkflowRoute) {
-    controller.selectWorkflowRoute(routeId);
-    return;
-  }
-  controller.state.workflowRoute = routeId;
-  controller.state.workflowRouteAutoPicked = true;
-  controller.state.workflowSelectedNode = WORKFLOW_ROUTES[routeId].firstNode;
-  controller.requestUpdate();
-}
-
-function pickNode(controller: TaskfoldProjectViewController, nodeId: WorkflowNodeId): void {
-  setNarrowInspectorOpen(controller, true);
-  if (controller.selectWorkflowNode) {
-    controller.selectWorkflowNode(nodeId);
-    controller.requestUpdate();
-    return;
-  }
-  controller.state.workflowSelectedNode = nodeId;
-  controller.state.workflowRouteAutoPicked = true;
+function pickNode(
+  controller: TaskfoldProjectViewController,
+  guide: WizardGuide,
+  nodeId: string,
+): void {
+  setNarrowInspectorOpen(controller, guide, true);
+  guide.selectNode(controller, nodeId);
   controller.requestUpdate();
 }
 
@@ -116,15 +237,10 @@ function pickEnvNode(controller: TaskfoldProjectViewController, nodeId: Workflow
   if (!routeContainsNode(currentRouteId, nodeId)) {
     const targetRouteId = findRouteContainingNode(nodeId, currentRouteId);
     if (targetRouteId && targetRouteId !== currentRouteId) {
-      if (controller.selectWorkflowRoute) {
-        controller.selectWorkflowRoute(targetRouteId);
-      } else {
-        controller.state.workflowRoute = targetRouteId;
-        controller.state.workflowRouteAutoPicked = true;
-      }
+      MATT_GUIDE.selectRoute(controller, targetRouteId);
     }
   }
-  pickNode(controller, nodeId);
+  pickNode(controller, MATT_GUIDE, nodeId);
 }
 
 async function copyPromptToClipboard(
@@ -168,13 +284,14 @@ type NodePillOptions = {
 
 function renderNodePill(
   controller: TaskfoldProjectViewController,
-  nodeId: WorkflowNodeId,
-  selectedNodeId: WorkflowNodeId,
-  nodeStates: Record<WorkflowNodeId, WorkflowNodeState>,
+  guide: WizardGuide,
+  nodeId: string,
+  selectedNodeId: string,
+  nodeStates: Partial<Record<string, WorkflowNodeState>>,
   muted: boolean,
   options: NodePillOptions = {},
 ): TemplateResult {
-  const node = WORKFLOW_NODES[nodeId];
+  const node = guide.nodes[nodeId]!;
   const nodeState = nodeStates[nodeId] ?? "pending";
   const stateClass = nodeState === "done" ? "tf-is-done" : nodeState === "active" ? "tf-is-active" : "";
   const isSelected = selectedNodeId === nodeId;
@@ -187,7 +304,7 @@ function renderNodePill(
       class="taskfold-workflow__pill ${stateClass} ${isSelected ? "tf-is-selected" : ""} ${muted ? "tf-is-muted" : ""} ${branchClass}"
       data-workflow-node=${nodeId}
       aria-pressed=${isSelected ? "true" : "false"}
-      @click=${() => pickNode(controller, nodeId)}
+      @click=${() => pickNode(controller, guide, nodeId)}
     >
       <span class="taskfold-workflow__pill-dot" aria-hidden="true"></span>
       <span class="taskfold-workflow__pill-cmd">${node.cmd}</span>
@@ -197,9 +314,10 @@ function renderNodePill(
 
 function renderFlowStage(
   controller: TaskfoldProjectViewController,
-  stage: WorkflowRouteStage,
-  selectedNodeId: WorkflowNodeId,
-  nodeStates: Record<WorkflowNodeId, WorkflowNodeState>,
+  guide: WizardGuide,
+  stage: WorkflowRouteStage<string>,
+  selectedNodeId: string,
+  nodeStates: Partial<Record<string, WorkflowNodeState>>,
   locale: WorkflowLocale,
 ): TemplateResult {
   const muted = Boolean(stage.muted);
@@ -216,7 +334,7 @@ function renderFlowStage(
         ? html`
             <div class="taskfold-workflow__stage-stack">
               ${stage.stack.map((nodeId) =>
-                renderNodePill(controller, nodeId, selectedNodeId, nodeStates, muted, {
+                renderNodePill(controller, guide, nodeId, selectedNodeId, nodeStates, muted, {
                   mainline: !muted,
                 }),
               )}
@@ -233,7 +351,7 @@ function renderFlowStage(
               ${(stage.items ?? []).map(
                 (nodeId, index) => html`
                   ${index > 0 ? html`<span class="taskfold-workflow__pill-arrow" aria-hidden="true">&rarr;</span>` : nothing}
-                  ${renderNodePill(controller, nodeId, selectedNodeId, nodeStates, muted, {
+                  ${renderNodePill(controller, guide, nodeId, selectedNodeId, nodeStates, muted, {
                     mainline: !muted,
                   })}
                   ${(stage.breaks ?? [])
@@ -252,7 +370,7 @@ function renderFlowStage(
         ? html`
             <div class="taskfold-workflow__stage-sub">
               <span>${t("taskfoldProject.workflowView.or")}</span>
-              ${renderNodePill(controller, stage.alt, selectedNodeId, nodeStates, muted, {
+              ${renderNodePill(controller, guide, stage.alt, selectedNodeId, nodeStates, muted, {
                 optional: true,
               })}
             </div>
@@ -262,7 +380,7 @@ function renderFlowStage(
         ? html`
             <div class="taskfold-workflow__stage-sub">
               <span>${pickLocalizedText(stage.side.label, locale)}</span>
-              ${renderNodePill(controller, stage.side.node, selectedNodeId, nodeStates, muted, {
+              ${renderNodePill(controller, guide, stage.side.node, selectedNodeId, nodeStates, muted, {
                 optional: true,
               })}
             </div>
@@ -371,7 +489,7 @@ export function renderWorkflowOverviewBanner(
                 class="tf-btn"
                 data-workflow-action="quick-setup"
                 @click=${() => {
-                  pickRoute(controller, "init");
+                  MATT_GUIDE.selectRoute(controller, "init");
                   controller.setScreen("workflow");
                 }}
               >${t("taskfoldProject.workflowView.setupShortcut")}</button>
@@ -388,35 +506,56 @@ export function renderWorkflowOverviewBanner(
   `;
 }
 
-/** 渲染 Taskfold 情景流程向导主视图（左列情景/流程图与折叠自检，右列/窄屏抽屉节点检查器）。 */
+/** 渲染 Matt 情景流程向导主视图（左列情景/流程图与折叠自检，右列/窄屏抽屉节点检查器）。 */
 export function renderWorkflow(controller: TaskfoldProjectViewController): TemplateResult {
+  return renderWizard(controller, MATT_GUIDE);
+}
+
+/** 渲染 pstack 教程向导：与 Matt 向导同一套界面，但不做环境自检，示例提示词始终可复制。 */
+export function renderPstack(controller: TaskfoldProjectViewController): TemplateResult {
+  return renderWizard(controller, PSTACK_GUIDE);
+}
+
+function renderWizard(controller: TaskfoldProjectViewController, guide: WizardGuide): TemplateResult {
   const { state } = controller;
   const locale = resolveWorkflowLocale(controller.locale);
-  const env = state.workflowEnv;
-  const routeId: WorkflowRouteId = isWorkflowRouteId(state.workflowRoute)
-    ? state.workflowRoute
-    : "init";
-  const route = WORKFLOW_ROUTES[routeId];
-  const selectedNodeId = resolveWorkflowNodeId(state.workflowSelectedNode, route.firstNode);
-  const nodeStates = computeWorkflowNodeStates(env);
-  const envItems = buildEnvCheckItems(env, locale);
+  const hasEnv = guide.hasEnv;
+  const env = hasEnv ? state.workflowEnv : null;
+  const requestedRoute = guide.selectedRoute(state);
+  const routeId = guide.isRouteId(requestedRoute) ? requestedRoute : guide.defaultRoute;
+  const route = guide.routes[routeId]!;
+  const selectedNodeId = resolveGuideNodeId(guide, guide.selectedNode(state), route.firstNode);
+  const nodeStates: Partial<Record<string, WorkflowNodeState>> = hasEnv
+    ? computeWorkflowNodeStates(env)
+    : {};
+  const envItems = hasEnv ? buildEnvCheckItems(env, locale) : [];
   const envSummary = summarizeEnvCheckItems(envItems, env, locale);
-  const envExpanded = isEnvSectionExpanded(controller, env);
-  const supportingExpanded = isSupportingSectionExpanded(controller);
-  const narrowInspectorOpen = getPanelState(controller).narrowInspectorOpen;
-  const selectedCopy = getWorkflowNodeCopy(selectedNodeId, locale);
+  const envExpanded = hasEnv && isEnvSectionExpanded(controller, env);
+  const supportingExpanded = isSupportingSectionExpanded(controller, guide);
+  const narrowInspectorOpen = guide.panel(controller).narrowInspectorOpen;
+  const selectedCopy = localizeWorkflowNode(guide.nodes[selectedNodeId]!, locale);
   const selectedState = nodeStates[selectedNodeId] ?? "pending";
   const selectedBadge = statusBadgeInfo(selectedState);
-  const selectedChecks = computeChecksForNode(selectedNodeId, env, locale);
+  const selectedChecks = hasEnv ? computeChecksForNode(selectedNodeId, env, locale) : [];
   const workspaceLabel =
-    env?.workspacePath || state.project?.board.defaultWorkspace?.path;
+    (hasEnv ? env?.workspacePath : undefined) || state.project?.board.defaultWorkspace?.path;
+  const hasBridge = Boolean(controller.agentBridgeCapabilities);
 
   return html`
     <section
       class="taskfold-workflow ${narrowInspectorOpen ? "tf-is-inspector-open" : ""}"
-      aria-label=${t("taskfoldProject.workflow")}
+      data-guide=${guide.id}
+      aria-label=${t(guide.labelKey)}
     >
       <div class="taskfold-workflow__main">
+        ${!hasEnv
+          ? html`
+              <div class="tf-callout" data-workflow-intro>
+                <p>${t("taskfoldProject.pstackView.intro")}</p>
+                <p>${t("taskfoldProject.pstackView.prefixNote")}</p>
+              </div>
+            `
+          : nothing}
         <!-- 1. 情景路由卡片 -->
         <section class="taskfold-workflow__section">
           <div class="taskfold-workflow__section-head">
@@ -430,8 +569,8 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
             </div>
           </div>
           <div class="taskfold-workflow__routes">
-            ${WORKFLOW_ROUTE_ORDER.map((id) => {
-              const item = WORKFLOW_ROUTES[id];
+            ${guide.routeOrder.map((id) => {
+              const item = guide.routes[id]!;
               const active = id === routeId;
               return html`
                 <button
@@ -439,7 +578,7 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
                   class="taskfold-workflow__route-card ${active ? "tf-is-active" : ""}"
                   data-workflow-route=${id}
                   aria-pressed=${active ? "true" : "false"}
-                  @click=${() => pickRoute(controller, id)}
+                  @click=${() => guide.selectRoute(controller, id)}
                 >
                   <span class="taskfold-workflow__route-badge">${pickLocalizedText(item.badge, locale)}</span>
                   <div class="taskfold-workflow__route-copy">
@@ -472,7 +611,7 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
                   ${index > 0
                     ? html`<div class="taskfold-workflow__stage-arrow" aria-hidden="true">&rarr;</div>`
                     : nothing}
-                  ${renderFlowStage(controller, stage, selectedNodeId, nodeStates, locale)}
+                  ${renderFlowStage(controller, guide, stage, selectedNodeId, nodeStates, locale)}
                 `,
               )}
             </div>
@@ -487,7 +626,7 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
                 class="tf-btn tf-btn--xs taskfold-workflow__context-inspect-btn"
                 data-workflow-action="open-inspector"
                 @click=${() => {
-                  setNarrowInspectorOpen(controller, true);
+                  setNarrowInspectorOpen(controller, guide, true);
                   controller.requestUpdate();
                 }}
               >
@@ -499,6 +638,8 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
           </div>
         </section>
 
+        ${hasEnv
+          ? html`
         <!-- 3. 环境与初始化自检（可折叠） -->
         <section class="taskfold-workflow__env-card">
           <div class="taskfold-workflow__env-header">
@@ -574,6 +715,8 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
             </div>
           </div>
         </section>
+            `
+          : nothing}
 
         <!-- 4. 底层支撑 & 常用辅助技能（可折叠） -->
         <section class="taskfold-workflow__supporting-card-wrap">
@@ -584,12 +727,12 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
               data-workflow-toggle="supporting"
               aria-expanded=${supportingExpanded ? "true" : "false"}
               aria-controls="taskfold-workflow-supporting-body"
-              @click=${() => toggleSupportingSection(controller, supportingExpanded)}
+              @click=${() => toggleSupportingSection(controller, guide, supportingExpanded)}
             >
               <span class="taskfold-workflow__section-subtitle">
                 ${t("taskfoldProject.workflowView.supportingTitle")}
               </span>
-              <span class="taskfold-workflow__count-chip">(${SUPPORTING_WORKFLOW_NODE_IDS.length})</span>
+              <span class="taskfold-workflow__count-chip">(${guide.supportingNodeIds.length})</span>
               ${renderIcon("chevron-down", { size: 12, className: "taskfold-workflow__chevron" })}
             </button>
           </h3>
@@ -600,8 +743,8 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
             ?hidden=${!supportingExpanded}
           >
             <div class="taskfold-workflow__supporting-grid">
-              ${SUPPORTING_WORKFLOW_NODE_IDS.map((id) => {
-                const copy = getWorkflowNodeCopy(id, locale);
+              ${guide.supportingNodeIds.map((id) => {
+                const copy = localizeWorkflowNode(guide.nodes[id]!, locale);
                 const isSelected = selectedNodeId === id;
                 return html`
                   <button
@@ -609,7 +752,7 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
                     class="taskfold-workflow__supporting-card ${isSelected ? "tf-is-selected" : ""}"
                     data-workflow-node=${id}
                     aria-pressed=${isSelected ? "true" : "false"}
-                    @click=${() => pickNode(controller, id)}
+                    @click=${() => pickNode(controller, guide, id)}
                   >
                     <span class="taskfold-workflow__supporting-copy">
                       <span class="taskfold-workflow__supporting-cmd">${copy.cmd}</span>
@@ -630,7 +773,7 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
         class="taskfold-workflow__inspector-backdrop"
         aria-hidden="true"
         @click=${() => {
-          setNarrowInspectorOpen(controller, false);
+          setNarrowInspectorOpen(controller, guide, false);
           controller.requestUpdate();
         }}
       ></div>
@@ -641,7 +784,7 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
         aria-label=${selectedCopy.cmd}
         @keydown=${(event: KeyboardEvent) => {
           if (event.key === "Escape") {
-            setNarrowInspectorOpen(controller, false);
+            setNarrowInspectorOpen(controller, guide, false);
             controller.requestUpdate();
           }
         }}
@@ -651,16 +794,20 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
             <div class="taskfold-workflow__inspector-top">
               <span class="taskfold-workflow__inspector-phase">${selectedCopy.phase}</span>
               <div class="taskfold-workflow__inspector-top-right">
-                <span class="taskfold-workflow__status-badge ${selectedBadge.className}">
-                  ${selectedBadge.label}
-                </span>
+                ${hasEnv
+                  ? html`
+                      <span class="taskfold-workflow__status-badge ${selectedBadge.className}">
+                        ${selectedBadge.label}
+                      </span>
+                    `
+                  : nothing}
                 <button
                   type="button"
                   class="taskfold-workflow__inspector-close"
                   data-workflow-action="close-inspector"
                   aria-label=${tLocale(locale, "taskfoldProject.workflowView.closeInspector")}
                   @click=${() => {
-                    setNarrowInspectorOpen(controller, false);
+                    setNarrowInspectorOpen(controller, guide, false);
                     controller.requestUpdate();
                   }}
                 >${renderIcon("close", { size: 14 })}</button>
@@ -672,7 +819,7 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
 
           <div class="taskfold-workflow__inspector-section">
             <h3 class="taskfold-workflow__inspector-label">
-              ${t("taskfoldProject.workflowView.skillDescription")}
+              ${t(guide.skillDescriptionKey)}
             </h3>
             <p class="taskfold-workflow__inspector-desc">${selectedCopy.desc}</p>
           </div>
@@ -698,6 +845,8 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
             </div>
           </div>
 
+          ${hasEnv
+            ? html`
           <div class="taskfold-workflow__inspector-section">
             <h3 class="taskfold-workflow__inspector-label">
               ${t("taskfoldProject.workflowView.repoChecks")}
@@ -716,21 +865,29 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
               )}
             </ul>
           </div>
+              `
+            : nothing}
 
           <div class="taskfold-workflow__inspector-section">
             <div class="taskfold-workflow__inspector-label-row">
               <h3 class="taskfold-workflow__inspector-label">
-                ${t("taskfoldProject.workflowView.promptLabel")}
+                ${t(guide.promptLabelKey)}
               </h3>
-              <span class="taskfold-workflow__inspector-caption">
-                ${t("taskfoldProject.workflowView.targetCurrentHint")}
-              </span>
+              ${hasEnv
+                ? html`
+                    <span class="taskfold-workflow__inspector-caption">
+                      ${t("taskfoldProject.workflowView.targetCurrentHint")}
+                    </span>
+                  `
+                : nothing}
             </div>
             <pre class="taskfold-workflow__inspector-prompt">${selectedCopy.defaultPrompt}</pre>
           </div>
         </div>
 
         <div class="taskfold-workflow__inspector-actions">
+          ${hasEnv
+            ? html`
           <button
             type="button"
             class="tf-btn tf-btn--primary"
@@ -779,6 +936,42 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
                 >${t("taskfoldProject.workflowView.copyPrompt")}</button>
               `
             : nothing}
+              `
+            : html`
+                <button
+                  type="button"
+                  class="tf-btn tf-btn--primary"
+                  data-workflow-action="copy-prompt"
+                  @click=${() => void copyPromptToClipboard(controller, selectedCopy.defaultPrompt)}
+                >${t("taskfoldProject.workflowView.copyPrompt")}</button>
+                ${hasBridge
+                  ? html`
+                      <div class="taskfold-workflow__inspector-subactions">
+                        <button
+                          type="button"
+                          class="tf-btn tf-btn--sm"
+                          data-workflow-action="dispatch-primary"
+                          ?disabled=${!controller.connected || state.agentActionBusy}
+                          @click=${() => {
+                            controller.dispatchSkillToAgent?.(
+                              selectedCopy.skillName,
+                              selectedCopy.defaultPrompt,
+                              "current",
+                            );
+                          }}
+                        >${selectedCopy.primaryLabel}</button>
+                        ${renderSecondaryActionButton(
+                          controller,
+                          selectedCopy.skillName,
+                          selectedCopy.defaultPrompt,
+                          selectedCopy.secondaryAction,
+                          locale,
+                          "secondary",
+                        )}
+                      </div>
+                    `
+                  : nothing}
+              `}
 
           ${state.agentActionBusy
             ? html`<div class="taskfold-workflow__loading" role="status">${t("taskfoldProject.agentBridge.working")}</div>`

@@ -15,18 +15,19 @@ import type {
 import type { TaskfoldCard } from "@taskfold/core/contract/index.js";
 import { z } from "zod";
 import "./components/modal-dialog.ts";
-import type {
-  TaskfoldAgentBridge,
-  TaskfoldAgentDispatchOptions,
-  TaskfoldAgentDispatchResult,
-  TaskfoldAgentDispatchTarget,
-  TaskfoldCardSessionRecord,
-  TaskfoldHost,
-  TaskfoldHostCapabilities,
-  TaskfoldHostEvent,
-  TaskfoldRoute,
-  TaskfoldScreen,
-  TaskfoldWorkflowEnvReport,
+import {
+  isTaskfoldGuideScreen,
+  type TaskfoldAgentBridge,
+  type TaskfoldAgentDispatchOptions,
+  type TaskfoldAgentDispatchResult,
+  type TaskfoldAgentDispatchTarget,
+  type TaskfoldCardSessionRecord,
+  type TaskfoldHost,
+  type TaskfoldHostCapabilities,
+  type TaskfoldHostEvent,
+  type TaskfoldRoute,
+  type TaskfoldScreen,
+  type TaskfoldWorkflowEnvReport,
 } from "./host.ts";
 import {
   resolveInitialTaskfoldLocale,
@@ -66,6 +67,7 @@ const VALID_SCREENS = new Set<TaskfoldScreen>([
   "board",
   "graph",
   "workflow",
+  "pstack",
   "settings",
   "documents",
   "trash",
@@ -805,7 +807,7 @@ export function createAntigravityTaskfoldHost(
       }
       routeProjectId = next;
       if (!next) {
-        if (routeScreen !== "workflow") {
+        if (!isTaskfoldGuideScreen(routeScreen)) {
           routeScreen = "overview";
         }
         routeCardId = undefined;
@@ -824,7 +826,7 @@ export function createAntigravityTaskfoldHost(
       if (!VALID_SCREENS.has(screen)) {
         return;
       }
-      if (screen !== "overview" && screen !== "workflow" && !routeProjectId) {
+      if (screen !== "overview" && !isTaskfoldGuideScreen(screen) && !routeProjectId) {
         return;
       }
       if (screen === routeScreen) {

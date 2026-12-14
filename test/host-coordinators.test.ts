@@ -854,6 +854,9 @@ describe("ProjectShellController", () => {
     expect(state.screen).toBe("overview");
     shell.setScreen("workflow");
     expect(state.screen).toBe("workflow");
+    expect(resolveAllowedRouteScreen("pstack", harness.capabilities)).toBe("pstack");
+    shell.setScreen("pstack");
+    expect(state.screen).toBe("pstack");
 
     await shell.refresh();
     expect(state.loading).toBe(false);

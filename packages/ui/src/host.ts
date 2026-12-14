@@ -61,9 +61,15 @@ export type TaskfoldScreen =
   | "board"
   | "graph"
   | "workflow"
+  | "pstack"
   | "settings"
   | "documents"
   | "trash";
+
+/** 向导页（Matt / pstack）不依赖已选项目，无项目时也可停留。 */
+export function isTaskfoldGuideScreen(screen: TaskfoldScreen | undefined): screen is "workflow" | "pstack" {
+  return screen === "workflow" || screen === "pstack";
+}
 
 /** 已派发到 Antigravity 后台对话的卡片会话记录（存插件数据区，不落盘进 Git 卡片文件）。 */
 export type TaskfoldCardSessionRecord = {

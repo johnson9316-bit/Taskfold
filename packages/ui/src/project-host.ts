@@ -441,6 +441,8 @@ class TaskfoldProjectHost extends LitElement {
       refreshWorkflowEnv: () => void this.shell.refreshWorkflowEnv(),
       selectWorkflowRoute: (route) => this.shell.selectWorkflowRoute(route),
       selectWorkflowNode: (nodeId) => this.shell.selectWorkflowNode(nodeId),
+      selectPstackRoute: (route) => this.shell.selectPstackRoute(route),
+      selectPstackNode: (nodeId) => this.shell.selectPstackNode(nodeId),
       dispatchSkillToAgent: (skill, prompt, target) =>
         void this.shell.dispatchSkillToAgent(skill, prompt, target),
       openScratchFeatureDoc: (documentId) => this.shell.openScratchFeatureDoc(documentId),

@@ -31,6 +31,7 @@ export const shell = {
   list: "列表",
   graph: "图谱",
   workflow: "Matt 向导",
+  pstack: "pstack 向导",
   settings: "设置",
   documents: "资料库",
   language: "语言",

@@ -46,6 +46,7 @@ const SCREEN_VALUES = [
   "board",
   "graph",
   "workflow",
+  "pstack",
   "settings",
   "documents",
   "trash",
