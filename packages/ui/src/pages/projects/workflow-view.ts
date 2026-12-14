@@ -2,8 +2,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import "../../styles/taskfold-workflow.css";
 import { t, tLocale } from "../../i18n/index.ts";
 import { copyTextToClipboardDetailed } from "../../lib/clipboard.ts";
-import { renderIcon, renderWorkflowRouteIcon } from "../../lib/icons.ts";
-import { statusRegistryOf } from "../../lib/statuses.ts";
+import { renderIcon } from "../../lib/icons.ts";
 import {
   createTaskfoldWorkflowPanelUiState,
   type TaskfoldProjectViewController,
@@ -16,8 +15,6 @@ import {
   WORKFLOW_ROUTE_ORDER,
   buildEnvCheckItems,
   computeChecksForNode,
-  computeWorkflowBoardPulse,
-  computeWorkflowNodeBadges,
   computeWorkflowNodeStates,
   findRouteContainingNode,
   getWorkflowNodeCopy,
@@ -31,7 +28,6 @@ import {
   type WorkflowEnvReport,
   type WorkflowLocale,
   type WorkflowLocalizedAction,
-  type WorkflowNodeBadge,
   type WorkflowNodeId,
   type WorkflowNodeState,
   type WorkflowRouteId,
@@ -175,13 +171,11 @@ function renderNodePill(
   nodeId: WorkflowNodeId,
   selectedNodeId: WorkflowNodeId,
   nodeStates: Record<WorkflowNodeId, WorkflowNodeState>,
-  nodeBadges: Partial<Record<WorkflowNodeId, WorkflowNodeBadge>>,
   muted: boolean,
   options: NodePillOptions = {},
 ): TemplateResult {
   const node = WORKFLOW_NODES[nodeId];
   const nodeState = nodeStates[nodeId] ?? "pending";
-  const badge = nodeBadges[nodeId];
   const stateClass = nodeState === "done" ? "tf-is-done" : nodeState === "active" ? "tf-is-active" : "";
   const isSelected = selectedNodeId === nodeId;
   const isOptional = Boolean(options.optional);
@@ -197,9 +191,6 @@ function renderNodePill(
     >
       <span class="taskfold-workflow__pill-dot" aria-hidden="true"></span>
       <span class="taskfold-workflow__pill-cmd">${node.cmd}</span>
-      ${badge
-        ? html`<span class="taskfold-workflow__pill-badge tf-tone-${badge.tone}">${badge.label}</span>`
-        : nothing}
     </button>
   `;
 }
@@ -209,11 +200,10 @@ function renderFlowStage(
   stage: WorkflowRouteStage,
   selectedNodeId: WorkflowNodeId,
   nodeStates: Record<WorkflowNodeId, WorkflowNodeState>,
-  nodeBadges: Partial<Record<WorkflowNodeId, WorkflowNodeBadge>>,
   locale: WorkflowLocale,
 ): TemplateResult {
   const muted = Boolean(stage.muted);
-  const stageClass = `taskfold-workflow__stage ${stage.highlightBox ? "tf-is-highlighted" : ""} ${muted ? "tf-is-muted" : ""}`;
+  const stageClass = `taskfold-workflow__stage ${muted ? "tf-is-muted" : ""}`;
   return html`
     <div class=${stageClass}>
       <div class="taskfold-workflow__stage-title-row">
@@ -226,7 +216,7 @@ function renderFlowStage(
         ? html`
             <div class="taskfold-workflow__stage-stack">
               ${stage.stack.map((nodeId) =>
-                renderNodePill(controller, nodeId, selectedNodeId, nodeStates, nodeBadges, muted, {
+                renderNodePill(controller, nodeId, selectedNodeId, nodeStates, muted, {
                   mainline: !muted,
                 }),
               )}
@@ -243,7 +233,7 @@ function renderFlowStage(
               ${(stage.items ?? []).map(
                 (nodeId, index) => html`
                   ${index > 0 ? html`<span class="taskfold-workflow__pill-arrow" aria-hidden="true">&rarr;</span>` : nothing}
-                  ${renderNodePill(controller, nodeId, selectedNodeId, nodeStates, nodeBadges, muted, {
+                  ${renderNodePill(controller, nodeId, selectedNodeId, nodeStates, muted, {
                     mainline: !muted,
                   })}
                   ${(stage.breaks ?? [])
@@ -262,7 +252,7 @@ function renderFlowStage(
         ? html`
             <div class="taskfold-workflow__stage-sub">
               <span>${t("taskfoldProject.workflowView.or")}</span>
-              ${renderNodePill(controller, stage.alt, selectedNodeId, nodeStates, nodeBadges, muted, {
+              ${renderNodePill(controller, stage.alt, selectedNodeId, nodeStates, muted, {
                 optional: true,
               })}
             </div>
@@ -272,7 +262,7 @@ function renderFlowStage(
         ? html`
             <div class="taskfold-workflow__stage-sub">
               <span>${pickLocalizedText(stage.side.label, locale)}</span>
-              ${renderNodePill(controller, stage.side.node, selectedNodeId, nodeStates, nodeBadges, muted, {
+              ${renderNodePill(controller, stage.side.node, selectedNodeId, nodeStates, muted, {
                 optional: true,
               })}
             </div>
@@ -287,17 +277,11 @@ function isActionDisabled(
   action: WorkflowLocalizedAction,
 ): boolean {
   const { state } = controller;
-  const hasProject = Boolean(state.project || state.selectedProjectId);
   const hasBridge = Boolean(controller.agentBridgeCapabilities);
   switch (action.kind) {
     case "new_chat":
     case "run_skill":
       return !hasBridge || !controller.connected || state.agentActionBusy;
-    case "open_board":
-    case "open_graph":
-      return !hasProject;
-    case "open_documents":
-      return !hasProject || !controller.documentsEnabled;
   }
 }
 
@@ -310,30 +294,10 @@ function triggerNodeAction(
 ): void {
   switch (action.kind) {
     case "new_chat":
-      if (skillName === "__frontier__") {
-        controller.dispatchFrontierToAgent?.("new");
-      } else {
-        controller.dispatchSkillToAgent?.(skillName, defaultPrompt, "new");
-      }
-      return;
-    case "open_board":
-      setNarrowInspectorOpen(controller, false);
-      controller.setScreen("board");
-      return;
-    case "open_graph":
-      setNarrowInspectorOpen(controller, false);
-      controller.setScreen("graph");
-      return;
-    case "open_documents":
-      setNarrowInspectorOpen(controller, false);
-      controller.setScreen("documents");
+      controller.dispatchSkillToAgent?.(skillName, defaultPrompt, "new");
       return;
     case "run_skill": {
       const targetSkill = action.skill ?? skillName;
-      if (targetSkill === "__frontier__") {
-        controller.dispatchFrontierToAgent?.("current");
-        return;
-      }
       const targetPrompt = findNodePromptBySkill(targetSkill, locale) ?? defaultPrompt;
       controller.dispatchSkillToAgent?.(targetSkill, targetPrompt, "current");
       return;
@@ -434,11 +398,7 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
     : "init";
   const route = WORKFLOW_ROUTES[routeId];
   const selectedNodeId = resolveWorkflowNodeId(state.workflowSelectedNode, route.firstNode);
-  const pulse = state.project
-    ? computeWorkflowBoardPulse(state.project, statusRegistryOf(state.project))
-    : null;
-  const nodeStates = computeWorkflowNodeStates(env, pulse);
-  const nodeBadges = computeWorkflowNodeBadges(pulse, locale);
+  const nodeStates = computeWorkflowNodeStates(env);
   const envItems = buildEnvCheckItems(env, locale);
   const envSummary = summarizeEnvCheckItems(envItems, env, locale);
   const envExpanded = isEnvSectionExpanded(controller, env);
@@ -447,9 +407,9 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
   const selectedCopy = getWorkflowNodeCopy(selectedNodeId, locale);
   const selectedState = nodeStates[selectedNodeId] ?? "pending";
   const selectedBadge = statusBadgeInfo(selectedState);
-  const selectedChecks = computeChecksForNode(selectedNodeId, env, locale, pulse);
+  const selectedChecks = computeChecksForNode(selectedNodeId, env, locale);
   const workspaceLabel =
-    env?.workspacePath || state.project?.board.defaultWorkspace?.path || state.project?.board.name;
+    env?.workspacePath || state.project?.board.defaultWorkspace?.path;
 
   return html`
     <section
@@ -467,12 +427,6 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
               ${workspaceLabel
                 ? html`<span class="taskfold-workflow__workspace-pill" title=${workspaceLabel}>${workspaceLabel}</span>`
                 : nothing}
-              <button
-                type="button"
-                class="taskfold-workflow__link-btn"
-                data-workflow-node="ask-matt"
-                @click=${() => pickNode(controller, "ask-matt")}
-              >${t("taskfoldProject.workflowView.askMattShortcut")}</button>
             </div>
           </div>
           <div class="taskfold-workflow__routes">
@@ -488,12 +442,9 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
                   @click=${() => pickRoute(controller, id)}
                 >
                   <span class="taskfold-workflow__route-badge">${pickLocalizedText(item.badge, locale)}</span>
-                  <div class="taskfold-workflow__route-body">
-                    <div class="taskfold-workflow__route-copy">
-                      <span class="taskfold-workflow__route-title">${pickLocalizedText(item.title, locale)}</span>
-                      <span class="taskfold-workflow__route-desc">${pickLocalizedText(item.shortDesc, locale)}</span>
-                    </div>
-                    ${renderWorkflowRouteIcon(id)}
+                  <div class="taskfold-workflow__route-copy">
+                    <span class="taskfold-workflow__route-title">${pickLocalizedText(item.title, locale)}</span>
+                    <span class="taskfold-workflow__route-desc">${pickLocalizedText(item.shortDesc, locale)}</span>
                   </div>
                 </button>
               `;
@@ -521,7 +472,7 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
                   ${index > 0
                     ? html`<div class="taskfold-workflow__stage-arrow" aria-hidden="true">&rarr;</div>`
                     : nothing}
-                  ${renderFlowStage(controller, stage, selectedNodeId, nodeStates, nodeBadges, locale)}
+                  ${renderFlowStage(controller, stage, selectedNodeId, nodeStates, locale)}
                 `,
               )}
             </div>
@@ -786,15 +737,11 @@ export function renderWorkflow(controller: TaskfoldProjectViewController): Templ
             data-workflow-action="dispatch-primary"
             ?disabled=${!controller.agentBridgeCapabilities || !controller.connected || state.agentActionBusy}
             @click=${() => {
-              if (selectedCopy.skillName === "__frontier__") {
-                controller.dispatchFrontierToAgent?.("current");
-              } else {
-                controller.dispatchSkillToAgent?.(
-                  selectedCopy.skillName,
-                  selectedCopy.defaultPrompt,
-                  "current",
-                );
-              }
+              controller.dispatchSkillToAgent?.(
+                selectedCopy.skillName,
+                selectedCopy.defaultPrompt,
+                "current",
+              );
             }}
           >${selectedCopy.primaryLabel}</button>
 

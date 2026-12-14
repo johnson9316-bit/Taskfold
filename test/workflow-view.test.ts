@@ -262,9 +262,17 @@ function makeController(overrides: {
           ? "setup"
           : route === "clear_goal"
             ? "grill-with-docs"
-            : route === "foggy_goal"
+            : route === "small_change"
+              ? "implement"
+              : route === "foggy_goal"
               ? "wayfinder"
-              : "diagnosing-bugs";
+              : route === "triage"
+                ? "triage"
+                : route === "arch_health"
+                  ? "improve-arch"
+                  : route === "ask_matt"
+                    ? "ask-matt"
+                    : "diagnosing-bugs";
     }),
     selectWorkflowNode: vi.fn((nodeId) => {
       state.workflowSelectedNode = nodeId;
@@ -338,7 +346,7 @@ describe("workflow-view UI rendering and interactions", () => {
     );
   });
 
-  it("places Workflow tab right after Graph when project is selected and renders all 4 scenario routes", () => {
+  it("places Matt Guide tab right after Graph when project is selected and renders all 7 scenario routes", () => {
     const project = makeProjectView("alpha");
     const readyEnv = makeEnv({
       projectKey: "alpha",
@@ -368,35 +376,48 @@ describe("workflow-view UI rendering and interactions", () => {
       (btn) => btn.textContent?.trim(),
     );
     expect(tabLabels.indexOf("Graph")).toBeGreaterThanOrEqual(0);
-    expect(tabLabels[tabLabels.indexOf("Graph") + 1]).toBe("Workflow");
+    expect(tabLabels[tabLabels.indexOf("Graph") + 1]).toBe("Matt Guide");
     expect(tabLabels).toEqual(
       expect.arrayContaining([
         "Board",
         "Graph",
-        "Workflow",
+        "Matt Guide",
         "Trash",
         "Settings",
         "Documents",
       ]),
     );
     const activeTab = root.querySelector(".taskfold-project__tabs button.tf-is-active");
-    expect(activeTab?.textContent?.trim()).toBe("Workflow");
+    expect(activeTab?.textContent?.trim()).toBe("Matt Guide");
 
-    // 4 scenario route cards with inline SVG illustrations
+    // 8 scenario route cards: badge shows the slash command, no illustrations
     const routeCards = [...root.querySelectorAll<HTMLButtonElement>(".taskfold-workflow__route-card")];
     expect(routeCards.map((c) => c.dataset.workflowRoute)).toEqual([
       "init",
       "clear_goal",
+      "small_change",
       "foggy_goal",
-      "bug_triage",
+      "triage",
+      "bug_diagnosis",
+      "arch_health",
+      "ask_matt",
+    ]);
+    expect(routeCards.map((c) => c.querySelector(".taskfold-workflow__route-badge")?.textContent)).toEqual([
+      "/setup-matt-pocock-skills",
+      "/grill-with-docs",
+      "/implement",
+      "/wayfinder",
+      "/triage",
+      "/diagnosing-bugs",
+      "/improve-codebase-architecture",
+      "/ask-matt",
     ]);
     for (const card of routeCards) {
-      expect(card.querySelector("svg.taskfold-workflow__route-icon")).not.toBeNull();
+      expect(card.querySelector("svg")).toBeNull();
     }
 
-    // clear_goal renders milestone chip, highlighted Taskfold stage, alt pill, and side pill
+    // clear_goal renders milestone chip, alt pill, and side pill
     expect(root.querySelector(".taskfold-workflow__milestone-chip")?.textContent).toBe("Clear goal");
-    expect(root.querySelector(".taskfold-workflow__stage.tf-is-highlighted")).not.toBeNull();
     expect(root.querySelector('.taskfold-workflow__flow-card [data-workflow-node="implement-spec"]')).not.toBeNull();
     expect(root.querySelector('.taskfold-workflow__flow-card [data-workflow-node="prototype"]')).not.toBeNull();
 
@@ -408,9 +429,10 @@ describe("workflow-view UI rendering and interactions", () => {
     expect(root.querySelector(".taskfold-workflow__stage-stack")).not.toBeNull();
     expect(root.querySelector(".taskfold-workflow__inspector-cmd")?.textContent).toBe("/wayfinder");
 
-    // Click ask-matt shortcut, env check item, and supporting card
-    root.querySelector<HTMLButtonElement>('.taskfold-workflow__link-btn[data-workflow-node="ask-matt"]')!.click();
-    expect(controller.selectWorkflowNode).toHaveBeenCalledWith("ask-matt");
+    // Click ask_matt route card, env check item, and supporting card
+    expect(root.querySelector(".taskfold-workflow__link-btn")).toBeNull();
+    root.querySelector<HTMLButtonElement>('[data-workflow-route="ask_matt"]')!.click();
+    expect(controller.selectWorkflowRoute).toHaveBeenCalledWith("ask_matt");
     render(renderWorkflow(controller), root);
     expect(root.querySelector(".taskfold-workflow__inspector-cmd")?.textContent).toBe("/ask-matt");
 
@@ -431,7 +453,7 @@ describe("workflow-view UI rendering and interactions", () => {
     expect(controller.refreshWorkflowEnv).toHaveBeenCalledTimes(1);
   });
 
-  it("dispatches Frontier on board node and supports open_board, open_graph, open_documents, and run_skill actions", () => {
+  it("dispatches skills from node actions without navigating to any Taskfold screen", () => {
     const project = makeProjectView("auth");
     const activeEnv = makeEnv({
       projectKey: "auth",
@@ -469,40 +491,50 @@ describe("workflow-view UI rendering and interactions", () => {
       screen: "workflow",
       workflowEnv: activeEnv,
       workflowRoute: "clear_goal",
-      workflowSelectedNode: "board",
+      workflowSelectedNode: "implement",
     });
     const root = document.createElement("div");
 
     render(renderWorkflow(controller), root);
 
-    expect(root.querySelector(".taskfold-workflow__inspector-cmd")?.textContent).toBe("Taskfold Frontier");
-    expect(root.querySelector(".taskfold-workflow__inspector-checks")?.textContent).toContain(
-      "Frontier ready (2) · blocked (1) · done (1/4)",
-    );
+    expect(root.querySelector(".taskfold-workflow__inspector-cmd")?.textContent).toBe("/implement");
+    expect(root.querySelector(".taskfold-workflow__inspector-checks")?.textContent).toContain("2");
 
-    // Primary on __frontier__ calls dispatchFrontierToAgent("current")
+    // Primary dispatches the node skill to the current conversation
     root.querySelector<HTMLButtonElement>('[data-workflow-action="dispatch-primary"]')!.click();
-    expect(controller.dispatchFrontierToAgent).toHaveBeenCalledWith("current");
-
-    // Secondary open_board & tertiary open_graph
-    root.querySelector<HTMLButtonElement>('[data-workflow-action="secondary"]')!.click();
-    expect(controller.setScreen).toHaveBeenCalledWith("board");
-    root.querySelector<HTMLButtonElement>('[data-workflow-action="tertiary"]')!.click();
-    expect(controller.setScreen).toHaveBeenCalledWith("graph");
-
-    // Node with open_documents (to-spec secondary)
-    controller.state.workflowSelectedNode = "to-spec";
-    render(renderWorkflow(controller), root);
-    root.querySelector<HTMLButtonElement>('[data-workflow-action="secondary"]')!.click();
-    expect(controller.setScreen).toHaveBeenCalledWith("documents");
-
-    // Node with run_skill (to-spec tertiary -> /to-tickets)
-    root.querySelector<HTMLButtonElement>('[data-workflow-action="tertiary"]')!.click();
     expect(controller.dispatchSkillToAgent).toHaveBeenCalledWith(
-      "/to-tickets",
-      getWorkflowNodeCopy("to-tickets", "en").defaultPrompt,
+      "/implement",
+      getWorkflowNodeCopy("implement", "en").defaultPrompt,
       "current",
     );
+
+    // Secondary new_chat dispatches the same skill into a new conversation; /implement has no tertiary action
+    root.querySelector<HTMLButtonElement>('[data-workflow-action="secondary"]')!.click();
+    expect(controller.dispatchSkillToAgent).toHaveBeenCalledWith(
+      "/implement",
+      getWorkflowNodeCopy("implement", "en").defaultPrompt,
+      "new",
+    );
+    expect(root.querySelector('[data-workflow-action="tertiary"]')).toBeNull();
+
+    // to-tickets: secondary run_skill -> /implement, tertiary run_skill -> /implement-spec
+    controller.state.workflowSelectedNode = "to-tickets";
+    render(renderWorkflow(controller), root);
+    root.querySelector<HTMLButtonElement>('[data-workflow-action="secondary"]')!.click();
+    expect(controller.dispatchSkillToAgent).toHaveBeenCalledWith(
+      "/implement",
+      getWorkflowNodeCopy("implement", "en").defaultPrompt,
+      "current",
+    );
+    root.querySelector<HTMLButtonElement>('[data-workflow-action="tertiary"]')!.click();
+    expect(controller.dispatchSkillToAgent).toHaveBeenCalledWith(
+      "/implement-spec",
+      getWorkflowNodeCopy("implement-spec", "en").defaultPrompt,
+      "current",
+    );
+
+    expect(controller.dispatchFrontierToAgent).not.toHaveBeenCalled();
+    expect(controller.setScreen).not.toHaveBeenCalled();
   });
 
   it("renders loading, env error, agent feedback/error banners, and disables dispatches when disconnected", () => {
@@ -624,7 +656,7 @@ describe("workflow-view UI rendering and interactions", () => {
     });
     render(renderWorkflowOverviewBanner(readyCtrl), root);
     expect(root.querySelector(".taskfold-workflow__ratio-badge")?.textContent?.trim()).toBe(
-      "6 / 6 ready",
+      "4 / 4 ready",
     );
     expect(root.querySelector('[data-workflow-action="quick-setup"]')).toBeNull();
   });
@@ -655,13 +687,13 @@ describe("workflow-view UI rendering and interactions", () => {
     render(renderTaskfoldProjects(controller), root);
 
     const activeTab = root.querySelector(".taskfold-project__tabs button.tf-is-active");
-    expect(activeTab?.textContent?.trim()).toBe("流程向导");
+    expect(activeTab?.textContent?.trim()).toBe("Matt 向导");
     expect(root.querySelector(".taskfold-workflow__status-badge")?.textContent?.trim()).toBe("已完成");
     expect(root.querySelector(".taskfold-workflow__section-title")?.textContent).toContain(
       "当前处于哪个阶段",
     );
     expect(root.querySelector(".taskfold-workflow__ratio-badge")?.textContent?.trim()).toContain(
-      "5 / 6 已就绪",
+      "3 / 4 已就绪",
     );
   });
 
@@ -698,15 +730,10 @@ describe("workflow-view UI rendering and interactions", () => {
     expect(controller.selectWorkflowRoute).toHaveBeenCalledWith("foggy_goal");
     render(renderTaskfoldProjects(controller), root);
 
-    // wayfinder has open_graph (secondary) and open_documents (tertiary)
-    const graphBtn = root.querySelector<HTMLButtonElement>('[data-workflow-action="secondary"]')!;
-    const docsBtn = root.querySelector<HTMLButtonElement>('[data-workflow-action="tertiary"]')!;
-    expect(graphBtn.disabled).toBe(false);
-    expect(docsBtn.disabled).toBe(false);
-    graphBtn.click();
-    expect(controller.setScreen).toHaveBeenCalledWith("graph");
-    docsBtn.click();
-    expect(controller.setScreen).toHaveBeenCalledWith("documents");
+    // wayfinder only has a new_chat action, which also needs the agent bridge
+    expect(root.querySelector<HTMLButtonElement>('[data-workflow-action="secondary"]')?.disabled).toBe(true);
+    expect(root.querySelector('[data-workflow-action="tertiary"]')).toBeNull();
+    expect(controller.setScreen).not.toHaveBeenCalled();
   });
 
   it("renders workflow cleanly without state.project after returning to overview and clicking CTA", () => {
@@ -820,7 +847,7 @@ describe("workflow-view UI rendering and interactions", () => {
     // 5. Fallback when controller omits selectWorkflowRoute / selectWorkflowNode mutates state directly
     controller.selectWorkflowRoute = undefined;
     controller.selectWorkflowNode = undefined;
-    controller.state.workflowRoute = "bug_triage";
+    controller.state.workflowRoute = "bug_diagnosis";
     controller.state.workflowSelectedNode = "diagnosing-bugs";
     render(renderWorkflow(controller), root);
 
@@ -926,7 +953,6 @@ describe("workflow-view UI rendering and interactions", () => {
       "grill-with-docs",
       "to-spec",
       "to-tickets",
-      "board",
       "implement",
       "code-review",
       "pr",
@@ -942,6 +968,13 @@ describe("workflow-view UI rendering and interactions", () => {
       expect(pill?.classList.contains("tf-is-mainline"), `${optionalId} not mainline`).toBe(false);
     }
 
+    // Small change: /implement is the mainline, no spec/tickets stages
+    controller.state.workflowRoute = "small_change";
+    render(renderWorkflow(controller), root);
+    const smallMain = root.querySelector('.taskfold-workflow__flow-card [data-workflow-node="implement"]');
+    expect(smallMain?.classList.contains("tf-is-mainline")).toBe(true);
+    expect(root.querySelector('.taskfold-workflow__flow-card [data-workflow-node="to-spec"]')).toBeNull();
+
     // Scene 2: foggy_goal
     controller.state.workflowRoute = "foggy_goal";
     render(renderWorkflow(controller), root);
@@ -953,7 +986,6 @@ describe("workflow-view UI rendering and interactions", () => {
       "domain-modeling",
       "to-spec",
       "to-tickets",
-      "board",
       "implement-spec",
       "code-review",
       "pr",
@@ -967,14 +999,32 @@ describe("workflow-view UI rendering and interactions", () => {
     expect(foggyAlt?.classList.contains("tf-is-optional")).toBe(true);
     expect(foggyAlt?.classList.contains("tf-is-mainline")).toBe(false);
 
-    // Scene 3: bug_triage
-    controller.state.workflowRoute = "bug_triage";
+    // Scene 3: triage
+    controller.state.workflowRoute = "triage";
     render(renderWorkflow(controller), root);
-    const triageAlt = root.querySelector('.taskfold-workflow__flow-card [data-workflow-node="triage"]');
-    expect(triageAlt?.classList.contains("tf-is-optional")).toBe(true);
-    expect(triageAlt?.classList.contains("tf-is-mainline")).toBe(false);
+    const triageMain = root.querySelector('.taskfold-workflow__flow-card [data-workflow-node="triage"]');
+    expect(triageMain?.classList.contains("tf-is-mainline")).toBe(true);
+    expect(triageMain?.classList.contains("tf-is-optional")).toBe(false);
+
+    // Scene 4: bug_diagnosis
+    controller.state.workflowRoute = "bug_diagnosis";
+    render(renderWorkflow(controller), root);
     const diagMain = root.querySelector('.taskfold-workflow__flow-card [data-workflow-node="diagnosing-bugs"]');
     expect(diagMain?.classList.contains("tf-is-mainline")).toBe(true);
+    expect(root.querySelector('.taskfold-workflow__flow-card [data-workflow-node="improve-arch"]')).not.toBeNull();
+
+    // Scene 5: arch_health
+    controller.state.workflowRoute = "arch_health";
+    render(renderWorkflow(controller), root);
+    const archMain = root.querySelector('.taskfold-workflow__flow-card [data-workflow-node="improve-arch"]');
+    expect(archMain?.classList.contains("tf-is-mainline")).toBe(true);
+    expect(root.querySelector('.taskfold-workflow__flow-card [data-workflow-node="codebase-design"]')).not.toBeNull();
+
+    // Scene 6: ask_matt
+    controller.state.workflowRoute = "ask_matt";
+    render(renderWorkflow(controller), root);
+    const askPill = root.querySelector('.taskfold-workflow__flow-card [data-workflow-node="ask-matt"]');
+    expect(askPill?.classList.contains("tf-is-mainline")).toBe(true);
 
     // Scene 0: init (stage 0 is mainline, muted stages stay muted without mainline/optional)
     controller.state.workflowRoute = "init";
@@ -1022,13 +1072,13 @@ describe("workflow-view UI rendering and interactions", () => {
       "/handoff",
     );
 
-    const executionStage = stages.find((stage) => stage.querySelector('[data-workflow-node="board"]'));
+    const executionStage = stages.find((stage) => stage.querySelector('[data-workflow-node="implement"]'));
     expect(executionStage?.querySelector(".taskfold-workflow__session-scope")?.textContent).toContain(
       "New execution session",
     );
   });
 
-  it("omits Live Board Pulse while rendering live pill badges, active states, and inspector checks from loaded project state", async () => {
+  it("ignores loaded Taskfold board cards: no pill badges, no board node, no live board checks", async () => {
     const makeCard = (id: string, status: string, extra: Partial<TaskfoldCard> = {}): TaskfoldCard => ({
       id,
       title: `Task ${id}`,
@@ -1083,52 +1133,19 @@ describe("workflow-view UI rendering and interactions", () => {
     const root = document.createElement("div");
     render(renderWorkflow(controller), root);
 
-    // Live Board Pulse section has been deliberately removed from workflow-view
+    // The guide is pure mattpocock/skills: board cards never leak into pills, badges, or inspector checks
     expect(root.querySelector(".taskfold-workflow__pulse")).toBeNull();
     expect(root.querySelector("[data-workflow-pulse-metric]")).toBeNull();
     expect(root.querySelector('[data-workflow-action="recommended-next"]')).toBeNull();
+    expect(root.querySelector('[data-workflow-node="board"]')).toBeNull();
+    expect(root.querySelector(".taskfold-workflow__pill-badge")).toBeNull();
+    expect(root.querySelector(".taskfold-workflow__inspector-checks")?.textContent).not.toMatch(/live board|看板/i);
 
-    // Pipeline pills still reflect live board state & badges
-    const frontierPill = root.querySelector<HTMLButtonElement>(
-      '.taskfold-workflow__flow-card [data-workflow-node="board"]',
-    );
-    expect(frontierPill?.classList.contains("tf-is-active")).toBe(true);
-    expect(frontierPill?.querySelector(".taskfold-workflow__pill-badge")?.textContent).toBe("3 ready");
-
-    const implementPill = root.querySelector(
-      '.taskfold-workflow__flow-card [data-workflow-node="implement"]',
-    );
-    expect(implementPill?.classList.contains("tf-is-active")).toBe(true);
-    expect(implementPill?.querySelector(".taskfold-workflow__pill-badge")?.textContent).toBe("1 active");
-
-    const reviewPill = root.querySelector(
-      '.taskfold-workflow__flow-card [data-workflow-node="code-review"]',
-    );
-    expect(reviewPill?.classList.contains("tf-is-active")).toBe(true);
-    expect(reviewPill?.querySelector(".taskfold-workflow__pill-badge")?.textContent).toBe("2 review");
-
-    // Selecting board node surfaces live board check in inspector
-    frontierPill!.click();
-    render(renderWorkflow(controller), root);
-    expect(root.querySelector(".taskfold-workflow__inspector-checks")?.textContent).toContain(
-      "Live board: 3 Frontier ready · 1 started · 1 blocked",
-    );
-
-    // Localized zh-CN badges & live inspector checks
     await i18n.setLocale("zh-CN", { persist: false });
     controller.locale = "zh-CN";
     render(renderWorkflow(controller), root);
-    expect(root.querySelector(".taskfold-workflow__pulse")).toBeNull();
-    expect(
-      root.querySelector(
-        '.taskfold-workflow__flow-card [data-workflow-node="board"] .taskfold-workflow__pill-badge',
-      )?.textContent,
-    ).toBe("3 可领");
-    expect(
-      root.querySelector(
-        '.taskfold-workflow__flow-card [data-workflow-node="code-review"] .taskfold-workflow__pill-badge',
-      )?.textContent,
-    ).toBe("2 待审");
+    expect(root.querySelector(".taskfold-workflow__pill-badge")).toBeNull();
+    expect(root.textContent).not.toMatch(/taskfold|看板/i);
     expect(root.querySelectorAll("[style]")).toHaveLength(0);
   });
 
@@ -1233,7 +1250,7 @@ describe("workflow-view UI rendering and interactions", () => {
     expect(workflowRoot().classList.contains("tf-is-inspector-open")).toBe(false);
 
     // Escape inside inspector dismisses it
-    root.querySelector<HTMLButtonElement>('.taskfold-workflow__flow-card [data-workflow-node="board"]')!.click();
+    root.querySelector<HTMLButtonElement>('.taskfold-workflow__flow-card [data-workflow-node="implement-spec"]')!.click();
     render(renderWorkflow(controller), root);
     expect(workflowRoot().classList.contains("tf-is-inspector-open")).toBe(true);
 
@@ -1273,7 +1290,7 @@ describe("workflow-view UI rendering and interactions", () => {
       screen: "workflow",
       workflowEnv: makeEnv(),
       workflowRoute: "clear_goal",
-      workflowSelectedNode: "to-spec",
+      workflowSelectedNode: "to-tickets",
     });
     controller.agentBridgeCapabilities = undefined;
 
@@ -1286,7 +1303,7 @@ describe("workflow-view UI rendering and interactions", () => {
     expect(body).not.toBeNull();
     expect(actions).not.toBeNull();
     expect(body!.contains(actions)).toBe(false);
-    expect(body!.querySelector(".taskfold-workflow__inspector-cmd")?.textContent).toBe("/to-spec");
+    expect(body!.querySelector(".taskfold-workflow__inspector-cmd")?.textContent).toBe("/to-tickets");
 
     // Only dispatch-primary holds tf-btn--primary; secondary, tertiary, and copy-prompt use tf-btn--sm
     const primaryButtons = inspector.querySelectorAll("button.tf-btn--primary");

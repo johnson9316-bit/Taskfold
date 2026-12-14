@@ -29,7 +29,7 @@ export const shell = {
   board: "Board",
   list: "List",
   graph: "Graph",
-  workflow: "Workflow",
+  workflow: "Matt Guide",
   settings: "Settings",
   documents: "Documents",
   language: "Language",

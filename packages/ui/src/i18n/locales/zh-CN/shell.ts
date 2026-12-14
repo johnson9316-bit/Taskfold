@@ -30,7 +30,7 @@ export const shell = {
   board: "看板",
   list: "列表",
   graph: "图谱",
-  workflow: "流程向导",
+  workflow: "Matt 向导",
   settings: "设置",
   documents: "资料库",
   language: "语言",

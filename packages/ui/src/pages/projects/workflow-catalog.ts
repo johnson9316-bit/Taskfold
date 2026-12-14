@@ -2,19 +2,19 @@
  * `mattpocock/skills` 情景流程向导目录、纯状态推导与环境自检（文案全部由 i18n `tLocale` 提供）。
  * 保持零 Node 依赖与纯函数设计，供浏览器看板与单测直接复用。
  */
-import { analyzeCardFrontier, computeTaskfoldFrontier } from "@taskfold/core/board-frontier.js";
-import { cardPhase } from "@taskfold/core/card-phase.js";
-import { hasOpenQuestions } from "@taskfold/core/card-questions.js";
-import type { TaskfoldProjectView } from "@taskfold/core/contract/index.js";
-import {
-  resolveStatusRegistry,
-  type TaskfoldStatusRegistry,
-} from "@taskfold/core/status-registry.js";
 import { tLocale } from "../../i18n/index.ts";
 
 export type WorkflowLocale = "zh-CN" | "en";
 
-export type WorkflowRouteId = "init" | "clear_goal" | "foggy_goal" | "bug_triage";
+export type WorkflowRouteId =
+  | "init"
+  | "clear_goal"
+  | "small_change"
+  | "foggy_goal"
+  | "triage"
+  | "bug_diagnosis"
+  | "arch_health"
+  | "ask_matt";
 
 export type WorkflowNodeId =
   | "setup"
@@ -27,7 +27,6 @@ export type WorkflowNodeId =
   | "grilling"
   | "to-spec"
   | "to-tickets"
-  | "board"
   | "implement"
   | "implement-spec"
   | "code-review"
@@ -40,12 +39,7 @@ export type WorkflowNodeId =
 
 export type WorkflowNodeState = "done" | "active" | "pending";
 
-export type WorkflowSecondaryActionKind =
-  | "new_chat"
-  | "open_board"
-  | "open_graph"
-  | "open_documents"
-  | "run_skill";
+export type WorkflowSecondaryActionKind = "new_chat" | "run_skill";
 
 export type WorkflowLocalizedText =
   | string
@@ -121,7 +115,6 @@ export type WorkflowRouteStage = {
   };
   readonly milestone?: WorkflowLocalizedText;
   readonly muted?: boolean;
-  readonly highlightBox?: boolean;
 };
 
 export type WorkflowRouteDefinition = {
@@ -195,45 +188,6 @@ export type WorkflowEnvSummary = {
   readonly text: string;
 };
 
-export type WorkflowBoardPulse = {
-  readonly projectName: string;
-  readonly activeMilestoneCount: number;
-  readonly activeCardCount: number;
-  readonly completedCount: number;
-  readonly cancelledCount: number;
-  readonly openCardCount: number;
-  readonly frontierCount: number;
-  readonly startedCount: number;
-  readonly reviewCount: number;
-  readonly questionCount: number;
-  readonly blockedCount: number;
-  readonly triageCount: number;
-};
-
-export type WorkflowNodeBadge = {
-  readonly label: string;
-  readonly tone: "success" | "accent" | "info" | "warn";
-};
-
-export type WorkflowNextStepAction =
-  | {
-      readonly kind: "open_board_questions";
-      readonly label: string;
-      readonly hint: string;
-    }
-  | {
-      readonly kind: "open_board";
-      readonly label: string;
-      readonly hint: string;
-    }
-  | {
-      readonly kind: "select_node";
-      readonly routeId: WorkflowRouteId;
-      readonly nodeId: WorkflowNodeId;
-      readonly label: string;
-      readonly hint: string;
-    };
-
 export const WORKFLOW_NODE_ORDER: readonly WorkflowNodeId[] = [
   "setup",
   "grill-with-docs",
@@ -245,7 +199,6 @@ export const WORKFLOW_NODE_ORDER: readonly WorkflowNodeId[] = [
   "grilling",
   "to-spec",
   "to-tickets",
-  "board",
   "implement",
   "implement-spec",
   "code-review",
@@ -260,8 +213,12 @@ export const WORKFLOW_NODE_ORDER: readonly WorkflowNodeId[] = [
 export const WORKFLOW_ROUTE_ORDER: readonly WorkflowRouteId[] = [
   "init",
   "clear_goal",
+  "small_change",
   "foggy_goal",
-  "bug_triage",
+  "triage",
+  "bug_diagnosis",
+  "arch_health",
+  "ask_matt",
 ];
 
 export const SUPPORTING_WORKFLOW_NODE_IDS: readonly WorkflowNodeId[] = [
@@ -288,7 +245,7 @@ type WorkflowNodeSpec = {
     readonly kind: WorkflowSecondaryActionKind;
     readonly skill?: string;
   };
-  readonly tertiaryAction: {
+  readonly tertiaryAction?: {
     readonly kind: WorkflowSecondaryActionKind;
     readonly skill?: string;
   };
@@ -317,11 +274,15 @@ function defineWorkflowNode(
       label: `${prefix}.secondaryActionLabel`,
       ...(spec.secondaryAction.skill ? { skill: spec.secondaryAction.skill } : {}),
     },
-    tertiaryAction: {
-      kind: spec.tertiaryAction.kind,
-      label: `${prefix}.tertiaryActionLabel`,
-      ...(spec.tertiaryAction.skill ? { skill: spec.tertiaryAction.skill } : {}),
-    },
+    ...(spec.tertiaryAction
+      ? {
+          tertiaryAction: {
+            kind: spec.tertiaryAction.kind,
+            label: `${prefix}.tertiaryActionLabel`,
+            ...(spec.tertiaryAction.skill ? { skill: spec.tertiaryAction.skill } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -329,23 +290,18 @@ export const WORKFLOW_NODES: Readonly<Record<WorkflowNodeId, WorkflowNodeDefinit
   setup: defineWorkflowNode("setup", {
     cmd: "/setup-matt-pocock-skills",
     secondaryAction: { kind: "new_chat" },
-    tertiaryAction: { kind: "open_documents" },
   }),
   "grill-with-docs": defineWorkflowNode("grill-with-docs", {
     secondaryAction: { kind: "new_chat" },
-    tertiaryAction: { kind: "open_documents" },
   }),
   wayfinder: defineWorkflowNode("wayfinder", {
-    secondaryAction: { kind: "open_graph" },
-    tertiaryAction: { kind: "open_documents" },
+    secondaryAction: { kind: "new_chat" },
   }),
   "diagnosing-bugs": defineWorkflowNode("diagnosing-bugs", {
     secondaryAction: { kind: "new_chat" },
-    tertiaryAction: { kind: "open_board" },
   }),
   triage: defineWorkflowNode("triage", {
-    secondaryAction: { kind: "open_board" },
-    tertiaryAction: { kind: "open_documents" },
+    secondaryAction: { kind: "new_chat" },
   }),
   prototype: defineWorkflowNode("prototype", {
     secondaryAction: { kind: "new_chat" },
@@ -353,57 +309,42 @@ export const WORKFLOW_NODES: Readonly<Record<WorkflowNodeId, WorkflowNodeDefinit
   }),
   research: defineWorkflowNode("research", {
     secondaryAction: { kind: "new_chat" },
-    tertiaryAction: { kind: "open_documents" },
   }),
   grilling: defineWorkflowNode("grilling", {
     secondaryAction: { kind: "run_skill", skill: "/grill-with-docs" },
     tertiaryAction: { kind: "new_chat" },
   }),
   "to-spec": defineWorkflowNode("to-spec", {
-    secondaryAction: { kind: "open_documents" },
-    tertiaryAction: { kind: "run_skill", skill: "/to-tickets" },
+    secondaryAction: { kind: "run_skill", skill: "/to-tickets" },
   }),
   "to-tickets": defineWorkflowNode("to-tickets", {
-    secondaryAction: { kind: "open_board" },
-    tertiaryAction: { kind: "open_graph" },
-  }),
-  board: defineWorkflowNode("board", {
-    cmd: "Taskfold Frontier",
-    skillName: "__frontier__",
-    secondaryAction: { kind: "open_board" },
-    tertiaryAction: { kind: "open_graph" },
+    secondaryAction: { kind: "run_skill", skill: "/implement" },
+    tertiaryAction: { kind: "run_skill", skill: "/implement-spec" },
   }),
   implement: defineWorkflowNode("implement", {
     secondaryAction: { kind: "new_chat" },
-    tertiaryAction: { kind: "open_board" },
   }),
   "implement-spec": defineWorkflowNode("implement-spec", {
-    secondaryAction: { kind: "open_board" },
-    tertiaryAction: { kind: "open_graph" },
+    secondaryAction: { kind: "new_chat" },
   }),
   "code-review": defineWorkflowNode("code-review", {
     secondaryAction: { kind: "run_skill", skill: "/pr" },
-    tertiaryAction: { kind: "open_board" },
   }),
   pr: defineWorkflowNode("pr", {
     secondaryAction: { kind: "run_skill", skill: "/code-review" },
-    tertiaryAction: { kind: "open_board" },
   }),
   retro: defineWorkflowNode("retro", {
-    secondaryAction: { kind: "open_documents" },
-    tertiaryAction: { kind: "run_skill", skill: "/grill-with-docs" },
+    secondaryAction: { kind: "run_skill", skill: "/grill-with-docs" },
   }),
   "ask-matt": defineWorkflowNode("ask-matt", {
     secondaryAction: { kind: "new_chat" },
     tertiaryAction: { kind: "run_skill", skill: "/setup-matt-pocock-skills" },
   }),
   "domain-modeling": defineWorkflowNode("domain-modeling", {
-    secondaryAction: { kind: "open_documents" },
-    tertiaryAction: { kind: "run_skill", skill: "/grill-with-docs" },
+    secondaryAction: { kind: "run_skill", skill: "/grill-with-docs" },
   }),
   "codebase-design": defineWorkflowNode("codebase-design", {
     secondaryAction: { kind: "run_skill", skill: "/improve-codebase-architecture" },
-    tertiaryAction: { kind: "open_documents" },
   }),
   "improve-arch": defineWorkflowNode("improve-arch", {
     cmd: "/improve-codebase-architecture",
@@ -420,7 +361,6 @@ type WorkflowRouteStageSpec = {
   readonly sideNode?: WorkflowNodeId;
   readonly hasMilestone?: boolean;
   readonly muted?: boolean;
-  readonly highlightBox?: boolean;
 };
 
 function defineWorkflowRoute(
@@ -459,7 +399,6 @@ function defineWorkflowRoute(
           : {}),
         ...(stage.hasMilestone ? { milestone: `${stagePrefix}.milestone` } : {}),
         ...(stage.muted ? { muted: true } : {}),
-        ...(stage.highlightBox ? { highlightBox: true } : {}),
       };
     }),
   };
@@ -468,9 +407,12 @@ function defineWorkflowRoute(
 export const WORKFLOW_ROUTES: Readonly<Record<WorkflowRouteId, WorkflowRouteDefinition>> = {
   init: defineWorkflowRoute("init", "setup", [
     { items: ["setup"] },
-    { stack: ["grill-with-docs", "wayfinder", "triage"], muted: true },
+    {
+      stack: ["grill-with-docs", "wayfinder", "triage", "diagnosing-bugs", "improve-arch"],
+      muted: true,
+    },
     { items: ["to-spec", "to-tickets"], muted: true },
-    { items: ["board", "implement", "retro"], muted: true },
+    { items: ["implement", "retro"], muted: true },
   ]),
   clear_goal: defineWorkflowRoute("clear_goal", "grill-with-docs", [
     {
@@ -478,20 +420,43 @@ export const WORKFLOW_ROUTES: Readonly<Record<WorkflowRouteId, WorkflowRouteDefi
       breaks: ["grill-with-docs"],
       sideNode: "prototype",
     },
-    { items: ["board", "implement"], alt: "implement-spec", highlightBox: true },
+    { items: ["implement"], alt: "implement-spec" },
     { items: ["code-review", "pr", "retro"] },
+  ]),
+  small_change: defineWorkflowRoute("small_change", "implement", [
+    { items: ["implement"] },
+    { items: ["code-review", "pr"] },
+    { stack: ["grill-with-docs", "to-tickets", "wayfinder"], muted: true },
   ]),
   foggy_goal: defineWorkflowRoute("foggy_goal", "wayfinder", [
     { items: ["wayfinder"] },
     { stack: ["prototype", "research", "grilling", "domain-modeling"] },
     { items: ["to-spec", "to-tickets"], hasMilestone: true },
-    { items: ["board", "implement-spec"], alt: "implement", highlightBox: true },
+    { items: ["implement-spec"], alt: "implement" },
     { items: ["code-review", "pr", "retro"] },
   ]),
-  bug_triage: defineWorkflowRoute("bug_triage", "diagnosing-bugs", [
-    { items: ["diagnosing-bugs"], alt: "triage" },
-    { items: ["board", "implement"], highlightBox: true },
-    { items: ["code-review", "retro"] },
+  triage: defineWorkflowRoute("triage", "triage", [
+    { items: ["triage"] },
+    { items: ["implement"] },
+    { items: ["code-review", "pr", "retro"] },
+  ]),
+  bug_diagnosis: defineWorkflowRoute("bug_diagnosis", "diagnosing-bugs", [
+    { items: ["diagnosing-bugs"] },
+    { items: ["retro"], sideNode: "improve-arch" },
+    { items: ["code-review", "pr"] },
+  ]),
+  arch_health: defineWorkflowRoute("arch_health", "improve-arch", [
+    { items: ["improve-arch"], sideNode: "codebase-design" },
+    { items: ["grill-with-docs", "to-spec", "to-tickets"] },
+    { items: ["implement"] },
+    { items: ["code-review", "pr", "retro"] },
+  ]),
+  ask_matt: defineWorkflowRoute("ask_matt", "ask-matt", [
+    { items: ["ask-matt"] },
+    {
+      stack: ["grill-with-docs", "wayfinder", "triage", "diagnosing-bugs", "improve-arch"],
+      muted: true,
+    },
   ]),
 };
 
@@ -664,24 +629,20 @@ function formatFeatureList(features: readonly WorkflowScratchFeatureSummary[]): 
 }
 
 /**
- * 基于环境探测报告与实时看板状态为指定流程节点生成自检项（`ok` + i18n 文案）。
+ * 基于环境探测报告为指定流程节点生成自检项（`ok` + i18n 文案）。
  */
 export function computeChecksForNode(
   nodeId: WorkflowNodeId | string,
   env: WorkflowEnvReport | null | undefined,
   locale: WorkflowLocale,
-  pulse?: WorkflowBoardPulse | null,
 ): WorkflowNodeCheck[] {
   if (!isWorkflowNodeId(nodeId)) {
     return [];
   }
   const tr = (subkey: string, params?: Record<string, string | number>) =>
     catalogText(locale, subkey, params);
-  const liveCheck = computeLiveBoardCheckForNode(nodeId, pulse, locale);
   if (!env) {
-    return liveCheck
-      ? [liveCheck, { ok: false, text: tr("text.noEnv") }]
-      : [{ ok: false, text: tr("text.noEnv") }];
+    return [{ ok: false, text: tr("text.noEnv") }];
   }
 
   const { globalSkills, repo, scratch } = env;
@@ -694,8 +655,6 @@ export function computeChecksForNode(
       ? tr("text.trackerReady", { kind: trackerLabel })
       : tr("text.trackerMissing"),
   });
-  const appendLive = (checks: WorkflowNodeCheck[]): WorkflowNodeCheck[] =>
-    liveCheck ? [liveCheck, ...checks] : checks;
 
   switch (nodeId) {
     case "setup": {
@@ -795,7 +754,7 @@ export function computeChecksForNode(
     }
 
     case "triage":
-      return appendLive([
+      return [
         {
           ok: repo.hasDocsAgentsTracker && repo.hasDocsAgentsTriageLabels,
           text:
@@ -813,7 +772,7 @@ export function computeChecksForNode(
                 })
               : tr("checks.triageNoLocalTickets"),
         },
-      ]);
+      ];
 
     case "to-spec":
       return [
@@ -846,54 +805,11 @@ export function computeChecksForNode(
         },
       ];
 
-    case "board": {
-      const checks: WorkflowNodeCheck[] = [
-        {
-          ok: env.mcpConnected,
-          text: env.mcpConnected
-            ? tr("checks.boardMcpConnected")
-            : tr("checks.boardMcpDisconnected"),
-        },
-        {
-          ok:
-            scratch.totalIssues > 0 &&
-            (scratch.frontierCount > 0 || scratch.completedCount === scratch.totalIssues),
-          text:
-            scratch.totalIssues === 0
-              ? tr("checks.boardNoTickets")
-              : scratch.frontierCount > 0
-                ? tr("checks.boardFrontierSummary", {
-                    frontierCount: scratch.frontierCount,
-                    blockedCount: scratch.blockedCount,
-                    completedCount: scratch.completedCount,
-                    totalIssues: scratch.totalIssues,
-                  })
-                : scratch.completedCount === scratch.totalIssues
-                  ? tr("checks.boardAllCompleted", { totalIssues: scratch.totalIssues })
-                  : tr("checks.boardNoFrontier", {
-                      blockedCount: scratch.blockedCount,
-                      completedCount: scratch.completedCount,
-                      totalIssues: scratch.totalIssues,
-                    }),
-        },
-      ];
-      if (scratch.features.length > 0) {
-        checks.push({
-          ok: true,
-          text: tr("checks.boardActiveFeatures", { list: formatFeatureList(scratch.features) }),
-        });
-      }
-      return appendLive(checks);
-    }
-
     case "implement": {
       const skillCheck = checkSkillPresence(nodeId, env, locale);
       const checks: WorkflowNodeCheck[] = skillCheck ? [skillCheck] : [];
       checks.push({
-        ok:
-          (pulse?.activeCardCount ?? 0) > 0
-            ? pulse!.frontierCount > 0 || pulse!.startedCount > 0
-            : scratch.frontierCount > 0 || scratch.totalIssues === 0,
+        ok: scratch.frontierCount > 0 || scratch.totalIssues === 0,
         text:
           scratch.frontierCount > 0
             ? tr("checks.implementReady", { frontierCount: scratch.frontierCount })
@@ -905,7 +821,7 @@ export function computeChecksForNode(
                 })
               : tr("checks.implementSmallDirect"),
       });
-      return appendLive(checks);
+      return checks;
     }
 
     case "implement-spec": {
@@ -914,10 +830,7 @@ export function computeChecksForNode(
       const hasReadySpecTickets =
         specFeatures.some((feature) => feature.issueCount > 0) || scratch.totalIssues > 0;
       checks.push({
-        ok:
-          (pulse?.activeCardCount ?? 0) > 0
-            ? pulse!.frontierCount > 1
-            : hasReadySpecTickets && scratch.frontierCount > 0,
+        ok: hasReadySpecTickets && scratch.frontierCount > 0,
         text:
           scratch.frontierCount > 0
             ? tr("checks.implementSpecReady", { frontierCount: scratch.frontierCount })
@@ -925,7 +838,7 @@ export function computeChecksForNode(
               ? tr("checks.implementSpecNone", { totalIssues: scratch.totalIssues })
               : tr("checks.implementSpecMissing"),
       });
-      return appendLive(checks);
+      return checks;
     }
 
     case "code-review": {
@@ -941,7 +854,7 @@ export function computeChecksForNode(
               })
             : tr("checks.codeReviewAnytime"),
       });
-      return appendLive(checks);
+      return checks;
     }
 
     case "pr": {
@@ -1002,290 +915,20 @@ export function computeChecksForNode(
 }
 
 /**
- * 从当前已加载的项目看板计算实时脉搏统计（复用 core 的状态注册表、阶段、Frontier 与问题判断）。
- */
-export function computeWorkflowBoardPulse(
-  project: TaskfoldProjectView,
-  registry: TaskfoldStatusRegistry = resolveStatusRegistry(
-    project.statuses.length > 0 ? project.statuses : undefined,
-  ),
-  now: number = Date.now(),
-): WorkflowBoardPulse {
-  const cardsById = new Map(project.cards.map((card) => [card.id, card]));
-  const frontierIds = new Set(
-    computeTaskfoldFrontier(project.cards, registry, { now }).map((entry) => entry.card.id),
-  );
-
-  let activeCardCount = 0;
-  let completedCount = 0;
-  let cancelledCount = 0;
-  let openCardCount = 0;
-  let frontierCount = 0;
-  let startedCount = 0;
-  let reviewCount = 0;
-  let questionCount = 0;
-  let blockedCount = 0;
-  let triageCount = 0;
-
-  for (const card of project.cards) {
-    if (card.metadata?.archivedAt) {
-      continue;
-    }
-    activeCardCount += 1;
-    if (hasOpenQuestions(card)) {
-      questionCount += 1;
-    }
-    const phase = cardPhase(card, registry, now);
-    if (phase === "done") {
-      completedCount += 1;
-      continue;
-    }
-    if (phase === "cancelled") {
-      cancelledCount += 1;
-      continue;
-    }
-    openCardCount += 1;
-    const frontierStatus = analyzeCardFrontier(card, cardsById, registry, now);
-    if (frontierIds.has(card.id)) {
-      frontierCount += 1;
-    }
-    if (phase === "running") {
-      startedCount += 1;
-    } else if (phase === "review") {
-      reviewCount += 1;
-    }
-    if (phase === "blocked" || frontierStatus.reason === "blocked") {
-      blockedCount += 1;
-    }
-    if (
-      phase === "triage" ||
-      frontierStatus.reason === "intake" ||
-      frontierStatus.reason === "needs_info"
-    ) {
-      triageCount += 1;
-    }
-  }
-
-  const activeMilestoneCount = project.milestones.filter(
-    (milestone) => milestone.state === "active" && !milestone.archivedAt,
-  ).length;
-
-  return {
-    projectName: project.board.name || project.board.id,
-    activeMilestoneCount,
-    activeCardCount,
-    completedCount,
-    cancelledCount,
-    openCardCount,
-    frontierCount,
-    startedCount,
-    reviewCount,
-    questionCount,
-    blockedCount,
-    triageCount,
-  };
-}
-
-function computeLiveBoardCheckForNode(
-  nodeId: WorkflowNodeId,
-  pulse: WorkflowBoardPulse | null | undefined,
-  locale: WorkflowLocale,
-): WorkflowNodeCheck | null {
-  if (!pulse || pulse.activeCardCount === 0) {
-    return null;
-  }
-  switch (nodeId) {
-    case "board":
-      return {
-        ok: pulse.frontierCount > 0 || pulse.openCardCount === 0,
-        text: catalogText(locale, "checks.liveBoard", {
-          frontierCount: pulse.frontierCount,
-          startedCount: pulse.startedCount,
-          blockedCount: pulse.blockedCount,
-        }),
-      };
-    case "implement":
-      return {
-        ok: pulse.frontierCount > 0 || pulse.startedCount > 0,
-        text: catalogText(locale, "checks.liveImplement", {
-          startedCount: pulse.startedCount,
-          frontierCount: pulse.frontierCount,
-        }),
-      };
-    case "implement-spec":
-      return {
-        ok: pulse.frontierCount > 1,
-        text: catalogText(locale, "checks.liveImplementSpec", {
-          frontierCount: pulse.frontierCount,
-        }),
-      };
-    case "code-review":
-      return {
-        ok: pulse.reviewCount > 0 || pulse.completedCount > 0,
-        text:
-          pulse.reviewCount > 0
-            ? catalogText(locale, "checks.liveCodeReviewPending", {
-                reviewCount: pulse.reviewCount,
-              })
-            : catalogText(locale, "checks.liveCodeReviewCompleted", {
-                completedCount: pulse.completedCount,
-                activeCardCount: pulse.activeCardCount,
-              }),
-      };
-    case "triage":
-      return {
-        ok: pulse.triageCount > 0,
-        text: catalogText(locale, "checks.liveTriage", {
-          triageCount: pulse.triageCount,
-        }),
-      };
-    default:
-      return null;
-  }
-}
-
-/**
- * 为流程图节点计算实时数字徽标（仅在看板存在活跃数据且对应节点有待处理计数时返回）。
- */
-export function computeWorkflowNodeBadges(
-  pulse: WorkflowBoardPulse | null | undefined,
-  locale: WorkflowLocale,
-): Partial<Record<WorkflowNodeId, WorkflowNodeBadge>> {
-  if (!pulse || pulse.activeCardCount === 0) {
-    return {};
-  }
-  const badge = (key: string, count: number, tone: WorkflowNodeBadge["tone"]): WorkflowNodeBadge => ({
-    label: catalogText(locale, `badges.${key}`, { count }),
-    tone,
-  });
-  const badges: Partial<Record<WorkflowNodeId, WorkflowNodeBadge>> = {};
-
-  if (pulse.frontierCount > 0) {
-    badges.board = badge("ready", pulse.frontierCount, "success");
-  } else if (pulse.blockedCount > 0) {
-    badges.board = badge("blocked", pulse.blockedCount, "warn");
-  } else if (pulse.openCardCount === 0 && pulse.completedCount > 0) {
-    badges.board = badge("done", pulse.completedCount, "success");
-  }
-
-  if (pulse.startedCount > 0) {
-    badges.implement = badge("active", pulse.startedCount, "accent");
-  } else if (pulse.frontierCount > 0) {
-    badges.implement = badge("ready", pulse.frontierCount, "success");
-  }
-
-  if (pulse.frontierCount > 1) {
-    badges["implement-spec"] = badge("ready", pulse.frontierCount, "success");
-  }
-
-  if (pulse.reviewCount > 0) {
-    badges["code-review"] = badge("review", pulse.reviewCount, "info");
-  }
-
-  if (pulse.triageCount > 0) {
-    badges.triage = badge("triage", pulse.triageCount, "warn");
-  }
-
-  return badges;
-}
-
-/**
  * 判断工作区环境检查是否整体健康（用于决定首屏自检区默认折叠状态）。
  */
 export function isWorkflowEnvHealthy(env: WorkflowEnvReport | null | undefined): boolean {
   if (!env) {
     return false;
   }
-  return (
-    env.repo.hasDocsAgentsTracker &&
-    env.mcpConnected &&
-    env.globalSkills.missingSkills.length === 0
-  );
+  return env.repo.hasDocsAgentsTracker && env.globalSkills.missingSkills.length === 0;
 }
 
 /**
- * 结合实时看板脉搏与环境探测状态，给出单一高信号「推荐下一步」主 CTA。
- */
-export function recommendWorkflowNextStep(
-  pulse: WorkflowBoardPulse,
-  env: WorkflowEnvReport | null | undefined,
-  currentRouteId: WorkflowRouteId,
-  locale: WorkflowLocale,
-): WorkflowNextStepAction {
-  const baseRoute = currentRouteId === "init" ? "clear_goal" : currentRouteId;
-  const routeFor = (nodeId: WorkflowNodeId, fallback: WorkflowRouteId = "clear_goal"): WorkflowRouteId =>
-    findRouteContainingNode(nodeId, baseRoute) ?? fallback;
-  const copyFor = (key: string, params?: Record<string, string | number>) => ({
-    label: catalogText(locale, `nextStep.${key}.label`, params),
-    hint: catalogText(locale, `nextStep.${key}.hint`, params),
-  });
-
-  if (pulse.activeCardCount === 0 && env && !env.repo.hasDocsAgentsTracker) {
-    return { kind: "select_node", routeId: "init", nodeId: "setup", ...copyFor("setup") };
-  }
-  if (pulse.questionCount > 0) {
-    return { kind: "open_board_questions", ...copyFor("questions", { count: pulse.questionCount }) };
-  }
-  if (pulse.reviewCount > 0) {
-    return {
-      kind: "select_node",
-      routeId: routeFor("code-review"),
-      nodeId: "code-review",
-      ...copyFor("review", { count: pulse.reviewCount }),
-    };
-  }
-  if (pulse.frontierCount > 0) {
-    return {
-      kind: "select_node",
-      routeId: routeFor("board"),
-      nodeId: "board",
-      ...copyFor("frontier", { count: pulse.frontierCount }),
-    };
-  }
-  if (pulse.startedCount > 0) {
-    return {
-      kind: "select_node",
-      routeId: routeFor("implement"),
-      nodeId: "implement",
-      ...copyFor("started", { count: pulse.startedCount }),
-    };
-  }
-  if (pulse.triageCount > 0) {
-    return {
-      kind: "select_node",
-      routeId: routeFor("triage", "bug_triage"),
-      nodeId: "triage",
-      ...copyFor("triage", { count: pulse.triageCount }),
-    };
-  }
-  if (pulse.blockedCount > 0) {
-    return { kind: "open_board", ...copyFor("blocked", { count: pulse.blockedCount }) };
-  }
-  if (pulse.activeCardCount > 0 && pulse.openCardCount === 0 && pulse.completedCount > 0) {
-    return {
-      kind: "select_node",
-      routeId: routeFor("code-review"),
-      nodeId: "code-review",
-      ...copyFor("allDone", { count: pulse.completedCount }),
-    };
-  }
-
-  const scratch = env?.scratch;
-  if (scratch?.features.some((feature) => feature.hasSpec)) {
-    return { kind: "select_node", routeId: "clear_goal", nodeId: "to-tickets", ...copyFor("toTickets") };
-  }
-  if (scratch?.features.some((feature) => feature.hasMap)) {
-    return { kind: "select_node", routeId: "foggy_goal", nodeId: "wayfinder", ...copyFor("wayfinder") };
-  }
-  return { kind: "select_node", routeId: "clear_goal", nodeId: "grill-with-docs", ...copyFor("grillWithDocs") };
-}
-
-/**
- * 依据环境报告与可选实时看板脉搏推导 20 个工作流节点的当前状态（`done` / `active` / `pending`）。
+ * 依据环境报告推导 19 个工作流节点的当前状态（`done` / `active` / `pending`）。
  */
 export function computeWorkflowNodeStates(
   env: WorkflowEnvReport | null | undefined,
-  pulse?: WorkflowBoardPulse | null,
 ): Record<WorkflowNodeId, WorkflowNodeState> {
   const states: Record<WorkflowNodeId, WorkflowNodeState> = {
     setup: "pending",
@@ -1298,7 +941,6 @@ export function computeWorkflowNodeStates(
     grilling: "pending",
     "to-spec": "pending",
     "to-tickets": "pending",
-    board: "pending",
     implement: "pending",
     "implement-spec": "pending",
     "code-review": "pending",
@@ -1310,58 +952,19 @@ export function computeWorkflowNodeStates(
     "improve-arch": "pending",
   };
 
-  const hasLiveCards = Boolean(pulse && pulse.activeCardCount > 0);
-
-  if (env?.repo.hasDocsAgentsTracker) {
-    states.setup = "done";
-  } else if (!hasLiveCards) {
-    states.setup = "active";
-    return states;
-  } else if (env && !env.repo.hasDocsAgentsTracker) {
-    states.setup = "active";
-  }
-
-  const hasAnyMap = Boolean(env?.scratch.features.some((feature) => feature.hasMap));
-  const hasAnySpec = Boolean(env?.scratch.features.some((feature) => feature.hasSpec));
-
-  if (pulse && hasLiveCards) {
-    states["grill-with-docs"] = "done";
-    if (hasAnyMap) {
-      states.wayfinder = "done";
-    }
-    states["to-spec"] = "done";
-    states["to-tickets"] = "done";
-
-    if (pulse.triageCount > 0) {
-      states.triage = "active";
-    }
-
-    if (pulse.openCardCount === 0 && pulse.completedCount > 0) {
-      states.board = "done";
-      states.implement = "done";
-      states["implement-spec"] = "done";
-      states["code-review"] = "active";
-      states.pr = "active";
-      states.retro = "active";
-    } else {
-      states.board = pulse.frontierCount > 0 || pulse.openCardCount > 0 ? "active" : "pending";
-      states.implement =
-        pulse.frontierCount > 0 || pulse.startedCount > 0 ? "active" : "pending";
-      if (pulse.frontierCount > 1) {
-        states["implement-spec"] = "active";
-      }
-      if (pulse.reviewCount > 0 || pulse.completedCount > 0) {
-        states["code-review"] = "active";
-      }
-    }
-    return states;
-  }
-
   if (!env) {
     states.setup = "active";
     return states;
   }
+  if (env.repo.hasDocsAgentsTracker) {
+    states.setup = "done";
+  } else {
+    states.setup = "active";
+    return states;
+  }
 
+  const hasAnyMap = env.scratch.features.some((feature) => feature.hasMap);
+  const hasAnySpec = env.scratch.features.some((feature) => feature.hasSpec);
   const { scratch } = env;
 
   if (scratch.totalIssues > 0) {
@@ -1369,20 +972,16 @@ export function computeWorkflowNodeStates(
     if (hasAnyMap) {
       states.wayfinder = "done";
     }
-    if (hasAnySpec || scratch.totalIssues > 0) {
-      states["to-spec"] = "done";
-    }
+    states["to-spec"] = "done";
     states["to-tickets"] = "done";
 
     if (scratch.completedCount >= scratch.totalIssues) {
-      states.board = "done";
       states.implement = "done";
       states["implement-spec"] = "done";
       states["code-review"] = "active";
       states.pr = "active";
       states.retro = "active";
     } else {
-      states.board = "active";
       states.implement = scratch.frontierCount > 0 ? "active" : "pending";
       if (scratch.frontierCount > 1) {
         states["implement-spec"] = "active";
@@ -1440,7 +1039,7 @@ export function recommendedNodeForEnv(
   }
   const { scratch } = env;
   if (scratch.totalIssues > 0) {
-    return scratch.completedCount >= scratch.totalIssues ? "code-review" : "board";
+    return scratch.completedCount >= scratch.totalIssues ? "code-review" : "implement";
   }
   if (scratch.features.some((feature) => feature.hasSpec)) {
     return "to-tickets";
@@ -1452,7 +1051,7 @@ export function recommendedNodeForEnv(
 }
 
 /**
- * 构建环境与初始化自检条目的 6 项精简概览（对应原型环境检查卡片）。
+ * 构建环境与初始化自检条目的 4 项精简概览（对应原型环境检查卡片）。
  */
 export function buildEnvCheckItems(
   env: WorkflowEnvReport | null | undefined,
@@ -1469,13 +1068,6 @@ export function buildEnvCheckItems(
         title: tr("pendingGlobalSkillsTitle"),
         detail: "~/.agents/skills/",
         node: "setup",
-      },
-      {
-        id: "mcp-bridge",
-        ok: false,
-        title: tr("pendingMcpBridgeTitle"),
-        detail: "inspectWorkflowEnv",
-        node: "board",
       },
       {
         id: "repo-tracker",
@@ -1498,13 +1090,6 @@ export function buildEnvCheckItems(
         detail: "GLOSSARY.md",
         node: "domain-modeling",
       },
-      {
-        id: "taskfold-dir",
-        ok: false,
-        title: tr("pendingTaskfoldDirTitle"),
-        detail: ".taskfold/",
-        node: "board",
-      },
     ];
   }
 
@@ -1523,13 +1108,6 @@ export function buildEnvCheckItems(
       title: globalOk ? tr("globalSkillsOkTitle") : tr("globalSkillsIncompleteTitle"),
       detail: `${globalSkills.agentsDirPath} (${globalSkills.installedCount}/${globalSkills.totalExpected})`,
       node: "setup",
-    },
-    {
-      id: "mcp-bridge",
-      ok: env.mcpConnected,
-      title: env.mcpConnected ? tr("mcpConnectedTitle") : tr("mcpDisconnectedTitle"),
-      detail: env.mcpConnected ? tr("mcpReadyDetail") : tr("mcpOfflineDetail"),
-      node: "board",
     },
     {
       id: "repo-tracker",
@@ -1559,7 +1137,7 @@ export function buildEnvCheckItems(
               completedCount: scratch.completedCount,
             })
           : tr("scratchEmptyDetail"),
-      node: scratch.totalIssues > 0 ? "board" : "to-tickets",
+      node: scratch.totalIssues > 0 ? "implement" : "to-tickets",
     },
     {
       id: "domain-docs",
@@ -1571,13 +1149,6 @@ export function buildEnvCheckItems(
           : "GLOSSARY.md"
         : tr("domainMissingDetail"),
       node: "domain-modeling",
-    },
-    {
-      id: "taskfold-dir",
-      ok: repo.hasTaskfoldDir,
-      title: repo.hasTaskfoldDir ? tr("taskfoldEnabledTitle") : tr("taskfoldMissingTitle"),
-      detail: repo.hasTaskfoldDir ? tr("taskfoldEnabledDetail") : tr("taskfoldMissingDetail"),
-      node: "board",
     },
   ];
 }

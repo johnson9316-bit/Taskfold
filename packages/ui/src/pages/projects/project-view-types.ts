@@ -24,7 +24,15 @@ import type {
 import type { TaskfoldLocale } from "../../i18n/index.ts";
 import type { GraphFilter, GraphRelation } from "./graph-model.ts";
 
-export type TaskfoldWorkflowRouteId = "init" | "clear_goal" | "foggy_goal" | "bug_triage";
+export type TaskfoldWorkflowRouteId =
+  | "init"
+  | "clear_goal"
+  | "small_change"
+  | "foggy_goal"
+  | "triage"
+  | "bug_diagnosis"
+  | "arch_health"
+  | "ask_matt";
 
 export type TaskfoldCardDetailTab = "overview" | "activity" | "execution";
 

@@ -569,10 +569,10 @@ describe("project-host workflow controller", () => {
       expect(latestController?.state.workflowEnvLoading).toBe(false);
     });
     expect(latestController!.state.workflowRoute).toBe("clear_goal");
-    expect(latestController!.state.workflowSelectedNode).toBe("board");
+    expect(latestController!.state.workflowSelectedNode).toBe("implement");
   });
 
-  it("auto-picks clear_goal + board for active scratch/frontier and preserves manual route selection across changes", async () => {
+  it("auto-picks clear_goal + implement for active scratch/frontier and preserves manual route selection across changes", async () => {
     let report = makeEnvReport({
       workspacePath: "/repos/active-app",
       hasDocsAgentsTracker: true,
@@ -609,7 +609,7 @@ describe("project-host workflow controller", () => {
     });
     expect(latestController!.state.screen).toBe("workflow");
     expect(latestController!.state.workflowRoute).toBe("clear_goal");
-    expect(latestController!.state.workflowSelectedNode).toBe("board");
+    expect(latestController!.state.workflowSelectedNode).toBe("implement");
 
     // User switches route manually -> stays on foggy_goal/wayfinder even after changes refresh
     latestController!.selectWorkflowRoute!("foggy_goal");
@@ -740,8 +740,8 @@ describe("workflow i18n keys", () => {
   it("provides workflow tab label and workflowView keys in both en and zh-CN", () => {
     const enProject = en.taskfoldProject as Record<string, unknown>;
     const zhProject = zh_CN.taskfoldProject as Record<string, unknown>;
-    expect(enProject.workflow).toBe("Workflow");
-    expect(zhProject.workflow).toBe("流程向导");
+    expect(enProject.workflow).toBe("Matt Guide");
+    expect(zhProject.workflow).toBe("Matt 向导");
 
     const enWorkflowView = enProject.workflowView as Record<string, unknown>;
     const zhWorkflowView = zhProject.workflowView as Record<string, unknown>;
@@ -756,14 +756,22 @@ describe("workflow i18n keys", () => {
     expect(Object.keys((enWorkflowView.routes as Record<string, unknown>) ?? {})).toEqual([
       "init",
       "clear_goal",
+      "small_change",
       "foggy_goal",
-      "bug_triage",
+      "triage",
+      "bug_diagnosis",
+      "arch_health",
+      "ask_matt",
     ]);
     expect(Object.keys((zhWorkflowView.routes as Record<string, unknown>) ?? {})).toEqual([
       "init",
       "clear_goal",
+      "small_change",
       "foggy_goal",
-      "bug_triage",
+      "triage",
+      "bug_diagnosis",
+      "arch_health",
+      "ask_matt",
     ]);
   });
 });

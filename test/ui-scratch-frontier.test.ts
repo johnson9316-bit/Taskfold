@@ -463,7 +463,7 @@ describe("Board card 3-tier anatomy, milestone progress, and simplified top nav"
     const primaryTabs = [
       ...root.querySelectorAll<HTMLButtonElement>(".taskfold-project__tabs > button"),
     ].map((btn) => btn.textContent?.trim());
-    expect(primaryTabs).toEqual(["Board", "Graph", "Workflow", "Documents"]);
+    expect(primaryTabs).toEqual(["Board", "Graph", "Matt Guide", "Documents"]);
 
     const moreTrigger = root.querySelector<HTMLButtonElement>(
       ".taskfold-project__tabs-more-trigger",

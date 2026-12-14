@@ -24,18 +24,17 @@ export const workflow = {
     linkCopyFailed: "Could not copy automatically. Link: {link}",
   },
   workflowView: {
-    overviewCta: "Open workflow guide",
-    overviewTitle: "Engineering workflow guide",
+    overviewCta: "Open Matt guide",
+    overviewTitle: "Matt guide",
     overviewDescription:
-      "Pick a workflow route by repo state, scope, or issue type and dispatch /skills or Taskfold Frontier directly.",
-    openGuide: "Open workflow",
+      "Pick a workflow route by repo state, scope, or issue type and dispatch /skills directly.",
+    openGuide: "Open Matt guide",
     loading: "Inspecting workspace and skill environment...",
     refresh: "Refresh checks",
     loadError: "Workflow environment check failed: {message}",
     envCheckTitle: "Environment & initialization check",
     envReadyCount: "{ready} / {total} ready",
     setupShortcut: "Run /setup-matt-pocock-skills",
-    askMattShortcut: "Unsure? Ask /ask-matt →",
     stagePrompt:
       "Where are you starting from? Pick a scenario to inspect its workflow:",
     flowHint: "Follow arrows left to right · click any node to inspect and run",
@@ -64,8 +63,12 @@ export const workflow = {
     routes: {
       init: "Repository setup",
       clear_goal: "Clear goal",
+      small_change: "Small change",
       foggy_goal: "Foggy / large goal",
-      bug_triage: "Bug / external issue",
+      triage: "Incoming issue triage",
+      bug_diagnosis: "Bug diagnosis",
+      arch_health: "Architecture review",
+      ask_matt: "Not sure which route?",
     },
   },
   workflowCatalog: {
@@ -82,7 +85,6 @@ export const workflow = {
         defaultPrompt: "/setup-matt-pocock-skills",
         primaryLabel: "▶ Run /setup-matt-pocock-skills in current chat",
         secondaryActionLabel: "Run in new chat",
-        tertiaryActionLabel: "Open Documents",
       },
       "grill-with-docs": {
         tagline:
@@ -97,7 +99,6 @@ export const workflow = {
           "/grill-with-docs\nI want to build a new feature—interview me relentlessly to align all boundaries and record GLOSSARY.md and ADRs as we go.",
         primaryLabel: "▶ Run /grill-with-docs in current chat",
         secondaryActionLabel: "Run in new chat",
-        tertiaryActionLabel: "View GLOSSARY.md in Docs",
       },
       wayfinder: {
         tagline:
@@ -111,8 +112,7 @@ export const workflow = {
         defaultPrompt:
           "/wayfinder\nThis effort is too big and foggy for one session—chart a shared map and draft the first decision tickets.",
         primaryLabel: "▶ Run /wayfinder in current chat",
-        secondaryActionLabel: "View map in Graph",
-        tertiaryActionLabel: "View map.md in Docs",
+        secondaryActionLabel: "Resolve a decision ticket in a new chat",
       },
       "diagnosing-bugs": {
         tagline:
@@ -127,7 +127,6 @@ export const workflow = {
           "/diagnosing-bugs\nBuild a tight feedback loop that reliably goes red on this bug before theorizing.",
         primaryLabel: "▶ Run /diagnosing-bugs in current chat",
         secondaryActionLabel: "Debug in new chat",
-        tertiaryActionLabel: "Open Board",
       },
       triage: {
         tagline:
@@ -135,14 +134,12 @@ export const workflow = {
         phase: "1 · Triage On-Ramp",
         desc: "Move issues and external PRs through a state machine of triage roles (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix), categorise, verify, grill if needed, and write agent-ready briefs. Do NOT triage tickets produced by /to-tickets.",
         when: "Incoming bug reports, feature requests, or external PR backlog",
-        contextAdvice:
-          "Once labeled ready-for-agent, pick up via Taskfold Frontier or /implement",
+        contextAdvice: "Once labeled ready-for-agent, pick it up with /implement",
         files: ".scratch/<feature>/issues/*.md or GitHub/GitLab Issues",
         defaultPrompt:
           "/triage\nShow issues needing triage or more info so we can categorise, verify, and write agent-ready briefs.",
         primaryLabel: "▶ Run /triage in current chat",
-        secondaryActionLabel: "Open Board",
-        tertiaryActionLabel: "View triage-labels in Docs",
+        secondaryActionLabel: "Triage in a new chat",
       },
       prototype: {
         tagline:
@@ -172,7 +169,6 @@ export const workflow = {
           "/research\nSpin up a background agent to investigate this against primary sources and save cited findings in Markdown.",
         primaryLabel: "▶ Run /research in background",
         secondaryActionLabel: "Research in new chat",
-        tertiaryActionLabel: "Open Documents",
       },
       grilling: {
         tagline:
@@ -200,8 +196,7 @@ export const workflow = {
         defaultPrompt:
           "/to-spec\nSynthesize our conversation into a spec with testing seams and publish it to the issue tracker (no interview).",
         primaryLabel: "▶ Run /to-spec in current chat",
-        secondaryActionLabel: "Preview spec.md in Docs",
-        tertiaryActionLabel: "Next: /to-tickets",
+        secondaryActionLabel: "Next: /to-tickets",
       },
       "to-tickets": {
         tagline:
@@ -216,23 +211,8 @@ export const workflow = {
         defaultPrompt:
           "/to-tickets\nBreak the spec into tracer-bullet tickets with Blocked by edges, quiz me on granularity, then publish.",
         primaryLabel: "▶ Run /to-tickets in current chat",
-        secondaryActionLabel: "View tickets on Board",
-        tertiaryActionLabel: "View blockers in Graph",
-      },
-      board: {
-        tagline:
-          "Inspect .scratch/ tickets, surface unblocked Frontier queue, and dispatch",
-        phase: "3 · Taskfold Frontier Hub",
-        desc: "Taskfold parses ticket Status and Blocked by dependencies in .scratch/ (read-only on .scratch/, runtime state in .taskfold/) to surface unblocked, ready-for-agent Frontier cards.",
-        when: "After tickets are published, use Frontier to pick and dispatch unblocked work",
-        contextAdvice:
-          "Recommended: dispatch each Frontier ticket to a clean context window",
-        files: "Reads .scratch/ (read-only), stores Taskfold state in .taskfold/",
-        defaultPrompt:
-          "/implement\nPick the next eligible Frontier ticket (with its spec.md), build it via /tdd, and close with /code-review.",
-        primaryLabel: "▶ Dispatch next Frontier ticket (/implement)",
-        secondaryActionLabel: "Open Board",
-        tertiaryActionLabel: "Open Graph",
+        secondaryActionLabel: "Go to /implement per ticket",
+        tertiaryActionLabel: "Use /implement-spec for the whole spec",
       },
       implement: {
         tagline:
@@ -247,7 +227,6 @@ export const workflow = {
           "/implement\nImplement this ticket against its spec.md using /tdd, verify checks, and run /code-review.",
         primaryLabel: "▶ Run /implement in current chat",
         secondaryActionLabel: "Run in new chat (recommended)",
-        tertiaryActionLabel: "Pick ticket on Board",
       },
       "implement-spec": {
         tagline:
@@ -261,8 +240,7 @@ export const workflow = {
         defaultPrompt:
           "/implement-spec\nRead the spec and ticket task graph, orchestrate parallel implementer subagents across the ready frontier, and close with /code-review.",
         primaryLabel: "▶ Run /implement-spec in current chat",
-        secondaryActionLabel: "Watch progress on Board",
-        tertiaryActionLabel: "View task graph",
+        secondaryActionLabel: "Orchestrate the spec in a new chat",
       },
       "code-review": {
         tagline:
@@ -277,7 +255,6 @@ export const workflow = {
           "/code-review\nRun a parallel Standards + Spec review of the changes on this branch since the merge-base.",
         primaryLabel: "▶ Run /code-review in current chat",
         secondaryActionLabel: "Draft PR with /pr",
-        tertiaryActionLabel: "View cards on Board",
       },
       pr: {
         tagline:
@@ -291,7 +268,6 @@ export const workflow = {
           "/pr\nWrite the PR body for this branch with a minimal Summary visual, Before/After Evidence, and Merge Danger.",
         primaryLabel: "▶ Run /pr in current chat",
         secondaryActionLabel: "Run /code-review first",
-        tertiaryActionLabel: "Open Board",
       },
       retro: {
         tagline:
@@ -305,8 +281,7 @@ export const workflow = {
         defaultPrompt:
           "/retro\nRun a retrospective on this session: what checks, navigation pointers, or coding standards should we upgrade?",
         primaryLabel: "▶ Run /retro in current chat",
-        secondaryActionLabel: "View docs & standards",
-        tertiaryActionLabel: "Start next /grill-with-docs",
+        secondaryActionLabel: "Start the next /grill-with-docs",
       },
       "ask-matt": {
         tagline:
@@ -334,8 +309,7 @@ export const workflow = {
         defaultPrompt:
           "/domain-modeling\nReview our domain terminology against GLOSSARY.md, test boundaries with concrete scenarios, and record any ADRs.",
         primaryLabel: "▶ Run /domain-modeling in current chat",
-        secondaryActionLabel: "View glossary in Docs",
-        tertiaryActionLabel: "Combine with /grill-with-docs",
+        secondaryActionLabel: "Pair with /grill-with-docs",
       },
       "codebase-design": {
         tagline:
@@ -350,7 +324,6 @@ export const workflow = {
           "/codebase-design\nEvaluate this module design using deep-module, interface, and seam principles.",
         primaryLabel: "▶ Run /codebase-design in current chat",
         secondaryActionLabel: "Scan architecture",
-        tertiaryActionLabel: "Open Documents",
       },
       "improve-arch": {
         tagline:
@@ -370,12 +343,12 @@ export const workflow = {
     },
     routes: {
       init: {
-        badge: "Route 0 · First-time Setup",
+        badge: "/setup-matt-pocock-skills",
         title: "Repository Setup",
         shortDesc: "Repo has not configured its issue tracker or domain docs yet",
         flowTitle: "First-Time Repository Setup Route",
         flowDesc:
-          "Run /setup-matt-pocock-skills once per repo; afterward, enter one of the 3 engineering routes.",
+          "Run /setup-matt-pocock-skills once per repo; afterward, enter one of the other routes.",
         contextRule:
           "📌 Complete this step in the current conversation: the agent inspects your repo and confirms tracker, labels, and domain doc layout.",
         stages: {
@@ -392,13 +365,13 @@ export const workflow = {
             sessionScope: "Main Flow same session",
           },
           stage3: {
-            group: "3. Taskfold Execution & Close",
+            group: "3. Build & Close",
             sessionScope: "New session per ticket",
           },
         },
       },
       clear_goal: {
-        badge: "Route 1 · Main Flow",
+        badge: "/grill-with-docs",
         title: "Clear, Scoped Goal",
         shortDesc:
           "Well-scoped feature idea ready for interview, spec, and tickets",
@@ -407,7 +380,7 @@ export const workflow = {
         flowDesc:
           "Align details and docs via /grill-with-docs, then synthesize the spec and tracer-bullet tickets in the same session; small edits can skip tickets and go straight to /implement.",
         contextRule:
-          "✂ Keep /grill-with-docs → /to-spec → /to-tickets in one unbroken session with no clear or compact; start a fresh session only when picking up a board ticket to build.",
+          "✂ Keep /grill-with-docs → /to-spec → /to-tickets in one unbroken session with no clear or compact; start a fresh session only when you begin building with /implement.",
         stages: {
           stage0: {
             group: "1. Plan and split tickets in one session",
@@ -418,7 +391,7 @@ export const workflow = {
             sideLabel: "Optional detour: /handoff out, then bring the answer back",
           },
           stage1: {
-            group: "2. Taskfold Board & Build",
+            group: "2. Build",
             sessionScope: "New execution session · per ticket or full spec",
           },
           stage2: {
@@ -427,8 +400,32 @@ export const workflow = {
           },
         },
       },
+      small_change: {
+        badge: "/implement",
+        title: "Small change",
+        shortDesc: "A few to a few dozen lines: no tickets, no full flow",
+        flowTitle: "Small change: no tickets, no Main flow, just /implement",
+        flowDesc:
+          "/implement takes a spec or tickets, and falls back to your own description when neither exists — tickets are optional, and ticketing a tiny change is an anti-pattern. A noun with two readings → /grill-with-docs first; splits into ≥3 independently demoable units → Main flow tickets; scope undefined → /wayfinder.",
+        contextRule:
+          "📌 Tell the agent what to change: read the code (grep every caller first) → edit → run verification → ask about /code-review before wrapping up; confirm before committing.",
+        stages: {
+          stage0: {
+            group: "1. Describe the change and implement it",
+            sessionScope: "Current session",
+          },
+          stage1: {
+            group: "2. Wrap up (optional)",
+            sessionScope: "Same session",
+          },
+          stage2: {
+            group: "3. Not small enough? Use these entries",
+            sessionScope: "Entry selection",
+          },
+        },
+      },
       foggy_goal: {
-        badge: "Route 2 · Wayfinder",
+        badge: "/wayfinder",
         title: "Huge & Foggy Goal",
         shortDesc: "Greenfield or multi-session effort shrouded in fog",
         flowTitle:
@@ -452,7 +449,7 @@ export const workflow = {
             milestone: "Clear goal",
           },
           stage3: {
-            group: "3. Taskfold Board & Execute",
+            group: "3. Build",
             sessionScope: "New execution session · per ticket or full spec",
           },
           stage4: {
@@ -461,28 +458,102 @@ export const workflow = {
           },
         },
       },
-      bug_triage: {
-        badge: "Route 3 · On-Ramps",
-        title: "Bug / Incoming Issue",
-        shortDesc: "Hard bug diagnosis or triaging external issues and PRs",
-        flowTitle:
-          "On-Ramp Route: /diagnosing-bugs or /triage → Taskfold → /retro",
+      triage: {
+        badge: "/triage",
+        title: "Incoming Issue Triage",
+        shortDesc: "Issues, PRs, or requests filed by others that need triaging into ready tickets",
+        flowTitle: "Triage Route: /triage → /implement → Review",
         flowDesc:
-          "Build a tight red feedback loop with /diagnosing-bugs for hard bugs, or use /triage to turn raw external issues/PRs into ready-for-agent briefs.",
+          "/triage moves raw external issues through triage roles into ready-for-agent briefs; /implement then picks them up.",
         contextRule:
-          "📌 Do NOT triage tickets produced by /to-tickets; after fixing a hard bug, run /retro in the same session to lock in preventive checks.",
+          "📌 Only triage issues you did NOT create; tickets produced by /to-tickets are already agent-ready, so do not run /triage on them.",
         stages: {
           stage0: {
-            group: "1. Diagnose or Triage",
+            group: "1. Triage incoming issues",
             sessionScope: "Current session",
           },
           stage1: {
-            group: "2. Pick & Implement on Board",
+            group: "2. Pick up & Implement",
             sessionScope: "New session per ticket",
           },
           stage2: {
             group: "3. Review & Retro",
             sessionScope: "Delivery close-out session",
+          },
+        },
+      },
+      bug_diagnosis: {
+        badge: "/diagnosing-bugs",
+        title: "Bug Diagnosis",
+        shortDesc: "A hard bug, flaky test, or regression you hit yourself: reproduce first, then fix",
+        flowTitle: "Diagnosis Route: /diagnosing-bugs → /retro → (optional) Architecture Review",
+        flowDesc:
+          "Build a tight red feedback loop, fix with a regression test, then run /retro in the same session; if the real finding is a missing seam, hand off to /improve-codebase-architecture.",
+        contextRule:
+          "📌 Keep diagnosis, fix, and /retro in one session; if /retro finds there is no good seam to lock the bug down, go to the architecture review instead of forcing a test.",
+        stages: {
+          stage0: {
+            group: "1. Build the feedback loop & fix",
+            sessionScope: "Current session",
+          },
+          stage1: {
+            group: "2. Retro in the same session",
+            sessionScope: "Same session · do not clear yet",
+            sideLabel: "Optional: no seam to lock it down → architecture review",
+          },
+          stage2: {
+            group: "3. Review & Ship",
+            sessionScope: "Delivery close-out session",
+          },
+        },
+      },
+      arch_health: {
+        badge: "/improve-codebase-architecture",
+        title: "Architecture Review",
+        shortDesc: "No concrete request; spend spare time making the codebase friendlier to agents",
+        flowTitle:
+          "Health Route: /improve-codebase-architecture → /grill-with-docs → /to-spec → /to-tickets → Ship",
+        flowDesc:
+          "Surface deepening opportunities, then take a chosen candidate into the Main Flow at /grill-with-docs; /codebase-design is the bench for designing the module's shape.",
+        contextRule:
+          "✂ Run the scan in its own session; once a candidate is picked, start a fresh session at /grill-with-docs and keep planning through ticket splitting in one session.",
+        stages: {
+          stage0: {
+            group: "1. Scan for deepening candidates",
+            sessionScope: "Standalone session",
+            sideLabel: "Reference when designing the chosen module",
+          },
+          stage1: {
+            group: "2. Merge into Main Flow: plan & split",
+            sessionScope: "Same session · no clear/compact",
+          },
+          stage2: {
+            group: "3. Build",
+            sessionScope: "New execution session · per ticket or full spec",
+          },
+          stage3: {
+            group: "4. Review & Retro",
+            sessionScope: "Delivery close-out session",
+          },
+        },
+      },
+      ask_matt: {
+        badge: "/ask-matt",
+        title: "Not sure which route?",
+        shortDesc: "Can't tell which situation you are in; let /ask-matt route you",
+        flowTitle: "Router: /ask-matt → pick the matching route",
+        flowDesc:
+          "/ask-matt only routes: it produces no code or docs, recommends the flow for your situation, and advises on continue / clear / handoff / subagent / compact.",
+        contextRule:
+          "📌 This step only asks for directions and changes nothing in the repo; afterwards switch to the recommended route above.",
+        stages: {
+          stage0: {
+            group: "1. Describe your situation",
+            sessionScope: "Current session",
+          },
+          stage1: {
+            group: "2. Enter the recommended route (as needed)",
+            sessionScope: "Entry selection",
           },
         },
       },
@@ -547,16 +618,6 @@ export const workflow = {
       toTicketsSpecDetected:
         "Detected spec.md ({list}); ready to split into tracer-bullet tickets",
       toTicketsMissing: "No spec.md or tickets found yet; run /to-spec first",
-      boardMcpConnected: "Taskfold MCP / board bridge connected",
-      boardMcpDisconnected: "Taskfold MCP bridge disconnected",
-      boardNoTickets:
-        "No .scratch/ tickets yet; run /to-tickets to populate the Frontier queue",
-      boardFrontierSummary:
-        "Frontier ready ({frontierCount}) · blocked ({blockedCount}) · done ({completedCount}/{totalIssues})",
-      boardAllCompleted: "All {totalIssues} tickets completed",
-      boardNoFrontier:
-        "No unblocked Frontier right now (blocked: {blockedCount}, done: {completedCount}/{totalIssues})",
-      boardActiveFeatures: "Active feature(s): {list}",
       implementReady:
         "{frontierCount} unblocked Frontier ticket(s) ready to implement",
       implementNoFrontier:
@@ -591,85 +652,14 @@ export const workflow = {
         "GLOSSARY.md present; architecture analysis will align seams with domain language",
       archDefault: "Ready to inspect module depth and seams across the repo",
       readyAnytime: "Ready anytime",
-      liveBoard:
-        "Live board: {frontierCount} Frontier ready · {startedCount} started · {blockedCount} blocked",
-      liveImplement:
-        "Live board: {startedCount} started · {frontierCount} ready to pick",
-      liveImplementSpec:
-        "Live board: {frontierCount} unblocked Frontier card(s) for parallel run",
-      liveCodeReviewPending:
-        "Live board: {reviewCount} card(s) waiting in Review",
-      liveCodeReviewCompleted:
-        "Live board: {completedCount}/{activeCardCount} card(s) completed",
-      liveTriage: "Live board: {triageCount} card(s) in intake / triage",
-    },
-    badges: {
-      ready: "{count} ready",
-      blocked: "{count} blocked",
-      done: "{count} done",
-      active: "{count} active",
-      review: "{count} review",
-      triage: "{count} triage",
-    },
-    nextStep: {
-      setup: {
-        label: "Next: Run /setup-matt-pocock-skills",
-        hint: "Repository is not initialized and the board is empty—start with setup once.",
-      },
-      questions: {
-        label: "Next: Answer {count} question(s) on Board",
-        hint: "Agents are waiting on open card questions—jump to Board with the question filter.",
-      },
-      review: {
-        label: "Next: Review {count} card(s) (/code-review)",
-        hint: "Cards are waiting in Review—run /code-review along Standards + Spec axes.",
-      },
-      frontier: {
-        label: "Next: Pick from {count} Frontier",
-        hint: "Unblocked Frontier tickets are ready—dispatch the next card or view them on Board.",
-      },
-      started: {
-        label: "Next: Continue {count} started (/implement)",
-        hint: "Work is in progress—continue via /implement or close with /code-review.",
-      },
-      triage: {
-        label: "Next: Triage {count} card(s) (/triage)",
-        hint: "Intake cards need triage—run /triage to turn them into ready briefs.",
-      },
-      blocked: {
-        label: "Next: Inspect {count} blocked card(s) on Board",
-        hint: "Remaining active cards are blocked with no ready Frontier—inspect blockers on Board.",
-      },
-      allDone: {
-        label: "Next: Final review & close (/code-review)",
-        hint: "All {count} card(s) completed—close out with /code-review, /pr, or /retro.",
-      },
-      toTickets: {
-        label: "Next: Split tickets (/to-tickets)",
-        hint: "Detected spec.md with an empty board—run /to-tickets to populate cards.",
-      },
-      wayfinder: {
-        label: "Next: Continue /wayfinder",
-        hint: "Detected a shared map—resolve decision tickets with /wayfinder before /to-spec.",
-      },
-      grillWithDocs: {
-        label: "Next: Plan a feature (/grill-with-docs)",
-        hint: "Board is empty—start with /grill-with-docs or pick a scenario below.",
-      },
     },
     envItems: {
       pendingGlobalSkillsTitle: "Global mattpocock/skills pending",
-      pendingMcpBridgeTitle: "Taskfold MCP bridge pending",
       pendingRepoTrackerTitle: "Workspace initialization pending",
       pendingScratchFeaturesTitle: ".scratch/ features pending",
       pendingDomainDocsTitle: "Domain glossary pending",
-      pendingTaskfoldDirTitle: ".taskfold/ store pending",
       globalSkillsOkTitle: "Global mattpocock/skills installed",
       globalSkillsIncompleteTitle: "Global mattpocock/skills incomplete",
-      mcpConnectedTitle: "Taskfold MCP bridge connected",
-      mcpDisconnectedTitle: "Taskfold MCP bridge disconnected",
-      mcpReadyDetail: "Panel bridge & skill dispatch ready",
-      mcpOfflineDetail: "Offline or MCP bridge unavailable",
       repoInitializedTitle: "Workspace initialized",
       repoNotInitializedTitle: "Workspace not initialized",
       missingTrackerDetail: "Missing docs/agents/issue-tracker.md",
@@ -682,10 +672,6 @@ export const workflow = {
       domainReadyTitle: "Domain glossary ready",
       domainMissingTitle: "GLOSSARY.md not found",
       domainMissingDetail: "Created during setup or /grill-with-docs",
-      taskfoldEnabledTitle: ".taskfold/ enabled",
-      taskfoldMissingTitle: ".taskfold/ not created",
-      taskfoldEnabledDetail: "Board state & config ready",
-      taskfoldMissingDetail: "Read-only check; created on demand",
       summaryAllReady: "{ready} / {total} all ready",
       summaryPartial: "{ready} / {total} ready",
     },

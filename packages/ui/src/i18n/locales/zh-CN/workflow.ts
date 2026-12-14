@@ -24,18 +24,17 @@ export const workflow = {
     linkCopyFailed: "无法自动复制，请手动复制：{link}",
   },
   workflowView: {
-    overviewCta: "打开流程向导",
-    overviewTitle: "工程流程向导",
+    overviewCta: "打开 Matt 向导",
+    overviewTitle: "Matt 向导",
     overviewDescription:
-      "按当前仓库初始化、需求规模或问题类型选择路径，直接调度 /skills 或 Taskfold Frontier。",
-    openGuide: "打开流程向导",
+      "按当前仓库初始化、需求规模或问题类型选择路径，直接调度 /skills。",
+    openGuide: "打开 Matt 向导",
     loading: "正在自检工作区与技能环境...",
     refresh: "重新自检",
     loadError: "环境自检失败：{message}",
     envCheckTitle: "环境与初始化自检",
     envReadyCount: "{ready} / {total} 已就绪",
     setupShortcut: "去运行 /setup-matt-pocock-skills",
-    askMattShortcut: "拿不准？问 /ask-matt →",
     stagePrompt: "当前处于哪个阶段？点选一种场景查看对应流程：",
     flowHint: "按箭头从左往右执行 · 点击任意节点看右侧操作",
     clickPillHint: "点击胶囊查看详情与 Prompt",
@@ -62,8 +61,12 @@ export const workflow = {
     routes: {
       init: "仓库初始化",
       clear_goal: "目标明确清晰",
+      small_change: "小需求 · 直接做",
       foggy_goal: "目标大而模糊",
-      bug_triage: "Bug / 外部 Issue",
+      triage: "外部 Issue 分诊",
+      bug_diagnosis: "Bug 诊断",
+      arch_health: "架构体检",
+      ask_matt: "不确定走哪条路",
     },
   },
   workflowCatalog: {
@@ -79,7 +82,6 @@ export const workflow = {
         defaultPrompt: "/setup-matt-pocock-skills",
         primaryLabel: "▶ 发给当前 Agent 运行 /setup-matt-pocock-skills",
         secondaryActionLabel: "在新对话运行",
-        tertiaryActionLabel: "查看仓库资料库",
       },
       "grill-with-docs": {
         tagline:
@@ -94,7 +96,6 @@ export const workflow = {
           "/grill-with-docs\n我想做一个新功能，请逐轮 interview 追问我以对齐所有边界，并同步沉淀 GLOSSARY.md 与 ADR。",
         primaryLabel: "▶ 发给当前 Agent 运行 /grill-with-docs",
         secondaryActionLabel: "新开后台对话运行",
-        tertiaryActionLabel: "去资料库看 GLOSSARY.md",
       },
       wayfinder: {
         tagline: "为超大/模糊项目绘制 shared map 与 decision tickets",
@@ -107,8 +108,7 @@ export const workflow = {
         defaultPrompt:
           "/wayfinder\n这是一个规模较大、方向尚需探索的工作，请帮我建立 shared map 并拆出首批 decision tickets。",
         primaryLabel: "▶ 发给当前 Agent 运行 /wayfinder",
-        secondaryActionLabel: "在图谱查看地图关系",
-        tertiaryActionLabel: "去资料库看 map.md",
+        secondaryActionLabel: "新开对话解决 decision ticket",
       },
       "diagnosing-bugs": {
         tagline:
@@ -122,20 +122,18 @@ export const workflow = {
           "/diagnosing-bugs\n请先构建一条能稳定变红的 tight feedback loop 复现该故障，不要先猜原因。",
         primaryLabel: "▶ 发给当前 Agent 运行 /diagnosing-bugs",
         secondaryActionLabel: "新开对话排错",
-        tertiaryActionLabel: "去看板查看 Bug",
       },
       triage: {
         tagline: "对外部 issue / PR 做分诊状态流转，输出 agent-ready brief",
         phase: "1 · 分诊入口",
         desc: "把外部提交的 issue 或 PR 经过分诊状态机（needs-triage、needs-info、ready-for-agent、ready-for-human、wontfix）归类核实，必要时追问并写就 agent-ready brief（/to-tickets 拆出的票已就绪，不要再 triage）。",
         when: "处理外部 Bug 报告、功能请求或外部 PR 堆积时",
-        contextAdvice: "标为 ready-for-agent 后进入 Taskfold Frontier 队列",
+        contextAdvice: "标为 ready-for-agent 后即可由 /implement 领取实施",
         files: ".scratch/<feature>/issues/*.md 或 GitHub/GitLab Issues",
         defaultPrompt:
           "/triage\n请拉取未分诊或等待补充的 issue 列表，帮我逐条归类核实并产出 agent-ready brief。",
         primaryLabel: "▶ 发给当前 Agent 运行 /triage",
-        secondaryActionLabel: "去看板查看卡片",
-        tertiaryActionLabel: "查看 triage-labels 配置",
+        secondaryActionLabel: "在新对话分诊",
       },
       prototype: {
         tagline:
@@ -163,7 +161,6 @@ export const workflow = {
           "/research\n请派后台 agent 依据 primary sources 调研该问题，并整理成带引用的 Markdown 笔记。",
         primaryLabel: "▶ 派后台运行 /research",
         secondaryActionLabel: "新开后台调研会话",
-        tertiaryActionLabel: "去资料库查看",
       },
       grilling: {
         tagline: "沿 design tree frontier 逐轮追问（interview）的底层原语",
@@ -188,12 +185,11 @@ export const workflow = {
         defaultPrompt:
           "/to-spec\n请综合以上对齐的决策与 seams 生成 spec 并发布到配置的 issue tracker（不再二次追问）。",
         primaryLabel: "▶ 发给当前 Agent 运行 /to-spec",
-        secondaryActionLabel: "去资料库预览 spec.md",
-        tertiaryActionLabel: "下一步 /to-tickets",
+        secondaryActionLabel: "下一步 /to-tickets",
       },
       "to-tickets": {
         tagline: "将 spec 拆成带 Blocked by 阻塞边的 tracer-bullet tickets",
-        phase: "2 · 拆票上看板",
+        phase: "2 · 拆票",
         desc: "将 spec 或方案垂直切分为可装入单个新上下文窗口的 tracer-bullet tickets（vertical slices），每张票显式声明阻塞边（Blocked by）并写入 .scratch/ 或原生 tracker。",
         when: "spec.md 确认后、准备写代码前",
         contextAdvice: "在当前对话完成拆票；之后每领取一张票开新窗口（/clear）",
@@ -201,21 +197,8 @@ export const workflow = {
         defaultPrompt:
           "/to-tickets\n请把 spec 拆成带 Blocked by 阻塞边的 tracer-bullet tickets，向我确认粒度后写入 tracker。",
         primaryLabel: "▶ 发给当前 Agent 运行 /to-tickets",
-        secondaryActionLabel: "去看板看拆出的卡片",
-        tertiaryActionLabel: "去图谱看阻塞依赖",
-      },
-      board: {
-        tagline: "读取 .scratch/，筛选无阻塞可领的 Frontier 队列并一键派发",
-        phase: "3 · Taskfold 看板中枢",
-        desc: "Taskfold 自动解析 .scratch/ 中每张票的 Status 与 Blocked by 依赖边（只读 .scratch/，旁路态存 .taskfold/），实时高亮前置已完成且无阻塞的 ready-for-agent Frontier 卡片。",
-        when: "拆票完成后，整个开发期从 Frontier 队列领取下一张可做卡片",
-        contextAdvice: "推荐点选可领卡片后派发给干净的新上下文窗口",
-        files: "只读 .scratch/，状态旁路存 .taskfold/",
-        defaultPrompt:
-          "/implement\n请领取下一张可执行的 Frontier 卡片（参照对应 spec.md），按 /tdd 实施并在结束后跑 /code-review。",
-        primaryLabel: "▶ 一键运行下一张 Frontier (/implement)",
-        secondaryActionLabel: "打开「看板」视图",
-        tertiaryActionLabel: "打开「图谱」视图",
+        secondaryActionLabel: "进入 /implement 逐票实施",
+        tertiaryActionLabel: "改用 /implement-spec 整包执行",
       },
       implement: {
         tagline: "基于 spec / tickets 实施（内部驱动 /tdd + /code-review）",
@@ -228,7 +211,6 @@ export const workflow = {
           "/implement\n请基于当前 ticket 与 spec.md 按 /tdd 实施，跑完检查后运行 /code-review。",
         primaryLabel: "▶ 发给当前 Agent 运行 /implement",
         secondaryActionLabel: "新开后台对话执行（推荐）",
-        tertiaryActionLabel: "去看板选择具体票",
       },
       "implement-spec": {
         tagline:
@@ -242,8 +224,7 @@ export const workflow = {
         defaultPrompt:
           "/implement-spec\n请读取 spec.md 与 tickets 任务图，沿 ready frontier 并行调度 subagents 实现整包特性。",
         primaryLabel: "▶ 发给当前 Agent 运行 /implement-spec",
-        secondaryActionLabel: "切到看板观察进度",
-        tertiaryActionLabel: "切到图谱看任务图",
+        secondaryActionLabel: "新开对话编排整份 spec",
       },
       "code-review": {
         tagline: "Standards + Spec review 双轴并行审查代码变更",
@@ -256,7 +237,6 @@ export const workflow = {
           "/code-review\n请按 Standards + Spec review 双轴并行审查当前分支相对基准点的变更。",
         primaryLabel: "▶ 发给当前 Agent 运行 /code-review",
         secondaryActionLabel: "用 /pr 生成 PR 正文",
-        tertiaryActionLabel: "查看看板卡片",
       },
       pr: {
         tagline:
@@ -270,7 +250,6 @@ export const workflow = {
           "/pr\n请按 /pr 模板为当前分支变更编写 PR body（含最小视图、Before/After Evidence 与 Merge Danger）。",
         primaryLabel: "▶ 发给当前 Agent 运行 /pr",
         secondaryActionLabel: "先跑 /code-review",
-        tertiaryActionLabel: "去看板核对交付",
       },
       retro: {
         tagline:
@@ -283,8 +262,7 @@ export const workflow = {
         defaultPrompt:
           "/retro\n请复盘这轮会话：哪些摩擦或易犯错可以固化成 automated checks、navigation 指针或 coding standards？",
         primaryLabel: "▶ 发给当前 Agent 运行 /retro",
-        secondaryActionLabel: "查看资料库规范",
-        tertiaryActionLabel: "开启下一轮 /grill-with-docs",
+        secondaryActionLabel: "开启下一轮 /grill-with-docs",
       },
       "ask-matt": {
         tagline:
@@ -310,8 +288,7 @@ export const workflow = {
         defaultPrompt:
           "/domain-modeling\n请对照 GLOSSARY.md 梳理当前核心领域术语，并用具体边缘场景核验关键决策与 ADR。",
         primaryLabel: "▶ 发给当前 Agent 运行 /domain-modeling",
-        secondaryActionLabel: "去资料库看术语",
-        tertiaryActionLabel: "结合 /grill-with-docs",
+        secondaryActionLabel: "结合 /grill-with-docs",
       },
       "codebase-design": {
         tagline: "深模块（deep modules）与测试 seams 的共享设计词汇",
@@ -324,7 +301,6 @@ export const workflow = {
           "/codebase-design\n请从 deep modules、interface 与 seams 角度评估当前模块的拆分与可测试性。",
         primaryLabel: "▶ 发给当前 Agent 运行 /codebase-design",
         secondaryActionLabel: "运行架构体检",
-        tertiaryActionLabel: "查看设计文档",
       },
       "improve-arch": {
         tagline:
@@ -343,12 +319,12 @@ export const workflow = {
     },
     routes: {
       init: {
-        badge: "场景 0 · 安装后第一步",
+        badge: "/setup-matt-pocock-skills",
         title: "仓库初始化",
         shortDesc: "新接入项目还没配置 issue tracker 与文档布局",
         flowTitle: "首次安装初始化路线",
         flowDesc:
-          "每个仓库只需运行 1 次 /setup-matt-pocock-skills；配置完成后再从右侧 3 种业务场景选入口。",
+          "每个仓库只需运行 1 次 /setup-matt-pocock-skills；配置完成后再从其余场景选入口。",
         contextRule:
           "📌 本步在当前对话直接完成，由 Agent 探索仓库现状并与你逐项确认配置。",
         stages: {
@@ -365,13 +341,13 @@ export const workflow = {
             sessionScope: "Main Flow 同会话",
           },
           stage3: {
-            group: "3. Taskfold 执行与收尾",
+            group: "3. 逐票开发与收尾",
             sessionScope: "每票新会话",
           },
         },
       },
       clear_goal: {
-        badge: "场景 1 · Main flow",
+        badge: "/grill-with-docs",
         title: "目标明确清晰",
         shortDesc: "常规新需求，说得清要做什么，需要对齐边界与文档",
         flowTitle:
@@ -379,7 +355,7 @@ export const workflow = {
         flowDesc:
           "用 /grill-with-docs 对齐细节并沉淀 GLOSSARY.md/ADR，随后在同一会话完成 Spec 与拆票；小改动可跳过拆票，直通 /implement。",
         contextRule:
-          "✂ /grill-with-docs → /to-spec → /to-tickets 必须保持同一对话，不清空、不 compact；从看板领票进入开发时才开新会话。",
+          "✂ /grill-with-docs → /to-spec → /to-tickets 必须保持同一对话，不清空、不 compact；进入开发（/implement）时才开新会话。",
         stages: {
           stage0: {
             group: "1. 同一会话内完成规划与拆票",
@@ -390,7 +366,7 @@ export const workflow = {
             sideLabel: "可选旁路：经 /handoff 开新会话并带回结论",
           },
           stage1: {
-            group: "2. Taskfold 看板与开发",
+            group: "2. 开发实施",
             sessionScope: "新执行会话 · 按票或整份 Spec",
           },
           stage2: {
@@ -399,14 +375,38 @@ export const workflow = {
           },
         },
       },
+      small_change: {
+        badge: "/implement",
+        title: "小需求 · 直接做",
+        shortDesc: "几行到几十行的小改动：不建票、不走完整流程",
+        flowTitle: "小需求：不建票、不走 Main flow，直接 /implement",
+        flowDesc:
+          "/implement 的输入是 spec 或票二选一，都没有时以你的口述为准——票是可选的，小改动建票反而是滥用。名词有两种读法 → 先 /grill-with-docs 问清；能拆成 ≥3 个各自可演示的单元 → 走 Main flow 拆票；范围未定 → /wayfinder。",
+        contextRule:
+          "📌 直接告诉 Agent 要改什么：读相关代码（先 grep 全部调用方）→ 改 → 跑验证 → 收尾前问是否 /code-review，提交需先确认。",
+        stages: {
+          stage0: {
+            group: "1. 说明要改什么，直接实现",
+            sessionScope: "当前会话",
+          },
+          stage1: {
+            group: "2. 收尾（按需）",
+            sessionScope: "同一会话",
+          },
+          stage2: {
+            group: "3. 不够小？改走这些入口",
+            sessionScope: "入口选择",
+          },
+        },
+      },
       foggy_goal: {
-        badge: "场景 2 · Wayfinder",
+        badge: "/wayfinder",
         title: "目标大而模糊",
         shortDesc: "新项目或超大工程，一个上下文根本装不下",
         flowTitle:
           "探索路线：/wayfinder → [探索工具] → 目标明确 → /to-spec → /to-tickets → 落地",
         flowDesc:
-          "先用 /wayfinder 建 shared map 与 decision tickets，借助原型/调研/追问/建模把迷雾推开，目标明确后再汇入 /to-spec 与看板。",
+          "先用 /wayfinder 建 shared map 与 decision tickets，借助原型/调研/追问/建模把迷雾推开，目标明确后再汇入 /to-spec 与 /to-tickets。",
         contextRule:
           "✂ 上下文边界：每张 decision ticket 可独立开窗解决；map 清晰并做完 /to-tickets 拆票后，再按 Frontier 并行或单卡实施。",
         stages: {
@@ -424,7 +424,7 @@ export const workflow = {
             milestone: "目标明确",
           },
           stage3: {
-            group: "3. Taskfold 看板与执行",
+            group: "3. 开发实施",
             sessionScope: "新执行会话 · 按票或整份 Spec",
           },
           stage4: {
@@ -433,28 +433,102 @@ export const workflow = {
           },
         },
       },
-      bug_triage: {
-        badge: "场景 3 · On-ramps",
-        title: "Bug / 外部 Issue",
-        shortDesc: "线上故障排查，或处理他人提的 Issue / PR",
-        flowTitle:
-          "问题修复 / 分诊路线：/diagnosing-bugs 或 /triage → Taskfold → /retro",
+      triage: {
+        badge: "/triage",
+        title: "外部 Issue 分诊",
+        shortDesc: "他人提的 Issue / PR / 需求堆积，需要分诊成可领取的票",
+        flowTitle: "分诊路线：/triage → /implement → 审查",
         flowDesc:
-          "硬 Bug 先用 /diagnosing-bugs 锁定最小复现；外部需求池用 /triage 分诊标为 ready-for-agent，之后进看板实施与复盘。",
+          "/triage 让外部 Issue 经分诊角色流转，产出 ready-for-agent 的票，之后由 /implement 领取实施。",
         contextRule:
-          "📌 自己通过 /to-tickets 拆出来的票不要再跑 /triage；修完大 Bug 建议立刻在同一会话跑 /retro 补防呆检查。",
+          "📌 只分诊你自己没创建的 Issue；/to-tickets 拆出来的票已是 agent-ready，不要再跑 /triage。",
         stages: {
           stage0: {
-            group: "1. 诊断或分诊",
+            group: "1. 分诊外部 Issue",
             sessionScope: "当前会话",
           },
           stage1: {
-            group: "2. 进看板领单实施",
+            group: "2. 领取并实施",
             sessionScope: "每票新会话",
           },
           stage2: {
-            group: "3. 审查与补防呆检查",
+            group: "3. 审查与复盘",
             sessionScope: "交付收尾会话",
+          },
+        },
+      },
+      bug_diagnosis: {
+        badge: "/diagnosing-bugs",
+        title: "Bug 诊断",
+        shortDesc: "自己遇到的硬 Bug、偶发 flake 或回归，先复现再修",
+        flowTitle: "诊断路线：/diagnosing-bugs → /retro →（可选）架构体检",
+        flowDesc:
+          "先构建一条稳定变红的反馈回路，再带回归测试修复；修完在同一会话跑 /retro，若发现缺少可锁定的 seam，再转 /improve-codebase-architecture。",
+        contextRule:
+          "📌 诊断、修复与 /retro 保持同一会话；/retro 若发现根因是缺少可测试的 seam，转架构体检而不是硬补测试。",
+        stages: {
+          stage0: {
+            group: "1. 构建反馈回路并修复",
+            sessionScope: "当前会话",
+          },
+          stage1: {
+            group: "2. 同会话复盘",
+            sessionScope: "同一会话 · 先别 clear",
+            sideLabel: "可选：缺少可锁定的 seam → 架构体检",
+          },
+          stage2: {
+            group: "3. 审查与提交",
+            sessionScope: "交付收尾会话",
+          },
+        },
+      },
+      arch_health: {
+        badge: "/improve-codebase-architecture",
+        title: "架构体检",
+        shortDesc: "没有具体需求，有空时让代码库更适合 Agent 操作",
+        flowTitle:
+          "体检路线：/improve-codebase-architecture → /grill-with-docs → /to-spec → /to-tickets → 落地",
+        flowDesc:
+          "扫描 deepening opportunities，选中一个候选后作为新想法汇入 Main flow 的 /grill-with-docs；/codebase-design 是设计该模块形状的词汇工作台。",
+        contextRule:
+          "✂ 体检扫描单独开会话；选定候选后，在新会话从 /grill-with-docs 起走 Main flow，规划到拆票保持同一会话。",
+        stages: {
+          stage0: {
+            group: "1. 扫描 deepening 候选",
+            sessionScope: "独立会话",
+            sideLabel: "设计所选模块时参考",
+          },
+          stage1: {
+            group: "2. 汇入 Main flow 规划拆票",
+            sessionScope: "同一会话 · 禁止 clear/compact",
+          },
+          stage2: {
+            group: "3. 开发实施",
+            sessionScope: "新执行会话 · 按票或整份 Spec",
+          },
+          stage3: {
+            group: "4. 审查与复盘",
+            sessionScope: "交付收尾会话",
+          },
+        },
+      },
+      ask_matt: {
+        badge: "/ask-matt",
+        title: "不确定走哪条路",
+        shortDesc: "说不清属于哪种场景，让 /ask-matt 当路由器帮你选",
+        flowTitle: "路由：/ask-matt → 选择对应场景",
+        flowDesc:
+          "/ask-matt 只做分流、不产出代码或文档：按你的处境推荐流程，并给出 continue / clear / handoff / subagent / compact 的上下文处理建议。",
+        contextRule:
+          "📌 本步只问路、不改动仓库；拿到推荐后，切换到上方对应场景执行。",
+        stages: {
+          stage0: {
+            group: "1. 描述现状并询问",
+            sessionScope: "当前会话",
+          },
+          stage1: {
+            group: "2. 按推荐进入场景（按需）",
+            sessionScope: "入口选择",
           },
         },
       },
@@ -515,16 +589,6 @@ export const workflow = {
       toTicketsSpecDetected:
         "已检测到 spec.md（{list}），可立即拆分为 tracer-bullet tickets",
       toTicketsMissing: "尚未检测到 spec.md 或 tickets；建议先运行 /to-spec",
-      boardMcpConnected: "Taskfold MCP / 看板桥接已连接",
-      boardMcpDisconnected: "Taskfold MCP 服务未连接，仅展示静态指引",
-      boardNoTickets:
-        "当前无 .scratch/ 任务票；执行 /to-tickets 后自动识别可领 Frontier",
-      boardFrontierSummary:
-        "Frontier 可领 ({frontierCount}) · 阻塞 ({blockedCount}) · 已完成 ({completedCount}/{totalIssues})",
-      boardAllCompleted: "全部 {totalIssues} 张 tickets 已完成",
-      boardNoFrontier:
-        "当前无可领 Frontier（阻塞 {blockedCount}，已完成 {completedCount}/{totalIssues}）",
-      boardActiveFeatures: "活跃特性：{list}",
       implementReady:
         "当前有 {frontierCount} 张无阻塞 Frontier 卡片可直接领取",
       implementNoFrontier:
@@ -557,85 +621,14 @@ export const workflow = {
         "已检测到 GLOSSARY.md，架构分析将复用领域词汇定位 seams",
       archDefault: "通用架构词表与热区扫描随时可用",
       readyAnytime: "随时可用",
-      liveBoard:
-        "实时看板：{frontierCount} 可领 Frontier · {startedCount} 进行中 · {blockedCount} 阻塞",
-      liveImplement:
-        "实时看板：{startedCount} 张进行中 · {frontierCount} 张可领单",
-      liveImplementSpec:
-        "实时看板：{frontierCount} 张可并行 Frontier 卡片",
-      liveCodeReviewPending:
-        "实时看板：{reviewCount} 张卡片处于待审核（Review）阶段",
-      liveCodeReviewCompleted:
-        "实时看板：已完成 {completedCount}/{activeCardCount} 张卡片",
-      liveTriage: "实时看板：{triageCount} 张卡片处于待分诊 / 待补充阶段",
-    },
-    badges: {
-      ready: "{count} 可领",
-      blocked: "{count} 阻塞",
-      done: "{count} 完成",
-      active: "{count} 进行中",
-      review: "{count} 待审",
-      triage: "{count} 待分诊",
-    },
-    nextStep: {
-      setup: {
-        label: "推荐下一步：初始化 /setup-matt-pocock-skills",
-        hint: "当前仓库尚未完成初始化且看板为空，建议先运行一次仓库初始化向导。",
-      },
-      questions: {
-        label: "推荐下一步：回答 {count} 个待答问题",
-        hint: "有 Agent 正在等待你回答卡片问题，跳到看板「等你回答」视图即可解除卡点。",
-      },
-      review: {
-        label: "推荐下一步：审查 {count} 张待审核卡片 (/code-review)",
-        hint: "看板已有卡片进入 Review 阶段，建议运行双轴代码审查确认交付。",
-      },
-      frontier: {
-        label: "推荐下一步：领取 {count} 张可领 Frontier",
-        hint: "已识别到无阻塞的可领卡片，可直接一键派发 Frontier 或切到看板查看队列。",
-      },
-      started: {
-        label: "推荐下一步：推进 {count} 张进行中卡片 (/implement)",
-        hint: "当前有进行中任务，可继续执行 /implement 或在收尾后触发 /code-review。",
-      },
-      triage: {
-        label: "推荐下一步：分诊 {count} 张待处理卡片 (/triage)",
-        hint: "存在待分诊或待补充信息的卡片，运行 /triage 整理为可执行队列。",
-      },
-      blocked: {
-        label: "推荐下一步：去看板处理 {count} 张阻塞卡片",
-        hint: "当前活跃卡片均被阻塞且暂无可领 Frontier，建议前往看板排查阻塞依赖。",
-      },
-      allDone: {
-        label: "推荐下一步：收尾审查与复盘 (/code-review)",
-        hint: "全部 {count} 张卡片已完成，建议运行 /code-review、/pr 或 /retro 收口。",
-      },
-      toTickets: {
-        label: "推荐下一步：拆分任务票 (/to-tickets)",
-        hint: "检测到已有 spec.md 但看板尚无卡片，运行 /to-tickets 即可拆票上板。",
-      },
-      wayfinder: {
-        label: "推荐下一步：推进探索地图 (/wayfinder)",
-        hint: "检测到 map.md 探索草图，继续拍板 decision tickets 后再汇总成 spec。",
-      },
-      grillWithDocs: {
-        label: "推荐下一步：规划首个需求 (/grill-with-docs)",
-        hint: "当前看板尚无卡片，可从 /grill-with-docs 对齐边界或选上方场景开始。",
-      },
     },
     envItems: {
       pendingGlobalSkillsTitle: "全局 mattpocock/skills 状态待检测",
-      pendingMcpBridgeTitle: "Taskfold MCP 连接状态待检测",
       pendingRepoTrackerTitle: "工作区初始化状态待检测",
       pendingScratchFeaturesTitle: ".scratch/ 特性目录待检测",
       pendingDomainDocsTitle: "领域术语表待检测",
-      pendingTaskfoldDirTitle: ".taskfold/ 看板存储待检测",
       globalSkillsOkTitle: "全局 mattpocock/skills 已安装",
       globalSkillsIncompleteTitle: "全局 mattpocock/skills 未完整安装",
-      mcpConnectedTitle: "Taskfold MCP 服务已连接",
-      mcpDisconnectedTitle: "Taskfold MCP 服务未连接",
-      mcpReadyDetail: "Antigravity 面板与技能派发可用",
-      mcpOfflineDetail: "当前处于离线或无 MCP 桥接环境",
       repoInitializedTitle: "工作区已初始化",
       repoNotInitializedTitle: "工作区尚未初始化",
       missingTrackerDetail: "缺少 docs/agents/issue-tracker.md",
@@ -648,10 +641,6 @@ export const workflow = {
       domainReadyTitle: "领域术语表已就绪",
       domainMissingTitle: "尚未建立 GLOSSARY.md",
       domainMissingDetail: "可在初始化或 /grill-with-docs 时创建",
-      taskfoldEnabledTitle: ".taskfold/ 已启用",
-      taskfoldMissingTitle: "尚未创建 .taskfold/",
-      taskfoldEnabledDetail: "看板状态与工作区配置就绪",
-      taskfoldMissingDetail: "保持只读探测；需要看板时再初始化",
       summaryAllReady: "{ready} / {total} 全部就绪",
       summaryPartial: "{ready} / {total} 已就绪",
     },

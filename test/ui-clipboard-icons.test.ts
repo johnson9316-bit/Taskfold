@@ -8,9 +8,7 @@ import {
 import {
   isTaskfoldIconName,
   renderIcon,
-  renderWorkflowRouteIcon,
   type TaskfoldIconName,
-  type WorkflowRouteIconId,
 } from "../packages/ui/src/lib/icons.ts";
 
 const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
@@ -119,14 +117,7 @@ describe("inline SVG icons", () => {
     "restore",
   ];
 
-  const ALL_ROUTES: readonly WorkflowRouteIconId[] = [
-    "init",
-    "clear_goal",
-    "foggy_goal",
-    "bug_triage",
-  ];
-
-  it("renders all UI icons and route illustrations with zero inline styles or hardcoded colors", () => {
+  it("renders all UI icons with zero inline styles or hardcoded colors", () => {
     const container = document.createElement("div");
     document.body.append(container);
 
@@ -135,14 +126,13 @@ describe("inline SVG icons", () => {
         <div>
           ${ALL_ICONS.map((name) => renderIcon(name, { className: `icon-${name}`, size: 16 }))}
           ${renderIcon("edit", { ariaLabel: "Edit title" })}
-          ${ALL_ROUTES.map((routeId) => renderWorkflowRouteIcon(routeId))}
         </div>
       `,
       container,
     );
 
     const svgs = [...container.querySelectorAll("svg")];
-    expect(svgs).toHaveLength(ALL_ICONS.length + 1 + ALL_ROUTES.length);
+    expect(svgs).toHaveLength(ALL_ICONS.length + 1);
 
     for (const icon of ALL_ICONS) {
       expect(isTaskfoldIconName(icon)).toBe(true);
